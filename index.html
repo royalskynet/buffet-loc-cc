@@ -10,19 +10,22 @@
   <meta property="og:image" content="https://www.buffet.loc.cc/assets/avatar.png">
   <meta property="og:url" content="https://www.buffet.loc.cc/">
   <link rel="icon" href="/assets/avatar.png">
-  <link href="https://fonts.googleapis.com/css2?family=Lora:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lora:wght@700&family=Noto+Sans+TC:wght@400;700&family=Noto+Serif+TC:wght@700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <a class="skip-link" href="#main">跳到主要內容</a>
   <div class="shell">
     <header class="hero">
       <div class="identity">
         <div class="avatar-frame">
           <img src="/assets/avatar.png" width="384" height="384" alt="Buffet 的頭像">
         </div>
-        <div>
+        <div class="identity-copy">
           <h1>Buffet</h1>
-          <p class="tagline">我做讓 AI 不亂來的工具。</p>
+          <p class="tagline">我做讓 AI <span class="accent">不亂來</span>的工具。</p>
           <p class="subline">本業是金融風控與加密貨幣反洗錢，習慣讓每個判斷都有規則把關。</p>
           <div class="actions" aria-label="主要連結">
             <a class="pill primary" href="mailto:royalskynet@gmail.com">聯絡我</a>
@@ -43,7 +46,7 @@
       </nav>
     </header>
 
-    <main class="bento" aria-label="Buffet 的專案與做事方法">
+    <main class="bento" id="main" aria-label="Buffet 的專案與做事方法">
       <section class="tile projects-tile" id="projects" aria-labelledby="projects-title">
         <p class="kicker">PROJECTS</p>
         <h2 class="tile-title" id="projects-title">四個 AI 專案</h2>
@@ -51,11 +54,11 @@
           <article class="project-card">
             <div class="project-head">
               <h3>genie-harness</h3>
-              <span class="status">運作中</span>
+              <span class="status status-active">運作中</span>
             </div>
             <p>讓不寫程式的人也能用 coding agent。</p>
             <p>做了意圖路由、白話回覆與防幻覺閘門。</p>
-            <a class="project-link" href="https://github.com/royalskynet/genie-harness" aria-label="genie-harness GitHub">GitHub
+            <a class="project-link" href="https://github.com/royalskynet/genie-harness" aria-label="genie-harness 的 GitHub">GitHub
               <svg class="icon small" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M7 7h10v10"/>
                 <path d="M7 17 17 7"/>
@@ -66,11 +69,11 @@
           <article class="project-card">
             <div class="project-head">
               <h3>audit-devil</h3>
-              <span class="status">運作中</span>
+              <span class="status status-active">運作中</span>
             </div>
             <p>讓第二個模型當魔鬼代言人審你的改動。</p>
             <p>它引用的每一行都用腳本機械核對，核不到就不算數。</p>
-            <a class="project-link" href="https://github.com/royalskynet/audit-devil" aria-label="audit-devil GitHub">GitHub
+            <a class="project-link" href="https://github.com/royalskynet/audit-devil" aria-label="audit-devil 的 GitHub">GitHub
               <svg class="icon small" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M7 7h10v10"/>
                 <path d="M7 17 17 7"/>
@@ -81,11 +84,11 @@
           <article class="project-card">
             <div class="project-head">
               <h3>huntress</h3>
-              <span class="status">運作中</span>
+              <span class="status status-active">運作中</span>
             </div>
             <p>唯讀的鏈上聰明錢每日初篩。</p>
             <p>放不放行由寫死的規則閘門決定，不經 AI，也不簽任何交易。</p>
-            <a class="project-link" href="https://github.com/royalskynet/huntress" aria-label="huntress GitHub">GitHub
+            <a class="project-link" href="https://github.com/royalskynet/huntress" aria-label="huntress 的 GitHub">GitHub
               <svg class="icon small" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M7 7h10v10"/>
                 <path d="M7 17 17 7"/>
@@ -96,11 +99,11 @@
           <article class="project-card">
             <div class="project-head">
               <h3>tulip-indicator</h3>
-              <span class="status">開發中</span>
+              <span class="status status-dev">開發中</span>
             </div>
             <p>鬱金香指標，0 到 100 的泡沫破滅計。</p>
             <p>把七個機制加權成一個分數。</p>
-            <a class="project-link" href="https://github.com/royalskynet/tulip-indicator" aria-label="tulip-indicator GitHub">GitHub
+            <a class="project-link" href="https://github.com/royalskynet/tulip-indicator" aria-label="tulip-indicator 的 GitHub">GitHub
               <svg class="icon small" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M7 7h10v10"/>
                 <path d="M7 17 17 7"/>
