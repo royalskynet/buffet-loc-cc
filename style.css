@@ -719,3 +719,5 @@ footer a {
   .identity { grid-template-columns: 1fr; }
   .avatar-frame { width: 92px; }
 }
+
+.method-list strong { font-size: 1.12rem; }
