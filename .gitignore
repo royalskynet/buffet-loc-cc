@@ -1,2 +1,5 @@
 # Local Netlify folder
 .netlify
+
+# Source image for generated avatar
+assets/avatar-src.png
