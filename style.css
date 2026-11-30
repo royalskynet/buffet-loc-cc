@@ -135,6 +135,7 @@ p { margin: 0; }
 .bento > :nth-child(3) { animation-delay: 330ms; }
 .bento > :nth-child(4) { animation-delay: 390ms; }
 .bento > :nth-child(5) { animation-delay: 450ms; }
+.bento > :nth-child(6) { animation-delay: 510ms; }
 
 .shell {
   width: min(1440px, 100%);
@@ -303,6 +304,44 @@ p { margin: 0; }
   grid-column: span 9;
   display: flex;
   flex-direction: column;
+}
+
+.roles-tile { grid-column: 1 / -1; }
+
+.roles-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.roles-note { color: var(--secondary); }
+
+.roles-list {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0;
+  margin: 12px 0 0;
+  list-style: none;
+}
+
+.roles-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  line-height: 1.45;
+}
+
+.role-kind {
+  color: var(--accent);
+  font-family: ui-monospace, monospace;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
 }
 
 .kicker {
@@ -626,6 +665,10 @@ footer a {
   }
 
   .project-grid { grid-template-columns: 1fr; }
+
+  .roles-head { display: block; }
+
+  .roles-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
   .project-head {
     display: flex;
