@@ -315,7 +315,13 @@ p { margin: 0; }
   gap: 16px;
 }
 
-.roles-note { color: var(--secondary); }
+.quote-src {
+  display: block;
+  margin-top: 2px;
+  color: var(--secondary);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
 
 .roles-list {
   display: grid;
