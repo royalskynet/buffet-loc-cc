@@ -17,7 +17,7 @@ jobs:
           python3 -m http.server 8080 --bind 127.0.0.1 &
           server_pid=$!
           trap 'kill "$server_pid"' EXIT
-          for path in / /notes/ /projects/ /style.css; do
+          for path in / /en/ /notes/ /projects/ /style.css; do
             curl --fail --silent --show-error --retry 5 --retry-connrefused --retry-delay 1 "http://127.0.0.1:8080$path" -o /dev/null
           done
       - name: Check internal links and assets
