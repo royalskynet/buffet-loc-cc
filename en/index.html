@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Buffet — AI Projects, Crypto Compliance &amp; Life Philosophy</title>
-  <meta name="description" content="Buffet's personal site featuring AI projects (genie-harness, audit-devil, huntress, tulip-indicator), crypto compliance, life philosophy, community, and contact.">
+  <title>Buffet — Posts, Indicator &amp; Life Philosophy</title>
+  <meta name="description" content="Buffet's personal site featuring the daily Ba-Fei Talk column on Binance Square, the Tulip Indicator bubble-burst meter, crypto compliance, life philosophy, community, and contact.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Buffet">
   <meta property="og:locale" content="en_US">
-  <meta property="og:title" content="Buffet — AI Projects, Crypto Compliance &amp; Life Philosophy">
-  <meta property="og:description" content="Buffet's personal site featuring AI projects (genie-harness, audit-devil, huntress, tulip-indicator), crypto compliance, life philosophy, community, and contact.">
+  <meta property="og:title" content="Buffet — Posts, Indicator &amp; Life Philosophy">
+  <meta property="og:description" content="Buffet's personal site featuring the daily Ba-Fei Talk column on Binance Square, the Tulip Indicator bubble-burst meter, crypto compliance, life philosophy, community, and contact.">
   <meta property="og:image" content="https://www.buffet.loc.cc/assets/avatar.png">
   <meta property="og:url" content="https://www.buffet.loc.cc/en/">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="Buffet — AI Projects, Crypto Compliance &amp; Life Philosophy">
-  <meta name="twitter:description" content="Buffet's personal site featuring AI projects (genie-harness, audit-devil, huntress, tulip-indicator), crypto compliance, life philosophy, community, and contact.">
+  <meta name="twitter:title" content="Buffet — Posts, Indicator &amp; Life Philosophy">
+  <meta name="twitter:description" content="Buffet's personal site featuring the daily Ba-Fei Talk column on Binance Square, the Tulip Indicator bubble-burst meter, crypto compliance, life philosophy, community, and contact.">
   <meta name="twitter:image" content="https://www.buffet.loc.cc/assets/avatar.png">
   <link rel="alternate" hreflang="zh-Hant" href="https://www.buffet.loc.cc/">
   <link rel="alternate" hreflang="en" href="https://www.buffet.loc.cc/en/">
@@ -29,11 +29,8 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora:wght@700&family=Noto+Sans+TC:wght@400;700&family=Noto+Serif+TC:wght@700&display=swap" media="print" onload="this.media='all'">
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora:wght@700&family=Noto+Sans+TC:wght@400;700&family=Noto+Serif+TC:wght@700&display=swap"></noscript>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/tulip-card.css">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
@@ -51,7 +48,7 @@
       </div>
       <div class="hero-side">
         <nav class="topnav" aria-label="Page navigation">
-          <a href="#projects">Projects</a>
+          <a href="#projects">Posts &amp; Indicator</a>
           <a href="#method">Philosophy</a>
           <a href="#focus">Focus</a>
           <a href="#roles">Roles</a>
@@ -89,19 +86,18 @@
       </div>
     </header>
 
-    <main class="bento" id="main" aria-label="Buffet's projects and life philosophy">
+    <main class="bento" id="main" aria-label="Buffet's posts, indicator, and life philosophy">
       <section class="tile projects-tile" id="projects" aria-labelledby="projects-title">
-        <p class="kicker">PROJECTS</p>
-        <h2 class="tile-title" id="projects-title">Four AI projects</h2>
+        <p class="kicker">POSTS &amp; INDICATOR</p>
+        <h2 class="tile-title" id="projects-title">Posts &amp; Indicator</h2>
         <div class="project-grid">
-          <article class="project-card">
+          <article class="project-card bafei-card" data-slot="bafei">
             <div class="project-head">
-              <h3>genie-harness</h3>
-              <span class="status status-active">Active</span>
+              <h3 data-bafei-title>Ba-Fei Talk</h3>
             </div>
-            <p>Lets people who do not code use coding agents.</p>
-            <p>Built intent routing, plain-language replies, and anti-hallucination gates.</p>
-            <a class="project-link" href="https://github.com/royalskynet/genie-harness" aria-label="genie-harness on GitHub">GitHub
+            <p class="bafei-meta" data-bafei-date hidden></p>
+            <p class="bafei-body" data-bafei-body>Ba-Fei Talk coming soon</p>
+            <a class="project-link" data-bafei-link href="https://www.binance.com/" target="_blank" rel="noopener">Read on Binance Square
               <svg class="icon small" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M7 7h10v10"/>
                 <path d="M7 17 17 7"/>
@@ -109,43 +105,61 @@
             </a>
           </article>
 
-          <article class="project-card">
-            <div class="project-head">
-              <h3>audit-devil</h3>
-              <span class="status status-active">Active</span>
+          <article class="project-card tulip-card" data-tulip-card>
+            <div class="tulip-head">
+              <div>
+                <p class="tulip-eyebrow">TULIP INDICATOR</p>
+                <h3 class="tulip-title">Tulip Indicator</h3>
+              </div>
+              <div class="tulip-meta">
+                <span data-tulip-updated></span>
+                <span data-tulip-next></span>
+              </div>
             </div>
-            <p>Uses a second model as a devil's advocate for your changes.</p>
-            <p>Every line it cites is mechanically checked by scripts; if it cannot be checked, it does not count.</p>
-            <a class="project-link" href="https://github.com/royalskynet/audit-devil" aria-label="audit-devil on GitHub">GitHub
-              <svg class="icon small" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M7 7h10v10"/>
-                <path d="M7 17 17 7"/>
-              </svg>
-            </a>
-          </article>
 
-          <article class="project-card">
-            <div class="project-head">
-              <h3>huntress</h3>
-              <span class="status status-active">Active</span>
-            </div>
-            <p>A read-only daily first-pass screen for on-chain smart money.</p>
-            <p>Written rules decide whether it passes; no AI in the loop, and it never signs transactions.</p>
-            <a class="project-link" href="https://github.com/royalskynet/huntress" aria-label="huntress on GitHub">GitHub
-              <svg class="icon small" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M7 7h10v10"/>
-                <path d="M7 17 17 7"/>
+            <div class="tulip-gauge">
+              <svg class="tulip-gauge-svg" data-tulip-gauge-svg viewBox="0 0 200 116" role="img" aria-label="Tulip Indicator gauge">
+                <path class="tulip-band tulip-band-green" d="M 20 100 A 80 80 0 0 1 100 20"/>
+                <path class="tulip-band tulip-band-yellow" d="M 100 20 A 80 80 0 0 1 156.57 43.43"/>
+                <path class="tulip-band tulip-band-orange" d="M 156.57 43.43 A 80 80 0 0 1 176.08 75.28"/>
+                <path class="tulip-band tulip-band-red" d="M 176.08 75.28 A 80 80 0 0 1 180 100"/>
+                <g class="tulip-needle" data-tulip-needle style="transform: rotate(-90deg)">
+                  <line x1="100" y1="100" x2="100" y2="32"/>
+                </g>
+                <circle class="tulip-needle-hub" cx="100" cy="100" r="5"/>
               </svg>
-            </a>
-          </article>
-
-          <article class="project-card">
-            <div class="project-head">
-              <h3>tulip-indicator</h3>
-              <span class="status status-dev">In development</span>
+              <div class="tulip-score-row">
+                <span class="tulip-score" data-tulip-score>--</span>
+                <span class="tulip-score-denom">/ 100</span>
+                <span class="tulip-badge" data-tulip-badge></span>
+              </div>
             </div>
-            <p>The Tulip Indicator, a 0–100 bubble-burst meter.</p>
-            <p>Weights seven mechanisms into one score.</p>
+            <p class="tulip-verdict" data-tulip-verdict></p>
+
+            <ul class="tulip-bars">
+              <li class="tulip-bar-row">
+                <span class="tulip-bar-label">Dry tinder</span>
+                <span class="tulip-bar-track"><span class="tulip-bar-fill tulip-bar-dry" data-tulip-bar="dry"></span></span>
+                <span class="tulip-bar-value" data-tulip-value="dry">--</span>
+              </li>
+              <li class="tulip-bar-row">
+                <span class="tulip-bar-label">Spark</span>
+                <span class="tulip-bar-track"><span class="tulip-bar-fill tulip-bar-spark" data-tulip-bar="spark"></span></span>
+                <span class="tulip-bar-value" data-tulip-value="spark">--</span>
+              </li>
+              <li class="tulip-bar-row">
+                <span class="tulip-bar-label">Fire</span>
+                <span class="tulip-bar-track"><span class="tulip-bar-fill tulip-bar-fire" data-tulip-bar="fire"></span></span>
+                <span class="tulip-bar-value" data-tulip-value="fire">--</span>
+              </li>
+            </ul>
+
+            <details class="tulip-about">
+              <summary>About</summary>
+              <p>A bubble-burst meter scored 0–100. Dry tinder gauges how fragile the market is, Spark gauges whether the turning point has begun, and Fire gauges whether transmission has started. Start scaling out from 75, and be out before 90. Not investment advice.</p>
+              <p>Early bubble (dry tinder accumulating) → Mid (dry tinder full) → Late (spark lit) → Bursting → Cooling signs appear → Cooling → Cooling confirmed, back to accumulating. Cooling is judged by whether Spark and Fire fall period over period, not by the total score alone. Weekly; a single-period zone jump is marked "Pending confirmation".</p>
+            </details>
+
             <a class="project-link" href="https://github.com/royalskynet/tulip-indicator" aria-label="tulip-indicator on GitHub">GitHub
               <svg class="icon small" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M7 7h10v10"/>
@@ -282,5 +296,6 @@
     <footer><span>© 2026 Buffet</span></footer>
   </div>
   <script src="/site.js" defer></script>
+  <script type="module" src="/tulip-card.js"></script>
 </body>
 </html>

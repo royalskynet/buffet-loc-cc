@@ -1,0 +1,227 @@
+/* Tulip indicator card */
+.tulip-card {
+  gap: 10px;
+}
+
+.tulip-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.tulip-head > div:first-child {
+  min-width: 0;
+}
+
+.tulip-eyebrow {
+  color: var(--accent-text, #a84b2c);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1.4;
+}
+
+.tulip-title {
+  margin-top: 2px;
+  font-family: "Lora", "Noto Serif TC", serif;
+  font-size: 1.15rem;
+  line-height: 1.25;
+}
+
+.tulip-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  color: var(--secondary, #534f48);
+  font-size: 0.72rem;
+  line-height: 1.45;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tulip-gauge {
+  margin-top: 4px;
+}
+
+.tulip-gauge-svg {
+  display: block;
+  width: min(100%, 240px);
+  height: auto;
+  margin: 0 auto;
+  overflow: visible;
+}
+
+.tulip-band {
+  fill: none;
+  stroke-width: 13;
+  stroke-linecap: butt;
+}
+
+.tulip-band-green { stroke: #3a7a4a; }
+.tulip-band-yellow { stroke: #d9b25f; }
+.tulip-band-orange { stroke: #d97757; }
+.tulip-band-red { stroke: #b73a2c; }
+
+.tulip-needle {
+  transform-origin: 100px 100px;
+  transition: transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tulip-needle line {
+  stroke: var(--text, #161513);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.tulip-needle-hub {
+  fill: var(--text, #161513);
+}
+
+.tulip-score-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.tulip-score {
+  font-family: "Lora", "Noto Serif TC", serif;
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.tulip-score-denom {
+  color: var(--muted, #6e685e);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.tulip-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border: 1px solid var(--line, #e4e1d5);
+  border-radius: 999px;
+  background: var(--surface-subtle, #f4f2ea);
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.tulip-badge:empty {
+  display: none;
+}
+
+.tulip-verdict {
+  color: var(--secondary, #534f48);
+  font-size: 0.86rem;
+  line-height: 1.55;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.tulip-bars {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tulip-bar-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+}
+
+.tulip-bar-label {
+  color: var(--secondary, #534f48);
+  font-weight: 700;
+  white-space: nowrap;
+  word-break: keep-all;
+}
+
+.tulip-bar-track {
+  display: block;
+  height: 8px;
+  border: 1px solid var(--line-subtle, #ece9de);
+  border-radius: 999px;
+  background: var(--surface-subtle, #f4f2ea);
+  overflow: hidden;
+}
+
+.tulip-bar-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  transition: width 500ms ease;
+}
+
+.tulip-bar-dry { background: #b73a2c; }
+.tulip-bar-spark { background: #d97757; }
+.tulip-bar-fire { background: #d9b25f; }
+
+.tulip-bar-value {
+  min-width: 3.2em;
+  color: var(--text, #161513);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.tulip-about {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line, #e4e1d5);
+  color: var(--secondary, #534f48);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.tulip-about summary {
+  color: var(--text, #161513);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tulip-about p {
+  margin-top: 6px;
+  color: var(--secondary, #534f48);
+  font-size: 0.8rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .tulip-band-green { stroke: #6fbf82; }
+  :root:not([data-theme="light"]) .tulip-band-yellow { stroke: #e7c77c; }
+  :root:not([data-theme="light"]) .tulip-band-orange { stroke: #e58a6d; }
+  :root:not([data-theme="light"]) .tulip-band-red { stroke: #e2645a; }
+  :root:not([data-theme="light"]) .tulip-bar-dry { background: #e2645a; }
+  :root:not([data-theme="light"]) .tulip-bar-spark { background: #e58a6d; }
+  :root:not([data-theme="light"]) .tulip-bar-fire { background: #e7c77c; }
+}
+
+:root[data-theme="dark"] .tulip-band-green { stroke: #6fbf82; }
+:root[data-theme="dark"] .tulip-band-yellow { stroke: #e7c77c; }
+:root[data-theme="dark"] .tulip-band-orange { stroke: #e58a6d; }
+:root[data-theme="dark"] .tulip-band-red { stroke: #e2645a; }
+:root[data-theme="dark"] .tulip-bar-dry { background: #e2645a; }
+:root[data-theme="dark"] .tulip-bar-spark { background: #e58a6d; }
+:root[data-theme="dark"] .tulip-bar-fire { background: #e7c77c; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tulip-needle,
+  .tulip-bar-fill {
+    transition: none;
+  }
+}
