@@ -149,7 +149,7 @@ export function analyze(records) {
   var prevPrev = records.length > 2 ? records[records.length - 3] : null;
   var zone = zoneOf(last.score);
   var prevZone = prev ? zoneOf(prev.score) : null;
-  var pending = !prev || zone !== prevZone;
+  var pending = prev ? zone !== prevZone : last.state.indexOf('待確認') !== -1;
   var cooling = coolingTerm(last, prev, prevPrev);
   return {
     date: last.date,

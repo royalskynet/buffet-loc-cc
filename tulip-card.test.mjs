@@ -158,6 +158,16 @@ test('localizedText marks overdue nextDate as TBD in zh and en', () => {
   assert.equal(enFresh.next, 'Weekly · next 2026-06-29');
 });
 
+test('single-row baseline history without pending state is not marked pending or false alarm', () => {
+  const result = analyze([
+    { date: '2026-06-22', score: 59, state: '累積', dry: 82.8, spark: 33.6, fire: 22.7 }
+  ]);
+  assert.equal(result.zone, '中期');
+  assert.equal(result.pending, false);
+  assert.equal(result.badge, '泡沫中期');
+  assert.equal(result.verdict, '冷卻跡象未現。');
+});
+
 test('csv url points at the history file', () => {
   assert.match(CSV_URL, /ti_history_v2\.csv$/);
 });
