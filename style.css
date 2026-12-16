@@ -79,6 +79,7 @@ html {
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 ::selection {
   background: var(--accent);
@@ -496,6 +497,11 @@ p { margin: 0; }
   font-size: 0.94rem;
   line-height: 1.55;
   color: var(--secondary);
+}
+
+.bafei-body {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .project-link {

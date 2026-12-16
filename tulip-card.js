@@ -136,7 +136,7 @@ export function coolingTerm(last, prev, prevPrev) {
   if (zone === '爆炸中' && fallingNow) {
     return fallingPrev ? '冷卻中' : '冷卻跡象出現';
   }
-  if (prev && last.score < 75 && prev.score >= 75) {
+  if (prev && fallingNow && last.score < 75 && prev.score >= 75) {
     return '冷卻確認，回到累積';
   }
   return '冷卻跡象未現';
@@ -189,22 +189,32 @@ var EN_COOLING = {
   '冷卻跡象未現': 'Cooling signs not yet present'
 };
 
-export function localizedText(result, lang) {
+function normalizeDateStr(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return value.toISOString().slice(0, 10);
+  }
+  var m = /^(\d{4}-\d{2}-\d{2})/.exec(String(value || ''));
+  return m ? m[1] : '';
+}
+
+export function localizedText(result, lang, today) {
   if (!result) return null;
+  var refDate = today !== undefined ? normalizeDateStr(today) : new Date().toISOString().slice(0, 10);
+  var nextOverdue = !!(result.nextDate && refDate && result.nextDate < refDate);
   if (lang === 'en') {
     var badge = EN_ZONE[result.zone] || result.zone;
     if (result.pending) badge += ' · Pending';
     var cooling = EN_COOLING[result.cooling] || result.cooling;
     return {
       updated: 'Updated ' + result.date,
-      next: 'Weekly · next ' + result.nextDate,
+      next: nextOverdue || !result.nextDate ? 'Weekly · next TBD' : 'Weekly · next ' + result.nextDate,
       badge: badge,
       verdict: cooling + (result.pending ? '; confirm next period whether it is a false alarm.' : '.')
     };
   }
   return {
     updated: '最新 ' + result.date + ' 更新',
-    next: '每週一期・下期 ' + result.nextDate,
+    next: nextOverdue || !result.nextDate ? '每週一期・下期未定' : '每週一期・下期 ' + result.nextDate,
     badge: result.badge,
     verdict: result.verdict
   };

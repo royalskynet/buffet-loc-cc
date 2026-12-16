@@ -119,12 +119,43 @@ test('score falling back below 75 produces cooling confirmed', () => {
   assert.equal(result.cooling, '冷卻確認，回到累積');
 });
 
+test('score falling below 75 without spark and fire both falling does not confirm cooling', () => {
+  const flat = analyze([
+    { date: '2026-12-09', score: 76, state: '', dry: 70, spark: 61, fire: 50 },
+    { date: '2026-12-16', score: 74, state: '', dry: 68, spark: 61, fire: 50 }
+  ]);
+  assert.equal(flat.cooling, '冷卻跡象未現');
+
+  const onlySpark = analyze([
+    { date: '2026-12-09', score: 76, state: '', dry: 70, spark: 61, fire: 50 },
+    { date: '2026-12-16', score: 74, state: '', dry: 68, spark: 59, fire: 50 }
+  ]);
+  assert.equal(onlySpark.cooling, '冷卻跡象未現');
+});
+
 test('localized English text for fallback', () => {
   const result = analyze([FALLBACK_RECORD]);
-  const en = localizedText(result, 'en');
+  const en = localizedText(result, 'en', '2026-12-17');
   assert.equal(en.updated, 'Updated 2026-12-16');
   assert.equal(en.next, 'Weekly · next 2026-12-23');
   assert.equal(en.badge, 'Bursting · Pending');
+});
+
+test('localizedText marks overdue nextDate as TBD in zh and en', () => {
+  const result = analyze([
+    { date: '2026-06-22', score: 59, state: '泡沫中期', dry: 70, spark: 50, fire: 40 }
+  ]);
+  const zhOverdue = localizedText(result, 'zh', '2026-12-17');
+  const enOverdue = localizedText(result, 'en', '2026-12-17');
+  assert.equal(zhOverdue.updated, '最新 2026-06-22 更新');
+  assert.equal(zhOverdue.next, '每週一期・下期未定');
+  assert.equal(enOverdue.updated, 'Updated 2026-06-22');
+  assert.equal(enOverdue.next, 'Weekly · next TBD');
+
+  const zhFresh = localizedText(result, 'zh', '2026-06-25');
+  const enFresh = localizedText(result, 'en', '2026-06-25');
+  assert.equal(zhFresh.next, '每週一期・下期 2026-06-29');
+  assert.equal(enFresh.next, 'Weekly · next 2026-06-29');
 });
 
 test('csv url points at the history file', () => {

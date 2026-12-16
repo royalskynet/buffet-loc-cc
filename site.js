@@ -127,12 +127,14 @@
           if (typeof data.body === 'string' && data.body.trim()) {
             setTextContent(bodyEl, data.body);
           }
-          if (
-            typeof data.url === 'string' &&
-            data.url.indexOf('https://www.binance.com/') === 0 &&
-            linkEl
-          ) {
-            linkEl.setAttribute('href', data.url);
+          if (linkEl) {
+            var url = typeof data.url === 'string' ? data.url.trim() : '';
+            if (url.indexOf('https://www.binance.com/') === 0 && url.length > 'https://www.binance.com/'.length) {
+              linkEl.setAttribute('href', url);
+              linkEl.hidden = false;
+            } else {
+              linkEl.hidden = true;
+            }
           }
         })
         .catch(function () {});
