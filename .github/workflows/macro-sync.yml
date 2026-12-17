@@ -1,0 +1,67 @@
+name: Sync Macro latest post
+
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: '文章標題（純文字，≤ 120 字）'
+        required: true
+        type: string
+      date:
+        description: '發文日期（YYYY-MM-DD）'
+        required: true
+        type: string
+      body:
+        description: '短評內文（純文字，段落用空行分隔，去空白後 ≤ 300 字）'
+        required: true
+        type: string
+      data_date:
+        description: '市場資料日期（YYYY-MM-DD）'
+        required: true
+        type: string
+      url:
+        description: '原文連結（https://...，可留空）'
+        required: false
+        default: ''
+        type: string
+  repository_dispatch:
+    types: [macro-update]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macro-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate and write macro/latest.json
+        env:
+          MACRO_TITLE: ${{ github.event_name == 'repository_dispatch' && github.event.client_payload.title || inputs.title }}
+          MACRO_DATE: ${{ github.event_name == 'repository_dispatch' && github.event.client_payload.date || inputs.date }}
+          MACRO_BODY: ${{ github.event_name == 'repository_dispatch' && github.event.client_payload.body || inputs.body }}
+          MACRO_DATA_DATE: ${{ github.event_name == 'repository_dispatch' && github.event.client_payload.data_date || inputs.data_date }}
+          MACRO_URL: ${{ github.event_name == 'repository_dispatch' && github.event.client_payload.url || inputs.url }}
+        run: node scripts/update-macro.mjs
+      - name: Commit and push macro/latest.json
+        env:
+          MACRO_DATE: ${{ github.event_name == 'repository_dispatch' && github.event.client_payload.date || inputs.date }}
+        run: |
+          if git diff --quiet -- macro/latest.json && [ -z "$(git ls-files --others --exclude-standard -- macro/latest.json)" ]; then
+            echo "No changes to macro/latest.json"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add macro/latest.json
+          git commit -m "chore(macro): update latest.json (${MACRO_DATE})"
+          git push origin HEAD:main

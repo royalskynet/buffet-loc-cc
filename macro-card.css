@@ -1,0 +1,127 @@
+/* Market Snapshot card */
+.macro-tile {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.macro-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.macro-head > div:first-child {
+  min-width: 0;
+}
+
+.macro-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  color: var(--muted, #6e685e);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.macro-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border: 1px solid var(--line, #e4e1d5);
+  border-radius: 999px;
+  background: var(--surface-subtle, #f4f2ea);
+  color: var(--secondary, #534f48);
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.macro-card-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line, #e4e1d5);
+  border-radius: 12px;
+  background: var(--surface-subtle, #f4f2ea);
+  transition: border-color 170ms ease, background-color 170ms ease;
+}
+
+.macro-status {
+  color: var(--secondary, #534f48);
+  font-size: 0.96rem;
+  line-height: 1.6;
+}
+
+.macro-article {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.macro-article-title {
+  font-family: "Lora", "Noto Serif TC", serif;
+  font-size: clamp(1.08rem, 1.5vw, 1.24rem);
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text, #161513);
+  overflow-wrap: anywhere;
+}
+
+.macro-paragraphs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.macro-para {
+  color: var(--secondary, #534f48);
+  font-size: 0.96rem;
+  line-height: 1.7;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.macro-disclaimer {
+  color: var(--muted, #6e685e);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  .macro-card-body:hover {
+    border-color: var(--accent, #d97757);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .macro-card-body {
+    transition: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .macro-card-body {
+    padding: 14px;
+  }
+}
+
+@media (max-width: 480px) {
+  .macro-head {
+    align-items: flex-start;
+  }
+
+  .macro-card-body {
+    padding: 12px;
+  }
+}
