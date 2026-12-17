@@ -24,4 +24,10 @@ grep -q 'href="#bafei"' en/index.html || fail "英文導覽缺 #bafei"
 node --test tulip-card.test.mjs >/dev/null 2>&1 || fail "tulip 測試"
 for t in $(ls *.test.mjs scripts/*.test.mjs 2>/dev/null); do node --test "$t" >/dev/null 2>&1 || fail "測試 $t"; done
 git diff --quiet HEAD -- CNAME .github AGENTS.md macro bafei scripts || fail "動到不該動的檔"
+for f in index.html en/index.html; do
+  r=$(grep -n 'id="roles"' "$f" | head -1 | cut -d: -f1)
+  g=$(grep -n 'class="tile github-tile"' "$f" | head -1 | cut -d: -f1)
+  c=$(grep -n 'id="contact"' "$f" | head -1 | cut -d: -f1)
+  [ -n "$r" ] && [ -n "$g" ] && [ -n "$c" ] && [ "$r" -lt "$g" ] && [ "$g" -lt "$c" ] || fail "$f GitHub 區塊不在 roles 與 contact 之間"
+done
 echo VERIFY_OK
