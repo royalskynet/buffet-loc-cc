@@ -16,7 +16,7 @@ on:
         required: true
         type: string
       url:
-        description: '幣安廣場原文網址（https://www.binance.com/...，可留空）'
+        description: '幣安廣場原文網址（https://www.binance.com/... 或 https://app.binance.com/...，可留空）'
         required: false
         default: ''
         type: string

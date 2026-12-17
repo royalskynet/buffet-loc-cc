@@ -2,9 +2,38 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const BINANCE_PREFIX = 'https://www.binance.com/';
+export const BINANCE_PREFIXES = [
+  'https://www.binance.com/',
+  'https://app.binance.com/'
+];
+export const BINANCE_HOSTNAMES = new Set([
+  'www.binance.com',
+  'app.binance.com'
+]);
 export const MAX_TITLE_LENGTH = 120;
 export const MAX_BODY_LENGTH = 600;
+
+export function isValidBinanceUrl(url) {
+  if (typeof url !== 'string' || !url || /\s/.test(url)) {
+    return false;
+  }
+  if (!BINANCE_PREFIXES.some((prefix) => url.startsWith(prefix))) {
+    return false;
+  }
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  return (
+    parsed.protocol === 'https:' &&
+    BINANCE_HOSTNAMES.has(parsed.hostname) &&
+    !parsed.username &&
+    !parsed.password &&
+    !parsed.port
+  );
+}
 
 function charLength(str) {
   return Array.from(str).length;
@@ -67,17 +96,8 @@ export function validateBafeiInput(input) {
     if (/\s/.test(url)) {
       throw new Error('url must not contain whitespace');
     }
-    if (!url.startsWith(BINANCE_PREFIX)) {
-      throw new Error(`url must start with ${BINANCE_PREFIX}`);
-    }
-    let parsed;
-    try {
-      parsed = new URL(url);
-    } catch {
-      throw new Error('url must be a valid URL');
-    }
-    if (parsed.protocol !== 'https:' || parsed.hostname !== 'www.binance.com' || parsed.username || parsed.password) {
-      throw new Error(`url must start with ${BINANCE_PREFIX}`);
+    if (!isValidBinanceUrl(url)) {
+      throw new Error(`url must start with ${BINANCE_PREFIXES.join(' or ')}`);
     }
   }
 
