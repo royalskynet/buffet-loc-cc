@@ -86,6 +86,17 @@ export function validateBafeiInput(input) {
 
 export function writeBafeiLatest(input, outputPath) {
   const record = validateBafeiInput(input);
+  if (fs.existsSync(outputPath)) {
+    let existing = null;
+    try {
+      existing = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
+    } catch {
+      existing = null;
+    }
+    if (existing && typeof existing.date === 'string' && isValidIsoDate(existing.date) && record.date < existing.date) {
+      throw new Error(`date (${record.date}) must not be older than existing latest.json (${existing.date})`);
+    }
+  }
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   fs.writeFileSync(outputPath, `${JSON.stringify(record, null, 2)}\n`, 'utf8');
   return record;

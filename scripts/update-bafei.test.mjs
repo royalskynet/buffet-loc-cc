@@ -137,7 +137,7 @@ test('CLI reads env vars as plain text without shell expansion and writes JSON',
   }
 });
 
-test('writeBafeiLatest writes formatted JSON with trailing newline', () => {
+test('writeBafeiLatest writes formatted JSON with trailing newline and rejects older date', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bafei-write-'));
   const outFile = path.join(tmpDir, 'latest.json');
   try {
@@ -153,6 +153,23 @@ test('writeBafeiLatest writes formatted JSON with trailing newline', () => {
     const raw = fs.readFileSync(outFile, 'utf8');
     assert.ok(raw.endsWith('\n'));
     assert.equal(JSON.parse(raw).url, 'https://www.binance.com/square/post/999');
+
+    assert.throws(
+      () =>
+        writeBafeiLatest(
+          { title: '舊文', date: '2026-12-16', body: '舊內文', url: '' },
+          outFile
+        ),
+      /older than existing/
+    );
+
+    // Same-day update is allowed
+    assert.doesNotThrow(() =>
+      writeBafeiLatest(
+        { title: '同日修正', date: '2026-12-17', body: '修正內文', url: '' },
+        outFile
+      )
+    );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
