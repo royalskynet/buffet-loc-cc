@@ -364,10 +364,16 @@ p { margin: 0; }
   transition: transform 170ms ease, border-color 170ms ease, background-color 170ms ease;
 }
 
-.projects-tile {
-  grid-column: span 15;
+.tulip-tile,
+.bafei-tile {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
+}
+
+.tulip-tile .project-card,
+.bafei-tile .project-card {
+  margin-top: 12px;
 }
 
 .method-tile {
@@ -882,7 +888,8 @@ footer {
     padding-top: 0;
   }
 
-  .projects-tile,
+  .tulip-tile,
+  .bafei-tile,
   .method-tile {
     grid-column: 1 / -1;
   }
