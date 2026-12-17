@@ -1,12 +1,13 @@
 export const CSV_URL = 'https://raw.githubusercontent.com/royalskynet/tulip-indicator/main/history/ti_history_v2.csv';
 
 export const FALLBACK_RECORD = Object.freeze({
-  date: '2026-12-16',
-  score: 93,
-  state: '泡沫爆炸中・待確認',
-  dry: 80.9,
-  spark: 78.7,
-  fire: 75.0
+  date: '2026-12-17',
+  score: 91,
+  state: '進行中/太晚',
+  dry: 50.5,
+  spark: 77.6,
+  fire: 90.7,
+  carried: false
 });
 
 export function zoneOf(score) {
@@ -106,7 +107,8 @@ export function rowToRecord(row) {
     state: String(row.state || '').trim(),
     dry: toNumber(pickField(row, '放大器(乾柴多高)', '放大器')),
     spark: toNumber(pickField(row, '領先引信(火星點了沒)', '領先引信')),
-    fire: toNumber(pickField(row, '確認(燒起來沒)', '確認'))
+    fire: toNumber(pickField(row, '確認(燒起來沒)', '確認')),
+    carried: String(row.note).indexOf('沿用') !== -1
   };
 }
 
@@ -145,12 +147,15 @@ export function coolingTerm(last, prev, prevPrev) {
 export function analyze(records) {
   if (!records || !records.length) return null;
   var last = records[records.length - 1];
-  var prev = records.length > 1 ? records[records.length - 2] : null;
-  var prevPrev = records.length > 2 ? records[records.length - 3] : null;
+  var ind = records.filter(function (r) { return r.carried !== true; });
+  if (!ind.length) ind = records;
+  var lastInd = ind[ind.length - 1];
+  var prevInd = ind.length > 1 ? ind[ind.length - 2] : null;
+  var prevPrevInd = ind.length > 2 ? ind[ind.length - 3] : null;
   var zone = zoneOf(last.score);
-  var prevZone = prev ? zoneOf(prev.score) : null;
-  var pending = prev ? zone !== prevZone : last.state.indexOf('待確認') !== -1;
-  var cooling = coolingTerm(last, prev, prevPrev);
+  var prevZone = prevInd ? zoneOf(prevInd.score) : null;
+  var pending = prevInd ? zoneOf(lastInd.score) !== zoneOf(prevInd.score) : lastInd.state.indexOf('待確認') !== -1;
+  var cooling = coolingTerm(lastInd, prevInd, prevPrevInd);
   return {
     date: last.date,
     score: last.score,
@@ -158,19 +163,20 @@ export function analyze(records) {
     dry: last.dry,
     spark: last.spark,
     fire: last.fire,
+    carried: !!last.carried,
+    baseDate: lastInd.date,
     zone: zone,
     prevZone: prevZone,
     pending: pending,
     cooling: cooling,
     badge: zoneDisplay(zone) + (pending ? '・待確認' : ''),
     verdict: cooling + (pending ? '，下期確認是否假警報。' : '。'),
-    nextDate: addDays(last.date, 7),
-    prev: prev ? {
-      date: prev.date,
-      score: prev.score,
-      dry: prev.dry,
-      spark: prev.spark,
-      fire: prev.fire
+    prev: prevInd ? {
+      date: prevInd.date,
+      score: prevInd.score,
+      dry: prevInd.dry,
+      spark: prevInd.spark,
+      fire: prevInd.fire
     } : null
   };
 }
@@ -189,32 +195,23 @@ var EN_COOLING = {
   '冷卻跡象未現': 'Cooling signs not yet present'
 };
 
-function normalizeDateStr(value) {
-  if (value instanceof Date && !isNaN(value.getTime())) {
-    return value.toISOString().slice(0, 10);
-  }
-  var m = /^(\d{4}-\d{2}-\d{2})/.exec(String(value || ''));
-  return m ? m[1] : '';
-}
-
 export function localizedText(result, lang, today) {
   if (!result) return null;
-  var refDate = today !== undefined ? normalizeDateStr(today) : new Date().toISOString().slice(0, 10);
-  var nextOverdue = !!(result.nextDate && refDate && result.nextDate < refDate);
+  var carriedNote = !!(result.carried && result.baseDate !== result.date);
   if (lang === 'en') {
     var badge = EN_ZONE[result.zone] || result.zone;
     if (result.pending) badge += ' · Pending';
     var cooling = EN_COOLING[result.cooling] || result.cooling;
     return {
-      updated: 'Updated ' + result.date,
-      next: nextOverdue || !result.nextDate ? 'Weekly · next TBD' : 'Weekly · next ' + result.nextDate,
+      updated: 'Updated ' + result.date + (carriedNote ? ' (other indicators carried from ' + result.baseDate + ')' : ''),
+      next: 'Daily · weekdays',
       badge: badge,
       verdict: cooling + (result.pending ? '; confirm next period whether it is a false alarm.' : '.')
     };
   }
   return {
-    updated: '最新 ' + result.date + ' 更新',
-    next: nextOverdue || !result.nextDate ? '每週一期・下期未定' : '每週一期・下期 ' + result.nextDate,
+    updated: '最新 ' + result.date + ' 更新' + (carriedNote ? '（其餘指標沿用 ' + result.baseDate + '）' : ''),
+    next: '每日更新・平日',
     badge: result.badge,
     verdict: result.verdict
   };
