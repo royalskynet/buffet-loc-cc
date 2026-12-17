@@ -22,6 +22,8 @@ const VALID_URLS = [
 ];
 
 const INVALID_URLS = [
+  'https://www.binance.com/',
+  'https://app.binance.com/',
   'https://evil.example/post/1',
   'http://www.binance.com/square/post/1',
   'http://app.binance.com/uni-qr/cpos/123456?r=ABC&l=zh-CN',

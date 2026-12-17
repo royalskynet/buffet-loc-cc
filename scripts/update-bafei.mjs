@@ -17,7 +17,7 @@ export function isValidBinanceUrl(url) {
   if (typeof url !== 'string' || !url || /\s/.test(url)) {
     return false;
   }
-  if (!BINANCE_PREFIXES.some((prefix) => url.startsWith(prefix))) {
+  if (!BINANCE_PREFIXES.some((prefix) => url.startsWith(prefix) && url.length > prefix.length)) {
     return false;
   }
   let parsed;

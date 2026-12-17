@@ -108,7 +108,7 @@
     if (typeof url !== 'string' || !url || /\s/.test(url)) return false;
     var hasAllowedPrefix = false;
     for (var i = 0; i < BINANCE_PREFIXES.length; i++) {
-      if (url.indexOf(BINANCE_PREFIXES[i]) === 0) {
+      if (url.indexOf(BINANCE_PREFIXES[i]) === 0 && url.length > BINANCE_PREFIXES[i].length) {
         hasAllowedPrefix = true;
         break;
       }
