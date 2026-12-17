@@ -35,3 +35,16 @@ lychee --offline --root-dir "$PWD" --index-files index.html './**/*.html'
 ```
 
 離線模式不檢查外部網站是否可連線。
+
+## 八啡說資料契約
+
+首頁「八啡說」卡片讀取同源檔案 `/bafei/latest.json`（純文字欄位，不含 HTML）：
+
+| 欄位 | 型別 | 驗證規則 |
+| --- | --- | --- |
+| `title` | string | 必填，長度 ≤ 120 字 |
+| `date` | string | 必填，`YYYY-MM-DD` 有效日期 |
+| `body` | string | 必填，長度 ≤ 600 字（純文字） |
+| `url` | string | 可為空字串；非空時必須以 `https://www.binance.com/` 開頭 |
+
+同步方式：由 `.github/workflows/bafei-sync.yml` 提供 `workflow_dispatch` 與 `repository_dispatch`（`event_type: bafei-update`），透過環境變數將欄位傳入 `scripts/update-bafei.mjs` 驗證後寫入 `bafei/latest.json` 並自動 commit 到 `main`。檔案不存在時，卡片預設顯示「八啡說即將上線」並隱藏閱讀連結。

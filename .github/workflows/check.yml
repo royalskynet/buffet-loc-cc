@@ -12,6 +12,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run Node unit tests
+        run: |
+          if [ -f tulip-card.test.mjs ]; then
+            node --test tulip-card.test.mjs scripts/update-bafei.test.mjs
+          else
+            node --test scripts/update-bafei.test.mjs
+          fi
       - name: Serve and smoke-test site
         run: |
           python3 -m http.server 8080 --bind 127.0.0.1 &
