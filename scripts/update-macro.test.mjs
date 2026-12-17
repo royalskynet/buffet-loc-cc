@@ -102,7 +102,7 @@ test('validateMacroInput validates title, date, data_date, and optional url stri
     );
   }
 
-  for (const badUrl of ['http://example.com', 'javascript:alert(1)', 'https://user:pass@example.com']) {
+  for (const badUrl of ['http://example.com', 'https:/example.com', 'javascript:alert(1)', 'https://user:pass@example.com']) {
     assert.throws(
       () =>
         validateMacroInput({

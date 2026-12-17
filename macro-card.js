@@ -22,7 +22,7 @@ export function isValidIsoDate(value) {
 }
 
 export function isValidOptionalUrl(url) {
-  if (typeof url !== 'string' || !url || /\s/.test(url)) return false;
+  if (typeof url !== 'string' || !url.startsWith('https://') || /\s/.test(url)) return false;
   try {
     var parsed = new URL(url);
     return (

@@ -100,6 +100,17 @@ test('parseMacroArticle rejects body over 300 non-whitespace chars and invalid d
 
   assert.equal(
     parseMacroArticle({
+      title: '網址缺斜線',
+      date: '2026-12-17',
+      body: '短評。',
+      data_date: '2026-12-16',
+      url: 'https:/example.com'
+    }),
+    null
+  );
+
+  assert.equal(
+    parseMacroArticle({
       title: '缺資料日期',
       date: '2026-12-17',
       body: '短評。'
