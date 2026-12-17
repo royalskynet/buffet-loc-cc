@@ -16,12 +16,7 @@ jobs:
         with:
           node-version: '22'
       - name: Run Node unit tests
-        run: |
-          if [ -f tulip-card.test.mjs ]; then
-            node --test tulip-card.test.mjs scripts/update-bafei.test.mjs
-          else
-            node --test scripts/update-bafei.test.mjs
-          fi
+        run: node --test tulip-card.test.mjs scripts/update-macro.test.mjs scripts/macro-data.test.mjs
       - name: Serve and smoke-test site
         run: |
           python3 -m http.server 8080 --bind 127.0.0.1 &

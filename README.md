@@ -1,6 +1,6 @@
 # buffet 個人網站
 
-Buffet 的雙語個人超級名片首頁，展示市場速覽、鬱金香指標與八啡說；筆記與專案頁目前保留為極簡占位。
+Buffet 的雙語個人超級名片首頁，展示市場速覽與鬱金香指標；筆記與專案頁目前保留為極簡占位。
 網站使用純 HTML／CSS，不需要安裝套件或執行建置。
 
 ## 本機預覽
@@ -33,16 +33,3 @@ lychee --offline --root-dir "$PWD" --index-files index.html './**/*.html'
 ```
 
 離線模式不檢查外部網站是否可連線。
-
-## 八啡說資料契約
-
-首頁「八啡說」卡片讀取同源檔案 `/bafei/latest.json`（純文字欄位，不含 HTML）：
-
-| 欄位 | 型別 | 驗證規則 |
-| --- | --- | --- |
-| `title` | string | 必填，長度 ≤ 120 字 |
-| `date` | string | 必填，`YYYY-MM-DD` 有效日期 |
-| `body` | string | 必填，長度 ≤ 600 字（純文字） |
-| `url` | string | 可為空字串；非空時必須以 `https://www.binance.com/` 或 `https://app.binance.com/` 開頭（須為合法 `https:` URL 且 hostname 完全等於 `www.binance.com` 或 `app.binance.com`，不得含 userinfo 或空白） |
-
-同步方式：由 `.github/workflows/bafei-sync.yml` 提供 `workflow_dispatch` 與 `repository_dispatch`（`event_type: bafei-update`），透過環境變數將欄位傳入 `scripts/update-bafei.mjs` 驗證後寫入 `bafei/latest.json` 並自動 commit 到 `main`。檔案不存在時，卡片預設顯示「八啡說即將上線」並隱藏閱讀連結。

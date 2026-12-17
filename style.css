@@ -364,15 +364,13 @@ p { margin: 0; }
   transition: transform 170ms ease, border-color 170ms ease, background-color 170ms ease;
 }
 
-.tulip-tile,
-.bafei-tile {
+.tulip-tile {
   grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
 }
 
-.tulip-tile .project-card,
-.bafei-tile .project-card {
+.tulip-tile .project-card {
   margin-top: 12px;
 }
 
@@ -503,11 +501,6 @@ p { margin: 0; }
   font-size: 0.94rem;
   line-height: 1.55;
   color: var(--secondary);
-}
-
-.bafei-body {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
 }
 
 .project-link {
@@ -889,7 +882,6 @@ footer {
   }
 
   .tulip-tile,
-  .bafei-tile,
   .method-tile {
     grid-column: 1 / -1;
   }
