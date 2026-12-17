@@ -96,4 +96,50 @@
       }
     });
   });
+
+  function setTextContent(el, text) {
+    if (el) el.textContent = text;
+  }
+
+  function initBafei() {
+    var cards = document.querySelectorAll('[data-slot="bafei"]');
+    if (!cards.length || typeof window.fetch !== 'function') return;
+    cards.forEach(function (card) {
+      var dateEl = card.querySelector('[data-bafei-date]');
+      var titleEl = card.querySelector('[data-bafei-title]');
+      var bodyEl = card.querySelector('[data-bafei-body]');
+      var linkEl = card.querySelector('[data-bafei-link]');
+
+      window.fetch('/bafei/latest.json', { cache: 'no-store' })
+        .then(function (res) {
+          if (!res.ok) throw new Error('no bafei data');
+          return res.json();
+        })
+        .then(function (data) {
+          if (!data || typeof data !== 'object') return;
+          if (typeof data.title === 'string' && data.title.trim()) {
+            setTextContent(titleEl, data.title);
+          }
+          if (typeof data.date === 'string' && data.date.trim()) {
+            setTextContent(dateEl, data.date);
+            if (dateEl) dateEl.hidden = false;
+          }
+          if (typeof data.body === 'string' && data.body.trim()) {
+            setTextContent(bodyEl, data.body);
+          }
+          if (linkEl) {
+            var url = typeof data.url === 'string' ? data.url.trim() : '';
+            if (url.indexOf('https://www.binance.com/') === 0 && url.length > 'https://www.binance.com/'.length) {
+              linkEl.setAttribute('href', url);
+              linkEl.hidden = false;
+            } else {
+              linkEl.hidden = true;
+            }
+          }
+        })
+        .catch(function () {});
+    });
+  }
+
+  initBafei();
 })();
