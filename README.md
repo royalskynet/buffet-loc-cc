@@ -16,12 +16,10 @@ python3 -m http.server 8080 --bind 127.0.0.1
 
 ## 部署
 
-透過 GitHub Pages 發布：在儲存庫 Settings → Pages 選擇從分支部署，
-來源設為 `main` 分支的 `/ (root)`。推送至 `main` 後由 Pages 更新網站。
+push `main` 即上線（GitHub Pages）：儲存庫 Settings → Pages 設定為從 `main` 分支的 `/ (root)` 部署，每次推送或合併至 `main` 後由 GitHub Pages 自動更新網站。
 
-`CNAME` 記錄自訂網域 `www.buffet.loc.cc`；Pages 的 Custom domain 與 DNS
-也必須指向此網站，並在憑證就緒後啟用 Enforce HTTPS。
-變更網域時請同步更新 `CNAME`、Pages 設定與 DNS。
+`CNAME` 記錄自訂網域 `buffet.loc.cc`（由 GitHub Pages 管理，`www.buffet.loc.cc` 透過 CNAME 指向 `royalskynet.github.io` 並 301 導向至 `https://buffet.loc.cc/`），已啟用 Enforce HTTPS。
+變更網域時請同步更新 Pages 設定與 DNS。
 目前的根目錄連結適用於自訂網域，不適合直接部署在專案子路徑。
 
 ## 檢查
