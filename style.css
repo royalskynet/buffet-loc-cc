@@ -364,14 +364,20 @@ p { margin: 0; }
   transition: transform 170ms ease, border-color 170ms ease, background-color 170ms ease;
 }
 
-.projects-tile {
-  grid-column: span 15;
+.tulip-tile,
+.bafei-tile {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
 }
 
+.tulip-tile .project-card,
+.bafei-tile .project-card {
+  margin-top: 12px;
+}
+
 .method-tile {
-  grid-column: span 9;
+  grid-column: span 10;
   display: flex;
   flex-direction: column;
 }
@@ -384,7 +390,7 @@ p { margin: 0; }
 }
 
 .github-tile {
-  grid-column: span 10;
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   color: inherit;
@@ -882,17 +888,18 @@ footer {
     padding-top: 0;
   }
 
-  .projects-tile,
+  .tulip-tile,
+  .bafei-tile,
   .method-tile {
     grid-column: 1 / -1;
   }
 
   .focus-tile {
-    grid-column: span 13;
+    grid-column: 1 / -1;
   }
 
   .github-tile {
-    grid-column: span 11;
+    grid-column: 1 / -1;
   }
 
   .roles-list {
