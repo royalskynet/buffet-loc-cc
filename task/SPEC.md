@@ -20,3 +20,6 @@ repo 根目錄 = 工作目錄，全用相對路徑。純 HTML/CSS/JS，無 build
 
 ## 追加（使用者新指示）：GitHub 區塊往下移
 `<a class="tile github-tile" …>` 整塊（中英兩頁）移到「其他身份」`#roles` 區塊之後、聯絡 `#contact` 區塊之前。最終順序：macro → tulip → bafei → method → focus → roles → github-tile → contact。內容與 class 不改；若 style.css 有依相鄰關係（如 `.focus-tile + .github-tile`、grid-column／grid-row 手動定位）寫死位置，同步調整，確保桌機與手機都不重疊、不橫向捲動。
+
+## 版面修正（截圖發現）
+重排後桌機 bento 網格（24 欄）有空洞：`.method-tile` span 9 ＋ `.focus-tile` span 14 只有 23 欄，右側留白；`.github-tile` span 10 獨佔一列，右側整片空白。修正 style.css：`.method-tile` 改 span 10（與 focus 14 湊滿 24）；`.github-tile` 改 `grid-column: 1 / -1`（整列），手機與平板斷點下維持單欄不橫向捲動。只改 style.css，不動 HTML。

@@ -30,4 +30,6 @@ for f in index.html en/index.html; do
   c=$(grep -n 'id="contact"' "$f" | head -1 | cut -d: -f1)
   [ -n "$r" ] && [ -n "$g" ] && [ -n "$c" ] && [ "$r" -lt "$g" ] && [ "$g" -lt "$c" ] || fail "$f GitHub 區塊不在 roles 與 contact 之間"
 done
+awk '/^\.method-tile *\{/{f=1} f&&/grid-column/{print; exit}' style.css | grep -q 'span 10' || fail "method-tile 要 span 10"
+awk '/^\.github-tile *\{/{f=1} f&&/grid-column/{print; exit}' style.css | grep -q '1 / -1' || fail "github-tile 要整列"
 echo VERIFY_OK
