@@ -155,6 +155,7 @@ export function analyze(records) {
   var zone = zoneOf(last.score);
   var prevZone = prevInd ? zoneOf(prevInd.score) : null;
   var pending = prevInd ? zoneOf(lastInd.score) !== zoneOf(prevInd.score) : lastInd.state.indexOf('待確認') !== -1;
+  if (zoneOf(lastInd.score) !== zone) pending = true;
   var cooling = coolingTerm(lastInd, prevInd, prevPrevInd);
   return {
     date: last.date,

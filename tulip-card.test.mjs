@@ -179,6 +179,28 @@ test('a later independent reading in the same zone confirms after carried rows',
   assert.equal(result.baseDate, '2026-12-24');
 });
 
+test('carried row crossing into a new zone is pending despite prior confirmation', () => {
+  const records = [
+    { date: '2026-12-10', score: 92, state: '', dry: 50, spark: 78, fire: 91, carried: false },
+    { date: '2026-12-17', score: 91, state: '', dry: 50, spark: 77.6, fire: 90.7, carried: false },
+    { date: '2026-12-18', score: 89, state: '', dry: 50, spark: 77, fire: 90.7, carried: true }
+  ];
+  const result = analyze(records);
+  assert.equal(result.zone, '後期');
+  assert.equal(result.pending, true);
+  assert.ok(result.badge.includes('待確認'));
+});
+
+test('carried row staying in the independent zone is not newly pending', () => {
+  const records = [
+    { date: '2026-12-10', score: 92, state: '', dry: 50, spark: 78, fire: 91, carried: false },
+    { date: '2026-12-17', score: 91, state: '', dry: 50, spark: 77.6, fire: 90.7, carried: false },
+    { date: '2026-12-18', score: 91.5, state: '', dry: 50, spark: 77, fire: 90.7, carried: true }
+  ];
+  const result = analyze(records);
+  assert.equal(result.pending, false);
+});
+
 test('localizedText explains carried-forward rows in zh and en', () => {
   const baseRecords = [
     { date: '2026-06-22', score: 59, state: '累積', dry: 50, spark: 33.6, fire: 22.7, carried: false },
