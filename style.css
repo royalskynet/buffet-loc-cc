@@ -377,7 +377,7 @@ p { margin: 0; }
 }
 
 .method-tile {
-  grid-column: span 9;
+  grid-column: span 10;
   display: flex;
   flex-direction: column;
 }
@@ -390,7 +390,7 @@ p { margin: 0; }
 }
 
 .github-tile {
-  grid-column: span 10;
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   color: inherit;
@@ -895,11 +895,11 @@ footer {
   }
 
   .focus-tile {
-    grid-column: span 13;
+    grid-column: 1 / -1;
   }
 
   .github-tile {
-    grid-column: span 11;
+    grid-column: 1 / -1;
   }
 
   .roles-list {
