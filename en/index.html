@@ -31,6 +31,7 @@
   </script>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/tulip-card.css">
+  <link rel="stylesheet" href="/macro-card.css">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
@@ -49,6 +50,7 @@
       <div class="hero-side">
         <nav class="topnav" aria-label="Page navigation">
           <a href="#projects">Posts &amp; Indicator</a>
+          <a href="#macro">Market</a>
           <a href="#method">Philosophy</a>
           <a href="#focus">Focus</a>
           <a href="#roles">Roles</a>
@@ -181,6 +183,33 @@
         </ol>
       </section>
 
+      <section class="tile macro-tile" id="macro" aria-labelledby="macro-title" data-macro-card>
+        <div class="macro-head">
+          <div>
+            <p class="kicker">MARKET SNAPSHOT</p>
+            <h2 class="tile-title" id="macro-title">Market Snapshot</h2>
+          </div>
+          <div class="macro-meta">
+            <span class="macro-meta-pill" data-macro-date hidden></span>
+            <span class="macro-meta-pill" data-macro-data-date hidden></span>
+          </div>
+        </div>
+        <div class="macro-card-body">
+          <p class="macro-status" data-macro-status>Market Snapshot coming soon</p>
+          <article class="macro-article" data-macro-article hidden>
+            <h3 class="macro-article-title" data-macro-article-title></h3>
+            <div class="macro-paragraphs" data-macro-body></div>
+            <a class="project-link" data-macro-link target="_blank" rel="noopener" hidden>Read more
+              <svg class="icon small" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M7 7h10v10"/>
+                <path d="M7 17 17 7"/>
+              </svg>
+            </a>
+          </article>
+        </div>
+        <p class="macro-disclaimer" data-macro-disclaimer>Source: Yahoo Finance. For reference only, not investment advice.</p>
+      </section>
+
       <section class="tile focus-tile" id="focus" aria-labelledby="focus-title">
         <div>
           <p class="kicker">FOCUS</p>
@@ -297,5 +326,6 @@
   </div>
   <script src="/site.js" defer></script>
   <script type="module" src="/tulip-card.js"></script>
+  <script type="module" src="/macro-card.js"></script>
 </body>
 </html>
