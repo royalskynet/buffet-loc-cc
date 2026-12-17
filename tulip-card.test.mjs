@@ -5,6 +5,7 @@ import {
   addDays,
   parseCsv,
   parseHistory,
+  rowToRecord,
   analyze,
   localizedText,
   FALLBACK_RECORD,
@@ -52,20 +53,36 @@ test('parseHistory reads tulip header columns', () => {
     state: '爆炸中',
     dry: 80.9,
     spark: 78.7,
-    fire: 75
+    fire: 75,
+    carried: false
   });
+});
+
+test('rowToRecord marks carried rows from note', () => {
+  const base = {
+    TI_display: '91',
+    state: '進行中/太晚',
+    '放大器(乾柴多高)': '50.5',
+    '領先引信(火星點了沒)': '77.6',
+    '確認(燒起來沒)': '90.7'
+  };
+  assert.equal(rowToRecord({ date: '2026-12-18', ...base, note: 'M1 更新；其餘沿用 2026-12-17 列' }).carried, true);
+  assert.equal(rowToRecord({ date: '2026-12-17', ...base, note: 'M1.hy_oas=3.91%' }).carried, false);
+  assert.equal(rowToRecord({ date: '2026-12-17', ...base }).carried, false);
 });
 
 test('fallback analysis matches specified values', () => {
   const result = analyze([FALLBACK_RECORD]);
-  assert.equal(result.date, '2026-12-16');
-  assert.equal(result.score, 93);
-  assert.equal(result.dry, 80.9);
-  assert.equal(result.spark, 78.7);
-  assert.equal(result.fire, 75);
-  assert.equal(result.nextDate, '2026-12-23');
-  assert.equal(result.badge, '泡沫爆炸中・待確認');
-  assert.equal(result.verdict, '冷卻跡象未現，下期確認是否假警報。');
+  assert.equal(result.date, '2026-12-17');
+  assert.equal(result.score, 91);
+  assert.equal(result.dry, 50.5);
+  assert.equal(result.spark, 77.6);
+  assert.equal(result.fire, 90.7);
+  assert.equal(result.carried, false);
+  assert.equal(result.baseDate, '2026-12-17');
+  assert.equal('nextDate' in result, false);
+  assert.equal(result.badge, '泡沫爆炸中');
+  assert.equal(result.verdict, '冷卻跡象未現。');
 });
 
 test('single-period zone jump adds pending confirmation', () => {
@@ -133,29 +150,96 @@ test('score falling below 75 without spark and fire both falling does not confir
   assert.equal(onlySpark.cooling, '冷卻跡象未現');
 });
 
+test('carried rows do not count as independent confirmation or cooling', () => {
+  const records = [
+    { date: '2026-06-22', score: 59, state: '累積', dry: 50, spark: 33.6, fire: 22.7, carried: false },
+    { date: '2026-12-17', score: 91, state: '進行中/太晚', dry: 50, spark: 77.6, fire: 90.7, carried: false },
+    { date: '2026-12-18', score: 91, state: '', dry: 50, spark: 70, fire: 80, carried: true }
+  ];
+  const result = analyze(records);
+  assert.equal(result.date, '2026-12-18');
+  assert.equal(result.pending, true);
+  assert.equal(result.carried, true);
+  assert.equal(result.baseDate, '2026-12-17');
+  assert.equal(result.cooling, '冷卻跡象未現');
+  assert.ok(result.badge.includes('待確認'));
+  assert.equal('nextDate' in result, false);
+});
+
+test('a later independent reading in the same zone confirms after carried rows', () => {
+  const records = [
+    { date: '2026-06-22', score: 59, state: '累積', dry: 50, spark: 33.6, fire: 22.7, carried: false },
+    { date: '2026-12-17', score: 91, state: '進行中/太晚', dry: 50, spark: 77.6, fire: 90.7, carried: false },
+    { date: '2026-12-18', score: 91, state: '', dry: 50, spark: 70, fire: 80, carried: true },
+    { date: '2026-12-24', score: 92, state: '', dry: 50, spark: 78, fire: 91, carried: false }
+  ];
+  const result = analyze(records);
+  assert.equal(result.pending, false);
+  assert.equal(result.carried, false);
+  assert.equal(result.baseDate, '2026-12-24');
+});
+
+test('carried row crossing into a new zone is pending despite prior confirmation', () => {
+  const records = [
+    { date: '2026-12-10', score: 92, state: '', dry: 50, spark: 78, fire: 91, carried: false },
+    { date: '2026-12-17', score: 91, state: '', dry: 50, spark: 77.6, fire: 90.7, carried: false },
+    { date: '2026-12-18', score: 89, state: '', dry: 50, spark: 77, fire: 90.7, carried: true }
+  ];
+  const result = analyze(records);
+  assert.equal(result.zone, '後期');
+  assert.equal(result.pending, true);
+  assert.ok(result.badge.includes('待確認'));
+});
+
+test('carried row staying in the independent zone is not newly pending', () => {
+  const records = [
+    { date: '2026-12-10', score: 92, state: '', dry: 50, spark: 78, fire: 91, carried: false },
+    { date: '2026-12-17', score: 91, state: '', dry: 50, spark: 77.6, fire: 90.7, carried: false },
+    { date: '2026-12-18', score: 91.5, state: '', dry: 50, spark: 77, fire: 90.7, carried: true }
+  ];
+  const result = analyze(records);
+  assert.equal(result.pending, false);
+});
+
+test('localizedText explains carried-forward rows in zh and en', () => {
+  const baseRecords = [
+    { date: '2026-06-22', score: 59, state: '累積', dry: 50, spark: 33.6, fire: 22.7, carried: false },
+    { date: '2026-12-17', score: 91, state: '進行中/太晚', dry: 50, spark: 77.6, fire: 90.7, carried: false }
+  ];
+  const carriedResult = analyze([
+    ...baseRecords,
+    { date: '2026-12-18', score: 91, state: '', dry: 50, spark: 70, fire: 80, carried: true }
+  ]);
+  const zh = localizedText(carriedResult, 'zh', '2026-12-18');
+  const en = localizedText(carriedResult, 'en', '2026-12-18');
+  assert.equal(zh.updated, '最新 2026-12-18 更新（其餘指標沿用 2026-12-17）');
+  assert.equal(en.updated, 'Updated 2026-12-18 (other indicators carried from 2026-12-17)');
+
+  const independentResult = analyze(baseRecords);
+  const zhIndependent = localizedText(independentResult, 'zh', '2026-12-18');
+  const enIndependent = localizedText(independentResult, 'en', '2026-12-18');
+  assert.equal(zhIndependent.updated, '最新 2026-12-17 更新');
+  assert.equal(enIndependent.updated, 'Updated 2026-12-17');
+});
+
 test('localized English text for fallback', () => {
   const result = analyze([FALLBACK_RECORD]);
   const en = localizedText(result, 'en', '2026-12-17');
-  assert.equal(en.updated, 'Updated 2026-12-16');
-  assert.equal(en.next, 'Weekly · next 2026-12-23');
-  assert.equal(en.badge, 'Bursting · Pending');
+  assert.equal(en.updated, 'Updated 2026-12-17');
+  assert.equal(en.next, 'Daily · weekdays');
+  assert.equal(en.badge, 'Bursting');
 });
 
-test('localizedText marks overdue nextDate as TBD in zh and en', () => {
+test('localizedText uses fixed daily update text in zh and en', () => {
   const result = analyze([
     { date: '2026-06-22', score: 59, state: '泡沫中期', dry: 70, spark: 50, fire: 40 }
   ]);
-  const zhOverdue = localizedText(result, 'zh', '2026-12-17');
-  const enOverdue = localizedText(result, 'en', '2026-12-17');
-  assert.equal(zhOverdue.updated, '最新 2026-06-22 更新');
-  assert.equal(zhOverdue.next, '每週一期・下期未定');
-  assert.equal(enOverdue.updated, 'Updated 2026-06-22');
-  assert.equal(enOverdue.next, 'Weekly · next TBD');
-
-  const zhFresh = localizedText(result, 'zh', '2026-06-25');
-  const enFresh = localizedText(result, 'en', '2026-06-25');
-  assert.equal(zhFresh.next, '每週一期・下期 2026-06-29');
-  assert.equal(enFresh.next, 'Weekly · next 2026-06-29');
+  const zh = localizedText(result, 'zh', '2026-12-17');
+  const en = localizedText(result, 'en', '2026-12-17');
+  assert.equal(zh.updated, '最新 2026-06-22 更新');
+  assert.equal(zh.next, '每日更新・平日');
+  assert.equal(en.updated, 'Updated 2026-06-22');
+  assert.equal(en.next, 'Daily · weekdays');
 });
 
 test('single-row baseline history without pending state is not marked pending or false alarm', () => {
