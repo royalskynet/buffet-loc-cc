@@ -101,6 +101,33 @@
     if (el) el.textContent = text;
   }
 
+  var BINANCE_PREFIXES = ['https://www.binance.com/', 'https://app.binance.com/'];
+  var BINANCE_HOSTNAMES = ['www.binance.com', 'app.binance.com'];
+
+  function isValidBinanceUrl(url) {
+    if (typeof url !== 'string' || !url || /\s/.test(url)) return false;
+    var hasAllowedPrefix = false;
+    for (var i = 0; i < BINANCE_PREFIXES.length; i++) {
+      if (url.indexOf(BINANCE_PREFIXES[i]) === 0 && url.length > BINANCE_PREFIXES[i].length) {
+        hasAllowedPrefix = true;
+        break;
+      }
+    }
+    if (!hasAllowedPrefix) return false;
+    try {
+      var parsed = new URL(url);
+      return (
+        parsed.protocol === 'https:' &&
+        BINANCE_HOSTNAMES.indexOf(parsed.hostname) !== -1 &&
+        !parsed.username &&
+        !parsed.password &&
+        !parsed.port
+      );
+    } catch (e) {
+      return false;
+    }
+  }
+
   function initBafei() {
     var cards = document.querySelectorAll('[data-slot="bafei"]');
     if (!cards.length || typeof window.fetch !== 'function') return;
@@ -129,7 +156,7 @@
           }
           if (linkEl) {
             var url = typeof data.url === 'string' ? data.url.trim() : '';
-            if (url.indexOf('https://www.binance.com/') === 0 && url.length > 'https://www.binance.com/'.length) {
+            if (isValidBinanceUrl(url)) {
               linkEl.setAttribute('href', url);
               linkEl.hidden = false;
             } else {

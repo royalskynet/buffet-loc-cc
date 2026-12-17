@@ -43,6 +43,6 @@ lychee --offline --root-dir "$PWD" --index-files index.html './**/*.html'
 | `title` | string | 必填，長度 ≤ 120 字 |
 | `date` | string | 必填，`YYYY-MM-DD` 有效日期 |
 | `body` | string | 必填，長度 ≤ 600 字（純文字） |
-| `url` | string | 可為空字串；非空時必須以 `https://www.binance.com/` 開頭 |
+| `url` | string | 可為空字串；非空時必須以 `https://www.binance.com/` 或 `https://app.binance.com/` 開頭（須為合法 `https:` URL 且 hostname 完全等於 `www.binance.com` 或 `app.binance.com`，不得含 userinfo 或空白） |
 
 同步方式：由 `.github/workflows/bafei-sync.yml` 提供 `workflow_dispatch` 與 `repository_dispatch`（`event_type: bafei-update`），透過環境變數將欄位傳入 `scripts/update-bafei.mjs` 驗證後寫入 `bafei/latest.json` 並自動 commit 到 `main`。檔案不存在時，卡片預設顯示「八啡說即將上線」並隱藏閱讀連結。
