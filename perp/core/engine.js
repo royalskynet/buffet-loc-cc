@@ -1,6 +1,7 @@
 // 事件引擎：同一組輸入永遠得到同一結果。沒有 Date.now、沒有亂數、沒有網路，因此可重播與第三方重算。
 import { P, BACKTEST } from './params.js';
 import { r6, worstCase, checkStop, revived, waitValue } from './pricing.js';
+import { lpMethods } from './lp.js';
 
 const EPS = 1e-9;
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
@@ -26,7 +27,7 @@ export class Engine {
       breaker: 0, breakerDone: 0, macro: opts.macro ?? [], macroUntil: opts.macroUntil ?? null,
       funding: { rate: {}, snaps: {}, done: {} }, payouts: [], paid: [],
       arb: { vol: 0, m5: 0, m60: 0, open: [] }, seizedQty: 0,
-      allowRegions: opts.allowRegions ?? [], sanctioned: opts.sanctioned ?? [],
+      venues: opts.backup ? 2 : 1, allowRegions: opts.allowRegions ?? [], sanctioned: opts.sanctioned ?? [],
     };
   }
 
@@ -137,7 +138,7 @@ export class Engine {
     // 跨越資金費結算時先拍下部位，等官方數字到了再結算
     const H8 = 8 * P.HOUR;
     if (s.t) for (let k = Math.floor(s.t / H8) + 1; k * H8 <= t; k++) this.snapFunding(k * H8);
-    if (day(t) !== s.day) { s.t = t; s.day = day(t); s.dayStart = this.nav(); s.coverDay = 0; s.breakerDone = 0; this.emit('dayStart', { nav: r6(s.dayStart) }); }
+    if (day(t) !== s.day) { s.t = t; s.day = day(t); s.dayStart = this.nav(); s.coverDay = 0; s.breakerDone = 0; this.emit('dayStart', { nav: r6(s.dayStart) }); if (s.lp) s.lp.due = s.day; }
     s.t = t;
     for (const o of Object.values(s.orders)) if (!o.persist && t - o.at > P.orderTimeout) { delete s.orders[o.id]; this.releaseOrder(o); this.emit('orderCancelled', { id: o.id, acct: o.acct, reason: '10 秒內沒有合格價格，未收費' }); }
     for (const p of this.open((p) => this.covered(p) && p.status === 'open' && t >= p.cover.expires)) {
@@ -215,7 +216,7 @@ export class Engine {
       for (const o of Object.values(this.s.orders)) if (o.mkt === m && q.t >= o.at + P.orderDelay) this.fill(o, q);
       this.checkBreakers();
     }
-    this.planHedge(m);
+    this.lpStrike(); this.planHedge(m);
   }
   touch(p, px) { return p.side * (px - p.stop) <= 0; }
   settleTriggered(p, q) {
@@ -307,15 +308,15 @@ export class Engine {
   whyLimits(acct, m, side, nt, self = null) {
     const b = this.capBase() * this.half(), px = this.px(m), g = this.account(acct).group, os = Object.values(this.s.orders).filter((o) => o.type === 'open' && o.id !== self);
     const grp = sum(this.open((p) => this.account(p.acct).group === g), (p) => p.qty * p.entry) + sum(os.filter((o) => o.group === g), (o) => o.notional);
-    if (grp + nt > b * P.acctCap + EPS) return `單戶上限 $${Math.floor(b * P.acctCap).toLocaleString('en-US')}（關聯帳戶合併計算）`;
+    if (grp + nt > b * this.lim('acctCap') + EPS) return `單戶上限 $${Math.floor(b * this.lim('acctCap')).toLocaleString('en-US')}（關聯帳戶合併計算）`;
     const sd = sum(this.open((p) => p.side === side), (p) => p.qty * (this.px(p.mkt) ?? p.entry)) + sum(os.filter((o) => o.side === side), (o) => o.notional);
     if (sd + nt > b * P.sideCap + EPS) return '同方向總部位已滿';
     const net = {}; for (const k of P.MARKETS) net[k] = this.hedgeTarget(k) * (this.px(k) ?? 0) + sum(os.filter((o) => o.mkt === k), (o) => o.side * o.notional);
     const was = Math.abs(net[m]), now = Math.abs(net[m] + side * nt);
     if (now > was) {
-      if (now > b * P.netCapMkt + EPS) return '單一市場淨部位已滿';
+      if (now > b * this.lim('netCapMkt') + EPS) return '單一市場淨部位已滿';
       const all = sum(P.MARKETS, (k) => Math.abs(net[k])) - was + now;
-      if (all > b * P.netCapAll + EPS) return '市場淨部位合計已滿';
+      if (all > b * this.lim('netCapAll') + EPS) return '市場淨部位合計已滿';
       if (!this.s.hedge.connected || all > this.hedgeEquity() + EPS) return '對沖容量不足';
     }
     return null;
@@ -470,7 +471,7 @@ export class Engine {
     this.planHedge(o.mkt);
   }
   bookHedge(m, d, px) {
-    const h = this.s.hedge, p = h.pos[m], cost = Math.abs(d) * px * P.hedgeCost; h.cash -= cost; this.s.pnl.hedge -= cost;
+    const h = this.s.hedge, p = h.pos[m], cost = Math.abs(d) * px * P.hedgeCost; h.cash -= cost; this.s.pnl.hedge -= cost; this.s.pnl.hedgeFee = (this.s.pnl.hedgeFee ?? 0) - cost;
     if (p.qty * d >= 0) p.avg = (p.avg * p.qty + px * d) / (p.qty + d);
     else { const c = Math.min(Math.abs(d), Math.abs(p.qty)) * Math.sign(p.qty), g = c * (px - p.avg); h.cash += g; this.s.pnl.hedge += g; if (Math.abs(d) > Math.abs(p.qty)) p.avg = px; }
     p.qty += d; if (Math.abs(p.qty) < 1e-12) { p.qty = 0; p.avg = 0; }
@@ -537,6 +538,7 @@ export class Engine {
   }
 
   /** 守恆檢查：所有現金變動加總必須對得上。 */
-  cashTotal() { const s = this.s; return s.pool.cash + s.pool.buffer + s.hedge.cash + sum(Object.values(s.acct), (a) => a.free + a.reserved) + sum(this.open(), (p) => p.margin) + sum(Object.values(s.orders).filter((o) => o.hold), (o) => o.hold.margin + o.hold.feeMax + o.hold.res); }
+  cashTotal() { const s = this.s; return s.pool.cash + s.pool.buffer + s.pool.inTransit + (s.lp?.escrow ?? 0) + s.hedge.cash + sum(Object.values(s.acct), (a) => a.free + a.reserved) + sum(this.open(), (p) => p.margin) + sum(Object.values(s.orders).filter((o) => o.hold), (o) => o.hold.margin + o.hold.feeMax + o.hold.res); }
 }
 export { worstCase };
+Object.assign(Engine.prototype, lpMethods);
