@@ -1,0 +1,36 @@
+// 所有門檻集中在這裡。PRD 章節標在行尾；ASSUME 代表 PRD 沒寫、由實作補上的假設。
+export const P = {
+  VERSION: 'fee-v1:2.5*0.4*sqrt(mean(r^2,1440)*15)',
+  MIN: 60_000, HOUR: 3_600_000, DAY: 86_400_000,
+  MARKETS: ['BTC', 'ETH'],
+  poolStart: 25_000, poolCash: 15_000, hedgeCash: 10_000, // 6.1
+  maxLev: 5, mmr: 0.05,                                    // 7
+  feeWorse: 0.0008, feeBetter: 0.0004,                     // 1
+  feeShort: 0.0012, shortHold: 3 * 60_000,                 // 5.2
+  orderDelay: 1000, orderTimeout: 10_000,                  // 5.1
+  maxAge: 3000, maxDevOpen: 0.001, maxDevPause: 0.003,     // 7
+  clockSkew: 500,                                          // ASSUME：傳輸與時鐘誤差，超過即視為未來時間
+  hedgeBand: 0.01, hedgeWarn: 30_000, hedgeStop: 60_000,   // 5.1
+  hedgeCost: 0.0005,                                       // 10：手續費 0.04% + 滑價 0.01%
+  sideCap: 0.5, netCapAll: 0.3, netCapMkt: 0.2, acctCap: 0.04, // 7
+  fundingStop: 0.001,                                      // 6.4
+  payoutPerHour: 0.03, payoutMaxWait: 24 * 3_600_000,      // 7
+  reconStop: 0.005,                                        // 6.2
+  minPoolCashRatio: 0.5,                                   // 6.2：鏈上現金低於池子 50% 停止加倉
+  fastMove: 0.01, volSpike: 3,                             // 2.6 / 5.2
+  breaker: [0.02, 0.04, 0.06], pauseMax: 24 * 3_600_000,   // 7.1
+  cover: {
+    term: 24 * 3_600_000, wait: 15 * 60_000, minDist: 0.01, maxDist: 0.02,
+    mult: 2.5, k: 0.4, waitMin: 15, volN: 1440, quoteTtl: 30_000, volStale: 10 * 60_000, // quoteTtl ASSUME
+    acct: 0.04, side: 0.4, total: 0.6, reserve: 0.05, reserveMax: 0.03,
+    dayLoss: 0.01, macroWin: 30 * 60_000, hedgeWeight: 0.5,
+  },
+  liqFee: 0.005,                                           // ASSUME：PRD 只說清算費進緩衝，沒定費率
+  arbLimit: 0.0001, arbMinVol: 10_000,                     // G5；最低樣本量為 ASSUME
+};
+
+// PRD 2.8 回測表，只用來估計「已售保障的預期虧損」與頁面揭露。
+export const BACKTEST = {
+  BTC: { 1: { trig: .579, revive: .578, retouch: .846, fee: .00240, cost: .00168 }, 2: { trig: .311, revive: .558, retouch: .805, fee: .00253, cost: .00198 } },
+  ETH: { 1: { trig: .679, revive: .592, retouch: .856, fee: .00323, cost: .00216 }, 2: { trig: .433, revive: .573, retouch: .807, fee: .00338, cost: .00267 } },
+};
