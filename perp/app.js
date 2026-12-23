@@ -145,6 +145,16 @@ $$('[data-demo]').forEach((b) => { b.onclick = () => {
   const step = () => { for (let i = 0; i < 2 && m <= 200; i++, m++) { p(m, 2000); pts.push(`${X(m)},${Y(at(path, m))}`); } line.setAttribute('points', pts.join(' ')); for (; seen < ev.length; seen++) { const x = say(ev[seen]); if (x) list.append(h('li', {}, `第 ${Math.round((ev[seen].t - T) / 60_000)} 分鐘：${x}`)); } if (m > 200) { clearInterval(demoTimer); const z = d.e.s.pos.o; if (z) list.append(h('li', {}, `示範結束：倉位還在，未實現損益 ${usd(d.e.upnl(z, d.e.px('BTC')))}。之後仍可能再碰止損。`)); } }; demoTimer = setInterval(step, 100);
 }; });
 
+// ---- LP 示範：排隊、下一個每日淨值成交、自有資金先賠、等 4 天、現金不足分批 ----
+$('#lp-demo').onclick = () => {
+  const D = P.DAY; let t = Date.UTC(2026, 0, 5, 1); const T0 = Math.floor(t / D), rows = [], d = new Sim({ t, on: (e) => { const n = Math.floor(t / D) - T0 + 1; const m = { lpIssued: () => `以當日淨值成交，拿到 ${e.shares.toFixed(2)} 份，每份 ${usd(e.price, 4)}。`, lpPaid: () => `付款 ${usd(e.amt)}${e.partial ? '（現金不足，先付一部分，其餘繼續排隊）' : '，全部付清'}。` }[e.type]; if (m) rows.push([n, m()]); } });
+  const tick = () => { for (const [m, x] of [['BTC', 100000], ['ETH', 4000], ['BTC', 100000]]) d.do({ type: 'pair', mkt: m, a: { px: x, ts: t }, b: { px: x, ts: t }, t }); }, next = () => { t = (Math.floor(t / D) + 1) * D + 1000; tick(); }, day = () => Math.floor(t / D) - T0 + 1, l = () => d.e.s.lp, c = (type, x) => d.do({ type, id: 'l' + type + t, t, ...x });
+  tick(); c('lpEnable', { who: '示範' }); c('lpDeposit', { acct: 'LP', amt: 5000 }); rows.push([1, '申請存入 $5,000。先排隊，不能挑價格。']); next();
+  d.e.s.pool.cash -= 1000; next(); rows.push([day(), `池子虧 $1,000。營運方自有資金先賠，LP 仍有 ${usd(l().ext)}。`]);
+  c('lpWithdraw', { acct: 'LP', shares: l().shares.LP }); rows.push([day(), '申請全部提出。要等 4 天，期間仍承擔池子盈虧。']); for (let i = 0; i < 5; i++) next();
+  $('#lp-out').replaceChildren(h('ol', { class: 'p-list' }, rows.map(([n, m]) => h('li', {}, `第 ${n} 天：${m}`))), h('p', { class: 'p-small' }, '自有資金賠完後，LP 就會虧損。提款可能分批，不保本。'));
+};
+
 $('#bt').append(h('thead', {}, h('tr', {}, ...['組別', '24 小時觸發', '首次復活', '復活後又碰止損', '平均收費'].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, ...P.MARKETS.flatMap((m) => [1, 2].map((d) => { const b = BACKTEST[m][d]; return h('tr', {}, h('td', {}, `${m} ${d}%`), ...[b.trig, b.revive, b.retouch].map((x) => h('td', {}, pct(x, 1))), h('td', {}, pct(b.fee))); }))));
 addEventListener('hashchange', () => { const n = location.hash.slice(1); if (tabs.some((b) => b.dataset.tab === n)) show(n, false); });
 show(tabs.some((b) => b.dataset.tab === location.hash.slice(1)) ? location.hash.slice(1) : 'check', false);

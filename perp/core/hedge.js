@@ -17,13 +17,21 @@ export class PaperVenue {
 export class Oms {
   constructor(engine, venues, state) { this.e = engine; this.v = venues; this.s = state ?? { box: {}, active: 0, downSince: null, tries: 0 }; }
   take(events) { for (const x of events) if (x.type === 'hedgeOrder') this.s.box[x.id] = { id: x.id, mkt: x.mkt, qty: x.qty, px: x.px, st: 'new', next: 0, tries: 0 }; }
+  /** 每分鐘檢查一次：鏈上現金偏低就調回；對沖槓桿達 0.96 倍就補保證金（PRD 5.4、6.2）。提款被拒會告警並退回，不影響已售保障。 */
+  treasury(t) {
+    const e = this.e, s = this.s, q = e.s; s.tr ??= { at: 0, n: 0, wait: [] };
+    for (const w of s.tr.wait.filter((x) => t >= x.done)) e.apply({ type: 'xferEnd', xfer: w.id, ok: true, t }); s.tr.wait = s.tr.wait.filter((x) => t < x.done);
+    if (t - s.tr.at < 60_000 || s.tr.wait.length) return; s.tr.at = t; const eq = e.hedgeEquity(), tot = q.pool.cash + eq, used = ['BTC', 'ETH'].reduce((a, m) => a + Math.abs(q.hedge.pos[m].qty) * (e.px(m) ?? 0), 0);
+    if (q.pool.cash < .55 * tot && eq - (.6 * tot - q.pool.cash) > used) {
+      const amt = Math.floor(.6 * tot - q.pool.cash), id = `X${++s.tr.n}`; if (!e.apply({ type: 'fromHedge', id, amt, t }).ok) return;
+      try { this.v[s.active].withdraw(amt); s.tr.wait.push({ id, done: t + 60_000 }); } catch { e.apply({ type: 'xferEnd', xfer: id, ok: false, t }); }
+    } else if (used > .96 * eq && used > 0) { const amt = Math.floor(Math.min(used / .75 - eq, e.capBase() * .1 - (q.outDay?.[q.day] ?? 0), q.pool.cash - .5 * tot)), id = `X${++s.tr.n}`; if (amt > 0 && e.apply({ type: 'toHedge', id, amt, t }).ok) s.tr.wait.push({ id, done: t + 60_000 }); }
+  }
   pump(t) {
-    const s = this.s, prim = this.v[0];
-    if (!prim.s.up) {
-      s.downSince ??= t;
-      if (s.active === 0 && this.v[1]?.s.up && t - s.downSince >= 45_000) { s.active = 1; this.e.apply({ type: 'hedgeConn', up: true, t }); this.e.emit('alert', { level: 'warn', msg: '主場所失聯，切換到備援場所' }); }
-      else if (s.active === 0) this.e.apply({ type: 'hedgeConn', up: false, t });
-    } else if (s.downSince !== null) { s.downSince = null; s.active = 0; this.e.apply({ type: 'hedgeConn', up: true, t }); }
+    this.treasury(t); const s = this.s, prim = this.v[0];
+    if (prim.s.up) { s.downSince = null; s.active = 0; }
+    else { s.downSince ??= t; if (s.active === 0 && this.v[1]?.s.up && t - s.downSince >= 45_000) { s.active = 1; this.e.emit('alert', { level: 'warn', msg: '主場所失聯，切換到備援場所' }); } }
+    const up = !!this.v[s.active].s.up; if (this.e.s.hedge.connected !== up) this.e.apply({ type: 'hedgeConn', up, t }); // 以目前使用中的場所為準：備援也斷就停新倉
     for (const o of Object.values(s.box)) {
       if (t < o.next) continue;
       const v = this.v[o.venue ?? s.active];
