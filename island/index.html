@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-Hans"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>孤岛：逃出去</title>
-<meta name="description" content="男人的荒岛求生：捡显卡、搬主机、捞游戏碟，晚上还要哄好找上门的她们。一局约 4 分钟，点开就能玩。"><meta property="og:type" content="website"><meta property="og:title" content="孤岛：逃出去"><meta property="og:description" content="男人的荒岛求生：捡显卡、搬主机、捞游戏碟，晚上还要哄好找上门的她们。一局约 4 分钟，点开就能玩。"><meta name="twitter:card" content="summary">
+<title>孤岛 别抓我回去</title>
+<meta name="description" content="一个人溜到荒岛上，捡显卡、搬主机，建一座自己的乐园。晚上她们会来抓你回家，记得送花。点开就能玩。"><meta property="og:type" content="website"><meta property="og:title" content="孤岛 别抓我回去"><meta property="og:description" content="一个人溜到荒岛上，捡显卡、搬主机，建一座自己的乐园。晚上她们会来抓你回家，记得送花。点开就能玩。"><meta name="twitter:card" content="summary">
 <style>
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 html,body{height:100%;overflow:hidden;background:#0d3b4f;font-family:-apple-system,"PingFang TC","PingFang SC","Noto Sans TC",sans-serif;touch-action:none;color:#fff}
@@ -20,7 +20,8 @@ canvas{display:block;width:100%;height:100%}
 #toast{position:absolute;top:27%;width:100%;text-align:center;font-size:25px;font-weight:900;text-shadow:0 3px 8px #000;opacity:0;transition:opacity .3s;pointer-events:none;padding:0 20px}
 .panel{position:absolute;inset:0;background:#062331cc;display:none;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;gap:14px}
 .panel.on{display:flex}
-h1{font-size:46px;letter-spacing:3px;text-shadow:0 4px 0 #0a2b3a}
+h1{font-size:44px;letter-spacing:3px;text-shadow:0 4px 0 #0a2b3a}
+h1 small{display:block;font-size:36px;letter-spacing:2px;color:#ffcf4a;margin-top:2px}
 h2{font-size:28px}
 p{line-height:1.6;font-size:16px;max-width:360px}
 button{font:inherit;font-weight:800;font-size:18px;border:0;border-radius:16px;padding:14px 24px;color:#3b2500;background:#ffcf4a;box-shadow:0 5px 0 #c78e13;min-width:230px;cursor:pointer}
@@ -42,20 +43,20 @@ button.sm{min-width:0;font-size:14px;padding:8px 14px;background:#ffffff22;color
 <script>
 'use strict';
 const STR={
-'zh-Hant':{title:'孤島：逃出去',intro:'船沉了，你醒在一座長滿顯卡的荒島上。<br>拖動手指走路，靠近東西會自動撿。<br>晚上她們會來抓你回家，靠近就自動送花哄人。<br>造好船，逃出去。',start:'開始求生',day:'第{0}天',hp:'體力',fd:'飽食',wt:'水分',
-fire:'顯卡暖爐',water:'快樂水機',bench:'電競桌',hut:'電競房',hull:'船身',sail:'船帆',board:'上船！',goal:'目標：蓋{0}',goalGo:'目標：上船，逃出去！',
+'zh-Hant':{title:'孤島 別抓我回去',h:'孤島<small>別抓我回去</small>',intro:'你一個人溜到了長滿顯卡的荒島上。<br>拖動手指走路，靠近東西會自動撿。<br>晚上她們會來抓你回家，靠近就自動送花哄人。<br>把這座島蓋成你一個人的樂園。',start:'開始蓋樂園',day:'第{0}天',hp:'體力',fd:'飽食',wt:'水分',
+fire:'顯卡暖爐',water:'快樂水機',bench:'電競桌',hut:'電競房',hull:'私人泳池',sail:'露天影院',mine:'我的樂園',goal:'目標：蓋{0}',goalGo:'樂園建成！',
 night:'天黑了，她們來抓你回家了',dawn:'天亮了',built:'{0}完成！',crate:'岸邊漂來了遊戲包裹',pick:'撐過一晚，選一項能力',reroll:'▶ 重抽一次（廣告位）',
-dead:'求生失敗',deadBy:{hp:'被抓回家陪逛街了',fd:'只顧打遊戲，餓倒了',wt:'忘了喝水，渴倒了'},revive:'▶ 原地復活（廣告位）',again:'再來一局',win:'你逃出去了！',winT:'用了 {0} 天，哄好 {1} 位。',best:'最快逃脫：{0} 天',survived:'撐到第 {0} 天，船完成 {1}%',adnote:'測試版不播廣告，按了直接生效',lang:'简体',
+dead:'樂園夢碎',caught:'你被抓回去了',deadBy:{hp:'今天的行程：陪逛街八小時',fd:'只顧打遊戲，餓倒了',wt:'忘了喝水，渴倒了'},revive:'▶ 原地復活（廣告位）',again:'再來一局',win:'樂園建成！',winT:'從今天起，這座島你說了算。<br>用了 {0} 天，哄好 {1} 位。',best:'最快建成：{0} 天',survived:'撐到第 {0} 天，樂園完成 {1}%',adnote:'測試版不播廣告，按了直接生效',lang:'简体',
 perks:{axe:['黃牛手速','每次多撿 1 個'],speed:['輕快腳步','移動快 15%'],atk:['嘴甜','哄人效果加 60%'],max:['硬漢','體力上限加 30 並補滿'],save:['省著用','飽食與水分掉得慢 25%'],reach:['長手','撿東西與送花範圍加 25%'],tide:['快遞加急','每天多漂來 1 個包裹']}},
-'zh-Hans':{title:'孤岛：逃出去',intro:'船沉了，你醒在一座长满显卡的荒岛上。<br>拖动手指走路，靠近东西会自动捡。<br>晚上她们会来抓你回家，靠近就自动送花哄人。<br>造好船，逃出去。',start:'开始求生',day:'第{0}天',hp:'体力',fd:'饱食',wt:'水分',
-fire:'显卡暖炉',water:'快乐水机',bench:'电竞桌',hut:'电竞房',hull:'船身',sail:'船帆',board:'上船！',goal:'目标：建{0}',goalGo:'目标：上船，逃出去！',
+'zh-Hans':{title:'孤岛 别抓我回去',h:'孤岛<small>别抓我回去</small>',intro:'你一个人溜到了长满显卡的荒岛上。<br>拖动手指走路，靠近东西会自动捡。<br>晚上她们会来抓你回家，靠近就自动送花哄人。<br>把这座岛建成你一个人的乐园。',start:'开始建乐园',day:'第{0}天',hp:'体力',fd:'饱食',wt:'水分',
+fire:'显卡暖炉',water:'快乐水机',bench:'电竞桌',hut:'电竞房',hull:'私人泳池',sail:'露天影院',mine:'我的乐园',goal:'目标：建{0}',goalGo:'乐园建成！',
 night:'天黑了，她们来抓你回家了',dawn:'天亮了',built:'{0}完成！',crate:'岸边漂来了游戏包裹',pick:'撑过一晚，选一项能力',reroll:'▶ 重抽一次（广告位）',
-dead:'求生失败',deadBy:{hp:'被抓回家陪逛街了',fd:'只顾打游戏，饿倒了',wt:'忘了喝水，渴倒了'},revive:'▶ 原地复活（广告位）',again:'再来一局',win:'你逃出去了！',winT:'用了 {0} 天，哄好 {1} 位。',best:'最快逃脱：{0} 天',survived:'撑到第 {0} 天，船完成 {1}%',adnote:'测试版不播广告，按了直接生效',lang:'English',
+dead:'乐园梦碎',caught:'你被抓回去了',deadBy:{hp:'今天的行程：陪逛街八小时',fd:'只顾打游戏，饿倒了',wt:'忘了喝水，渴倒了'},revive:'▶ 原地复活（广告位）',again:'再来一局',win:'乐园建成！',winT:'从今天起，这座岛你说了算。<br>用了 {0} 天，哄好 {1} 位。',best:'最快建成：{0} 天',survived:'撑到第 {0} 天，乐园完成 {1}%',adnote:'测试版不播广告，按了直接生效',lang:'English',
 perks:{axe:['黄牛手速','每次多捡 1 个'],speed:['轻快脚步','移动快 15%'],atk:['嘴甜','哄人效果加 60%'],max:['硬汉','体力上限加 30 并补满'],save:['省着用','饱食与水分掉得慢 25%'],reach:['长手','捡东西与送花范围加 25%'],tide:['快递加急','每天多漂来 1 个包裹']}},
-'en':{title:'Island: Get Out',intro:'Your ship is gone. This island grows graphics cards.<br>Drag to walk. You pick things up when close.<br>At night they come to take you home. Get close and you hand out flowers.<br>Finish the boat and escape.',start:'Start',day:'Day {0}',hp:'Energy',fd:'Food',wt:'Water',
-fire:'GPU heater',water:'Soda machine',bench:'Gaming desk',hut:'Gaming den',hull:'Boat hull',sail:'Sail',board:'Board!',goal:'Goal: {0}',goalGo:'Goal: board the boat!',
+'en':{title:'My Island: Not Going Home',h:'My Island<small>Not Going Home</small>',intro:'You sneaked off to an island that grows graphics cards.<br>Drag to walk. You pick things up when close.<br>At night they come to take you home. Get close and you hand out flowers.<br>Build a paradise all for yourself.',start:'Start',day:'Day {0}',hp:'Energy',fd:'Food',wt:'Water',
+fire:'GPU heater',water:'Soda machine',bench:'Gaming desk',hut:'Gaming den',hull:'Private pool',sail:'Open-air cinema',mine:'MY PARADISE',goal:'Goal: {0}',goalGo:'Paradise complete!',
 night:'Night falls. They came to take you home',dawn:'Sunrise',built:'{0} done!',crate:'Game parcels washed ashore',pick:'You made it. Pick one',reroll:'▶ Reroll (ad slot)',
-dead:'Game over',deadBy:{hp:'Taken home to go shopping',fd:'Too much gaming, no food',wt:'You forgot to drink'},revive:'▶ Revive here (ad slot)',again:'Play again',win:'You escaped!',winT:'{0} days, {1} charmed.',best:'Fastest escape: {0} days',survived:'Reached day {0}, boat {1}% done',adnote:'Test build: no ads play, the reward is instant',lang:'繁體',
+dead:'Game over',caught:'They took you home',deadBy:{hp:'Today: eight hours of shopping',fd:'Too much gaming, no food',wt:'You forgot to drink'},revive:'▶ Revive here (ad slot)',again:'Play again',win:'Paradise built!',winT:'This island is yours now.<br>{0} days, {1} charmed.',best:'Fastest build: {0} days',survived:'Reached day {0}, paradise {1}% done',adnote:'Test build: no ads play, the reward is instant',lang:'繁體',
 perks:{axe:['Scalper hands','+1 per pickup'],speed:['Light feet','Move 15% faster'],atk:['Sweet talk','+60% charm'],max:['Tough','+30 max energy, full refill'],save:['Rationing','Food and water drop 25% slower'],reach:['Long arms','+25% reach'],tide:['Express delivery','+1 parcel each day']}}};
 const LANGS=Object.keys(STR),ICON={axe:'🛒',speed:'👟',atk:'💐',max:'❤️',save:'🎒',reach:'🦾',tide:'📦'};
 const mem={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
@@ -72,16 +73,16 @@ function beep(fr,d=.09,type='triangle',v=.12,to){if(muted||!ac)return;const o=ac
 const chord=a=>a.forEach((n,i)=>setTimeout(()=>beep(n,.22),i*90));
 /* ---------- 狀態 ---------- */
 let G,mode='menu';
-const COST={fire:{wood:6},water:{wood:16,stone:6},bench:{wood:20,stone:14},hut:{wood:40,stone:24},hull:{wood:90,stone:40},sail:{wood:45,cloth:18}};
-const NEED={fire:null,water:'fire',bench:'fire',hut:'bench',hull:'bench',sail:'hull'};
-const ORDER=['fire','water','bench','hull','sail'];
+const COST={fire:{wood:6},water:{wood:16,stone:6},bench:{wood:20,stone:14},hut:{wood:40,stone:24},hull:{wood:60,stone:26},sail:{wood:45,cloth:18}};
+const NEED={fire:null,water:'fire',bench:'fire',hut:'bench',hull:'hut',sail:'hull'};
+const ORDER=['fire','water','bench','hut','hull','sail'];
 function reset(){
  G={t:0,clock:0,day:1,night:false,kills:0,revived:false,p:{x:0,y:70,hp:100,max:100,food:80,water:80,face:1,walk:0,cd:0,hurt:0},
  inv:{wood:0,stone:0,cloth:0},mod:{axe:0,speed:1,atk:1,save:1,reach:1,tide:0},nodes:[],mobs:[],fx:[],crates:[],sites:{},spawn:0,shake:0,stored:0,joy:null,dir:{x:0,y:0}};
  const pos={fire:[0,-20],water:[-150,-40],bench:[150,-40],hut:[0,-190]};
  for(const k in pos)G.sites[k]={k,x:pos[k][0],y:pos[k][1],r:46,paid:{},done:false};
  const b=at(Math.PI/2,shore(Math.PI/2)-45);
- G.sites.hull={k:'hull',x:b.x,y:b.y,r:62,paid:{},done:false};G.sites.sail={k:'sail',x:b.x,y:b.y,r:62,paid:{},done:false};
+ G.sites.hull={k:'hull',x:b.x,y:b.y,r:62,paid:{},done:false};const e=at(Math.PI/2+.55,shore(Math.PI/2+.55)-125);G.sites.sail={k:'sail',x:e.x,y:e.y,r:62,paid:{},done:false};
  const place=(type,n,r0,r1)=>{for(let i=0,tries=0;i<n&&tries<3000;tries++){const a=R(0,TAU),q=at(a,R(r0,Math.min(r1,shore(a)-60)));
   if(Object.values(G.sites).some(s=>D(s,q)<100)||G.nodes.some(o=>D(o,q)<52))continue;G.nodes.push({type,x:q.x,y:q.y,hp:4,max:4,dead:0,wob:0,s:R(.88,1.15),seed:R(0,9)});i++}};
  place('tree',30,150,540);place('rock',16,180,540);place('bush',14,150,520);tide(2)}
@@ -90,10 +91,11 @@ function toast(s){const e=$('toast');e.textContent=s;e.style.transition='';e.sty
 const pop=(x,y,s,c='#fff',ic)=>G.fx.push({x,y,s,c,ic,t:.9});
 const bits=(x,y,c,n=6)=>{for(let i=0;i<n;i++)G.fx.push({x,y,vx:R(-90,90),vy:R(-150,-30),c,t:.5,dot:R(2,5)})};
 const open=k=>!G.sites[k].done&&(!NEED[k]||G.sites[NEED[k]].done);
-const boat=()=>{let a=0,b=0;for(const k of['hull','sail'])for(const m in COST[k]){b+=COST[k][m];a+=G.sites[k].paid[m]||0}return Math.floor(a/b*100)};
+const done=()=>{let a=0,b=0;for(const k of ORDER)for(const m in COST[k]){b+=COST[k][m];a+=G.sites[k].paid[m]||0}return Math.floor(a/b*100)};
 /* ---------- 邏輯 ---------- */
 function update(dt){
  const p=G.p,m=G.mod;G.t+=dt;G.clock+=dt;
+ if(G.ready)G.clock=Math.min(G.clock,G.night?NIGHT-1:DAY-1);
  if(!G.night&&G.clock>=DAY){G.night=true;G.clock=0;G.spawn=0;toast(T().night);beep(160,.7,'sawtooth',.1,70)}
  else if(G.night&&G.clock>=NIGHT){G.night=false;G.clock=0;G.day++;G.mobs.forEach(o=>o.flee=true);tide(2+m.tide);chord([392,494,587]);showPerks();return}
  const L=Math.hypot(G.dir.x,G.dir.y),sp=172*m.speed;
@@ -121,10 +123,10 @@ function update(dt){
  G.crates=G.crates.filter(c=>{if(D(c,p)>44)return true;const n=2+(Math.random()*2|0);G.inv.cloth+=n;G.inv.wood+=3;p.food=Math.min(100,p.food+12);pop(c.x,c.y-20,'+'+n,'#fff3b0','cloth');chord([523,659]);return false});
  /* 蓋東西：站上去自動投料 */
  for(const k in S){const s=S[k];if(!open(k)||D(s,p)>s.r)continue;s.acc=(s.acc||0)+dt*16;while(s.acc>=1){s.acc--;const need=Object.keys(COST[k]).find(q=>(s.paid[q]||0)<COST[k][q]&&G.inv[q]>0);if(!need)break;G.inv[need]--;s.paid[need]=(s.paid[need]||0)+1;beep(420+Math.random()*120,.04,'triangle',.06)}
-  if(Object.keys(COST[k]).every(q=>(s.paid[q]||0)>=COST[k][q])){s.done=true;toast(f(T().built,T()[k]));bits(s.x,s.y,'#ffcf4a',24);G.shake=.3;chord([392,523,659,784]);if(k==='hut'){p.max+=40;p.hp=p.max}if(k==='sail')G.ready=G.t+1.2;break}}
- if(G.ready&&G.t>G.ready&&D(S.sail,p)<S.sail.r){end(true);return}
+  if(Object.keys(COST[k]).every(q=>(s.paid[q]||0)>=COST[k][q])){s.done=true;toast(f(T().built,T()[k]));bits(s.x,s.y,'#ffcf4a',24);G.shake=.3;chord([392,523,659,784]);if(k==='hut'){p.max+=40;p.hp=p.max}if(k==='sail'){G.ready=G.t+3.5;G.mobs.forEach(o=>o.flee=o.happy=true)}break}}
+ if(G.ready){if(Math.random()<dt*7){const a=p.x+R(-170,170),b=p.y-R(60,300),c=['#ffcf4a','#ff7fb0','#7be04b','#4aa8ff'][Math.random()*4|0];bits(a,b,c,16);beep(R(500,900),.12,'triangle',.05,200)}if(G.t>G.ready){end(true);return}}
  /* 夜襲 */
- if(G.night&&G.clock<NIGHT-4){G.spawn-=dt;if(G.spawn<=0){G.spawn=Math.max(.6,2.8-G.day*.45);const big=G.day>=3&&Math.random()<.16,an=Math.atan2(p.y,p.x)+R(-1.5,1.5),h=(big?80:16)+G.day*9;G.mobs.push({v:Math.random()*4|0,...at(an,shore(an)+20),hp:h,max:h,big,sp:(big?52:74)+G.day*4,cd:0,w:R(0,9)})}}
+ if(G.night&&!G.ready&&G.clock<NIGHT-4){G.spawn-=dt;if(G.spawn<=0){G.spawn=Math.max(.6,2.8-G.day*.45);const big=G.day>=3&&Math.random()<.16,an=Math.atan2(p.y,p.x)+R(-1.5,1.5),h=(big?80:16)+G.day*9;G.mobs.push({v:Math.random()*4|0,...at(an,shore(an)+20),hp:h,max:h,big,sp:(big?52:74)+G.day*4,cd:0,w:R(0,9)})}}
  for(const o of G.mobs){o.w+=dt*12;if(o.hit>0)o.hit-=dt;o.cd-=dt;const d=D(o,p)||1;let s=o.sp;
   if(!o.flee&&S.fire.done&&D(o,S.fire)<140){s*=.55;o.hp-=3*dt}
   if(o.flee){const q=Math.hypot(o.x,o.y)||1;o.x+=o.x/q*170*dt;o.y+=o.y/q*170*dt;if(q>760)o.gone=true}
@@ -141,8 +143,8 @@ function rewardedAd(done){done()}
 function panel(html){$('toast').style.cssText='transition:none;opacity:0';$('panel').innerHTML=html;$('panel').classList.add('on')}
 const close=()=>$('panel').classList.remove('on');
 const on=(id,fn)=>{$(id).onclick=()=>{beep(600,.05);fn()}};
-function menu(){mode='menu';$('hud').hidden=true;document.title=T().title;document.documentElement.lang=lang;const b=mem.get('ie_best');
- panel(`<div style="font-size:64px">🏝️</div><h1>${T().title}</h1><p>${T().intro}</p>${b?`<p>🏆 ${f(T().best,b)}</p>`:''}<button id="go">${T().start}</button><button class="sm" id="lg">${T().lang}</button>`);
+function menu(){mode='menu';$('hud').hidden=true;document.title=T().title;document.documentElement.lang=lang;const b=mem.get('ie_best_paradise');
+ panel(`<div style="font-size:64px">🏝️</div><h1>${T().h}</h1><p>${T().intro}</p>${b?`<p>🏆 ${f(T().best,b)}</p>`:''}<button id="go">${T().start}</button><button class="sm" id="lg">${T().lang}</button>`);
  on('go',begin);on('lg',()=>{lang=LANGS[(LANGS.indexOf(lang)+1)%3];mem.set('ie_lang',lang);menu()})}
 function begin(){reset();mode='play';$('hud').hidden=false;close();toast(T().crate)}
 function showPerks(re){mode='perk';G.joy=null;G.dir={x:0,y:0};const ks=Object.keys(T().perks).sort(()=>Math.random()-.5).slice(0,3);
@@ -151,9 +153,9 @@ function showPerks(re){mode='perk';G.joy=null;G.dir={x:0,y:0};const ks=Object.ke
 function pick(k){const m=G.mod,p=G.p;if(k==='axe')m.axe++;if(k==='speed')m.speed*=1.15;if(k==='atk')m.atk*=1.6;if(k==='max'){p.max+=30;p.hp=p.max}if(k==='save')m.save*=.75;if(k==='reach')m.reach*=1.25;if(k==='tide'){m.tide++;tide(1)}
  mode='play';close();toast(T().crate)}
 function end(win,why){mode=win?'win':'dead';G.joy=null;G.dir={x:0,y:0};
- if(win){const b=+mem.get('ie_best')||999;if(G.day<b)mem.set('ie_best',G.day);chord([523,659,784,1047]);
-  panel(`<div style="font-size:64px">⛵</div><h1>${T().win}</h1><p>${f(T().winT,G.day,G.kills)}<br>🏆 ${f(T().best,Math.min(b,G.day))}</p><button id="ag">${T().again}</button>`)}
- else{beep(200,.8,'sawtooth',.12,50);panel(`<div style="font-size:64px">💀</div><h1>${T().dead}</h1><p>${T().deadBy[why]}<br>${f(T().survived,G.day,boat())}</p>${G.revived?'':`<button class="alt" id="rv">${T().revive}</button><p style="font-size:12px;opacity:.65">${T().adnote}</p>`}<button id="ag">${T().again}</button>`);
+ if(win){const b=+mem.get('ie_best_paradise')||999;if(G.day<b)mem.set('ie_best_paradise',G.day);chord([523,659,784,1047]);
+  panel(`<div style="font-size:64px">🏝️</div><h1>${T().win}</h1><p>${f(T().winT,G.day,G.kills)}<br>🏆 ${f(T().best,Math.min(b,G.day))}</p><button id="ag">${T().again}</button>`)}
+ else{beep(200,.8,'sawtooth',.12,50);panel(`<div style="font-size:64px">💀</div><h1>${why==='hp'?T().caught:T().dead}</h1><p>${T().deadBy[why]}<br>${f(T().survived,G.day,done())}</p>${G.revived?'':`<button class="alt" id="rv">${T().revive}</button><p style="font-size:12px;opacity:.65">${T().adnote}</p>`}<button id="ag">${T().again}</button>`);
   if(!G.revived)on('rv',()=>rewardedAd(revive))}
  on('ag',begin)}
 function revive(){const p=G.p;G.revived=true;p.hp=p.max;p.food=Math.max(60,p.food);p.water=Math.max(60,p.water);G.mobs=G.mobs.filter(o=>D(o,p)>220);mode='play';close()}
@@ -212,8 +214,11 @@ const BUILD={
  water(s){el(s.x,s.y+4,34,11,'#0003');for(const a of[-26,22])rr(s.x+a,s.y-46,5,48,2,'#8a5a33');x.fillStyle='#e9dcc0';x.beginPath();x.moveTo(s.x-32,s.y-50);x.lineTo(s.x+32,s.y-50);x.lineTo(s.x+4,s.y-28);x.lineTo(s.x-4,s.y-28);x.fill();rr(s.x-15,s.y-24,30,26,5,'#6d4224');rr(s.x-12,s.y-1-20*G.stored/60,24,20*G.stored/60,3,'#8a3f1c');rr(s.x-15,s.y-24,30,5,2,'#e23b3b')},
  bench(s){el(s.x,s.y+4,34,10,'#0003');rr(s.x-28,s.y-18,7,20,2,'#6d4224');rr(s.x+21,s.y-18,7,20,2,'#6d4224');rr(s.x-34,s.y-27,68,11,3,'#a8734a');rr(s.x-3,s.y-34,6,8,1,'#20242a');rr(s.x-22,s.y-60,44,28,3,'#15181d');rr(s.x-19,s.y-57,38,22,1,'#3b2160');rr(s.x-19,s.y-46,38,11,0,'#ff6fa5');el(s.x+6,s.y-47,5,5,'#ffe89a');rr(s.x-34,s.y-18,68,2,1,`hsl(${G.t*90%360},90%,60%)`)},
  hut(s){el(s.x,s.y+6,60,16,'#0003');rr(s.x-42,s.y-46,84,50,4,'#a8734a');for(let i=0;i<5;i++)rr(s.x-42+i*18,s.y-46,2,50,0,'#7d4e2b');rr(s.x-12,s.y-30,24,34,4,'#3b2413');rr(s.x-42,s.y+1,84,3,1,`hsl(${G.t*90%360},90%,60%)`);x.fillStyle='#d8b45a';x.beginPath();x.moveTo(s.x-58,s.y-40);x.lineTo(s.x,s.y-92);x.lineTo(s.x+58,s.y-40);x.fill();x.fillStyle='#b8923d';x.beginPath();x.moveTo(s.x-58,s.y-40);x.lineTo(s.x,s.y-60);x.lineTo(s.x+58,s.y-40);x.fill();ico('stone',s.x-28,s.y-20,.8);txt('🎮',s.x+28,s.y-12,18)},
- hull(s){const y=s.y+34+Math.sin(G.t*2)*2;x.fillStyle='#8a5a33';x.beginPath();x.moveTo(s.x-62,y-22);x.lineTo(s.x+66,y-22);x.quadraticCurveTo(s.x+50,y+16,s.x+24,y+16);x.lineTo(s.x-34,y+16);x.quadraticCurveTo(s.x-56,y+10,s.x-62,y-22);x.fill();rr(s.x-64,y-27,132,8,3,'#c48a55');rr(s.x-46,y-6,92,3,1,'#6d4224')},
- sail(s){const y=s.y+34+Math.sin(G.t*2)*2;rr(s.x-3,y-120,6,96,2,'#6d4224');const q=Math.sin(G.t*2)*4;x.fillStyle='#fff6dc';x.beginPath();x.moveTo(s.x+5,y-118);x.quadraticCurveTo(s.x+62+q,y-80,s.x+52,y-36);x.lineTo(s.x+5,y-36);x.fill();x.fillStyle='#e4572e';x.beginPath();x.moveTo(s.x-3,y-120);x.lineTo(s.x-26,y-112+q);x.lineTo(s.x-3,y-104);x.fill();txt(T().board,s.x,s.y-104,20,'#ffe082')}};
+ hull(s){const a=s.x,b=s.y,w=Math.sin(G.t*2);el(a,b+3,72,44,'#0003');el(a,b,72,43,'#f3e3c3');el(a,b+1,62,35,'#1f9fc4');el(a,b+3,58,31,'#4fd0e6');x.strokeStyle='#ffffff88';x.lineWidth=2.5;x.lineCap='round';for(const[c,d]of[[-30,-6],[6,-14],[24,8],[-8,16]]){x.beginPath();x.moveTo(a+c-9+w*3,b+d);x.quadraticCurveTo(a+c+w*3,b+d-5,a+c+9+w*3,b+d);x.stroke()}
+  x.lineWidth=7;x.strokeStyle='#ff7fb0';x.beginPath();x.ellipse(a+30,b-9+w*1.5,12,7,0,0,TAU);x.stroke();x.strokeStyle='#fff';x.setLineDash([6,9]);x.beginPath();x.ellipse(a+30,b-9+w*1.5,12,7,0,0,TAU);x.stroke();x.setLineDash([]);
+  rr(a-66,b-88,4,62,2,'#e9dcc0');for(let i=0;i<4;i++){x.fillStyle=i%2?'#fff6dc':'#e4572e';x.beginPath();x.moveTo(a-64,b-104);x.lineTo(a-100+i*18,b-74);x.lineTo(a-82+i*18,b-74);x.fill()}txt('🍹',a-44,b-30,17)},
+ sail(s){const a=s.x,b=s.y-24,q=(G.t*26)%150-75;el(a,b+4,74,11,'#0003');for(const c of[-62,56])rr(a+c,b-90,6,94,2,'#6d4224');rr(a-68,b-104,136,80,5,'#15181d');x.save();x.beginPath();x.rect(a-62,b-98,124,68);x.clip();x.fillStyle='#ff6fa5';x.fillRect(a-62,b-98,124,68);x.fillStyle='#ffb14a';x.fillRect(a-62,b-72,124,20);el(a+18,b-66,15,15,'#ffe89a');x.fillStyle='#3b2160';x.fillRect(a-62,b-54,124,26);for(let i=0;i<5;i++)rr(a-60+((i*32-G.t*40)%160+160)%160-16,b-42,14,2.5,1,'#ffe89a');rr(a+q-17,b-49,34,9,3,'#111');rr(a+q-9,b-56,19,9,4,'#111');el(a+q-10,b-40,4,4,'#fff');el(a+q+10,b-40,4,4,'#fff');x.restore();
+  for(let i=0;i<9;i++)el(a-64+i*16,b-106+Math.sin(i/8*Math.PI)*7,3,3,`hsl(${(i*40+G.t*120)%360},95%,65%)`);txt(T().mine,a,b-116,19,`hsl(${G.t*90%360},100%,78%)`);el(a-34,b+16,17,10,'#d2453f');el(a-34,b+11,12,7,'#ee6a5f');txt('🍿',a+32,b+20,18)}};
 function draw(){
  const p=G.p,z=clamp(W/440,.8,1.25);x.setTransform(dpr,0,0,dpr,0,0);x.fillStyle='#1b86a8';x.fillRect(0,0,W,H);
  const sh=G.shake>0?G.shake*18:0;x.save();x.translate(W/2+R(-sh,sh),H*.54+R(-sh,sh));x.scale(z,z);x.translate(-p.x,-p.y+20);
@@ -222,7 +227,7 @@ function draw(){
  for(let i=0;i<90;i++){const q=at(i*2.39996,(i*47)%450);x.strokeStyle='#5d9c42';x.lineWidth=2;x.beginPath();x.moveTo(q.x-4,q.y);x.lineTo(q.x-6,q.y-7);x.moveTo(q.x,q.y);x.lineTo(q.x,q.y-9);x.moveTo(q.x+4,q.y);x.lineTo(q.x+6,q.y-7);x.stroke()}
  for(const k in G.sites)site(G.sites[k]);
  const list=[];for(const n of G.nodes)list.push([n.y,()=>n.type==='tree'?tree(n):n.type==='rock'?rock(n):bush(n)]);
- for(const k in G.sites)if(G.sites[k].done)list.push([G.sites[k].y+(k==='sail'?2:0),()=>BUILD[k](G.sites[k])]);
+ for(const k in G.sites)if(G.sites[k].done)list.push([G.sites[k].y+(k==='hull'?-70:k==='sail'?-24:0),()=>BUILD[k](G.sites[k])]);
  for(const c of G.crates)list.push([c.y,()=>{const y=c.y+Math.sin(G.t*2+c.b)*2;el(c.x,y+3,20,7,'#0003');rr(c.x-16,y-24,32,26,3,'#b67b45');rr(c.x-16,y-24,32,5,2,'#d9a86c');rr(c.x-16,y-10,32,4,0,'#8a5a33');rr(c.x-3,y-24,6,26,0,'#8a5a33');ico('cloth',c.x,y-26,.8)}]);
  for(const o of G.mobs)list.push([o.y,()=>lady(o)]);list.push([p.y,()=>hero(p)]);list.sort((a,b)=>a[0]-b[0]).forEach(e=>e[1]());
  for(const e of G.fx){x.globalAlpha=clamp(e.t*2.2,0,1);if(e.dot)el(e.x,e.y,e.dot,e.dot,e.c);else{txt(e.s,e.x,e.y,17,e.c);if(e.ic)ico(e.ic,e.x+28,e.y-6,.68)}}x.globalAlpha=1;x.restore();
