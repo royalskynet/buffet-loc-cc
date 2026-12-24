@@ -27,10 +27,12 @@ export function scan(mkt, bars, closes, from) {
   }
   return { rows: out, opened, skipped };
 }
+/** 同市場、同方向、同一分鐘觸發且結果相同的合併；結果不同就分開列。 */
+export function group(rows, result = (x) => `${x.revived}|${!!x.retouchAt}`) { const g = new Map(); for (const x of rows) { const k = `${x.mkt}|${x.side}|${Math.floor(x.trigAt / M)}|${result(x)}`; g.has(k) ? g.get(k).push(x) : g.set(k, [x]); } return [...g.values()]; }
 /** 只採計 start 之後 24 小時起觸發的，這樣每個觸發時間點的樣本都完整。 */
 export function pick(all, start) {
   const l = all.filter((x) => x.trigAt > start + P.cover.term).sort((a, b) => b.trigAt - a.trigAt || (a.id < b.id ? -1 : 1));
-  return { total: l.length, revived: l.filter((x) => x.revived).length, retouch: l.filter((x) => x.retouchAt).length, rows: l.slice(0, RULE.want) };
+  return { total: l.length, revived: l.filter((x) => x.revived).length, retouch: l.filter((x) => x.retouchAt).length, rows: group(l).slice(0, RULE.want).flat() };
 }
 
 const iso = (t) => new Date(t).toISOString();

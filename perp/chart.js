@@ -2,7 +2,7 @@
 // API 依官方 v5 文件：createChart、addSeries(CandlestickSeries／HistogramSeries)、createPriceLine、attachPrimitive。
 import { createChart, CandlestickSeries, HistogramSeries, CrosshairMode, LineStyle } from './vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.mjs';
 import { getJson } from './core/feed.js';
-import { logicalAt, dur } from './view.js';
+import { logicalAt, dur } from './view.js?v=4';
 
 export const TF = { '1m': 60_000, '5m': 300_000, '15m': 900_000, '1h': 3_600_000 };
 const OFF = -new Date().getTimezoneOffset() * 60; // 圖表以 UTC 顯示，統一加上本地時差；固定值可避免日光節約造成時間重複
@@ -24,9 +24,9 @@ class Marks {
     g.strokeStyle = c.accent; g.setLineDash([4, 4]); g.beginPath(); for (const x of [a, a + w]) { g.moveTo(Math.round(x) + .5, 0); g.lineTo(Math.round(x) + .5, H); } g.stroke(); g.restore();
   }
   draw({ context: g, mediaSize: { width: W, height: H } }) {
-    const { ov: o, c, series } = this.w; if (!o) return; g.save(); g.font = '600 12px system-ui, -apple-system, sans-serif'; g.textBaseline = 'middle';
+    const { ov: o, c, series } = this.w; this.w.crowd(); if (!o) return; g.save(); g.font = '600 12px system-ui, -apple-system, sans-serif'; g.textBaseline = 'middle';
     const tag = (text, x, y, bg, fg, dir) => { const w = g.measureText(text).width + 12; let l = dir < 0 ? x - w - 9 : dir > 0 ? x + 9 : x - w / 2; l = Math.max(4, Math.min(W - w - 4, l)); y = Math.max(12, Math.min(H - 12, y)); g.fillStyle = bg; g.beginPath(); g.roundRect(l, y - 10, w, 20, 4); g.fill(); g.fillStyle = fg; g.fillText(text, l + 6, y + .5); };
-    if (o.zone) { const a = this.x(o.zone.from), b = this.x(o.zone.to); if (a !== null && b !== null && b > 0 && a < W) { const free = (y) => (this.w.want ?? []).every((l) => Math.abs((series.priceToCoordinate(l.px) ?? -99) - y) > 22); if (o.zone.waiting) tag(o.zone.left > 0 ? `等待判定 ${dur(o.zone.left)}` : '等待第一個合格價格', (a + b) / 2, [34, 62, 90].find(free) ?? 34, c.accent, '#161513', 0); else if (b - a > 100) tag('15 分鐘等待區', (a + b) / 2, H - 16, c.accent, '#161513', 0); } if (o.zone.waiting && b !== null && b < W) tag('判定點', b, H - 16, c.raise, c.text, 0); }
+    if (o.zone) { const a = this.x(o.zone.from), b = this.x(o.zone.to); if (a !== null && b !== null && b > 0 && a < W) { const free = (y) => (this.w.want ?? []).every((l) => Math.abs((series.priceToCoordinate(l.px) ?? -99) - y) > 22); if (o.zone.waiting) tag(o.zone.left > 0 ? `等待判定 ${dur(o.zone.left)}` : '等待第一個合格價格', (a + b) / 2, [34, 62, 90].find(free) ?? 34, c.accent, c.onAccent, 0); else if (b - a > 100) tag('15 分鐘等待區', (a + b) / 2, H - 16, c.accent, c.onAccent, 0); } if (o.zone.waiting && b !== null && b < W) tag('判定點', b, H - 16, c.raise, c.text, 0); }
     for (const m of o.marks) { const x = this.x(m.t), y = series.priceToCoordinate(m.px); if (x === null || y === null || x < 0 || x > W) continue; const f = m.kind === 'trig' ? c.accent : m.kind === 'ok' ? c.up : c.muted; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fillStyle = f; g.fill(); g.lineWidth = 2; g.strokeStyle = c.bg; g.stroke(); tag(m.text, x, y + (m.kind === 'trig' ? 16 : -16), c.raise, c.text, m.kind === 'trig' ? -1 : 1); }
     g.restore();
   }
@@ -41,7 +41,7 @@ export class Chart {
     this.chart.subscribeCrosshairMove((p) => { const b = p.time ? p.seriesData.get(this.series) : null; this.hover = b ? { ...b, vol: p.seriesData.get(this.vol)?.value } : null; this.onBar(this.hover ?? this.last); });
   }
   theme() {
-    const c = this.c = { bg: css('--surface'), raise: css('--raise'), text: css('--text'), muted: css('--muted'), line: css('--line-subtle'), up: css('--up'), down: css('--down'), accent: css('--accent') };
+    const c = this.c = { bg: css('--surface'), raise: css('--raise'), text: css('--text'), muted: css('--muted'), line: css('--line-subtle'), up: css('--up'), down: css('--down'), accent: css('--chart-accent'), onAccent: css('--on-chart-accent'), secondary: css('--secondary') };
     this.chart.applyOptions({ layout: { background: { color: c.bg }, textColor: c.muted }, grid: { vertLines: { color: c.line }, horzLines: { color: c.line } }, timeScale: { borderColor: c.line }, rightPriceScale: { borderColor: c.line } });
     this.series.applyOptions({ upColor: c.up, downColor: c.down, wickUpColor: c.up, wickDownColor: c.down }); for (const l of Object.values(this.lines)) l.key = ''; if (this.want) this.setLines(this.want); if (this.bars) this.vol.setData(this.bars.map((b) => this.vbar(b)));
   }
@@ -65,10 +65,13 @@ export class Chart {
   demo(bars) { ++this.seq; clearTimeout(this.timer); this.src = null; this.hover = null; this.snap = false; this.set(bars, TF['1m']); this.onState('ok'); }
   /** lines：[{ id, px, title, color, dash }]，只在變動時更新。 */
   setLines(list) {
-    this.want = list; const seen = new Set();
-    for (const l of list) { seen.add(l.id); const key = JSON.stringify(l), cur = this.lines[l.id]; if (cur?.key === key) continue; const opt = { price: l.px, title: l.title, color: this.c[l.color], lineWidth: 1, lineStyle: l.dash ? LineStyle.Dashed : LineStyle.Solid, axisLabelVisible: true, axisLabelTextColor: css('--on-label') }; if (cur) { cur.api.applyOptions(opt); cur.key = key; } else this.lines[l.id] = { key, api: this.series.createPriceLine(opt) }; }
+    this.want = list; this.tight = this.near(); const seen = new Set();
+    for (const l of list) { seen.add(l.id); const key = JSON.stringify(l) + (l.id === 'pre' && this.tight), cur = this.lines[l.id]; if (cur?.key === key) continue; const opt = { price: l.px, title: l.id === 'pre' && this.tight ? '' : l.title, color: this.c[l.color], lineWidth: 1, lineStyle: l.dash ? LineStyle.Dashed : LineStyle.Solid, axisLabelVisible: !(l.id === 'pre' && this.tight), axisLabelTextColor: css('--on-label') }; if (cur) { cur.api.applyOptions(opt); cur.key = key; } else this.lines[l.id] = { key, api: this.series.createPriceLine(opt) }; }
     for (const id of Object.keys(this.lines)) if (!seen.has(id)) { this.series.removePriceLine(this.lines[id].api); delete this.lines[id]; }
   }
+  /** 新單止損離生效中的止損太近時，只留虛線。每次重畫都檢查，所以拖動滑桿、縮放與拉價格軸都會更新；改設定要等這次畫完。 */
+  near() { const y = (k) => { const l = this.want?.find((x) => x.id === k); return l ? this.series.priceToCoordinate(l.px) : null; }, a = y('stop'), b = y('pre'); return a !== null && b !== null && Math.abs(a - b) < 22; }
+  crowd() { if (this.near() !== !!this.tight) requestAnimationFrame(() => this.setLines(this.want)); }
   overlay(ov, lines) { this.ov = ov; this.scalePx = lines.filter((l) => !l.loose).map((l) => l.px); this.setLines(lines); this.follow(); this.marks.req?.(); }
   /** 小圖上方有提示條時，把價格往下推，避免蓋住觸發與判定標籤。 */
   pad(on) { const top = on && this.el.clientHeight < 300 ? .36 : .14; if (top !== this.top) { this.top = top; this.chart.priceScale('right').applyOptions({ scaleMargins: { top, bottom: .2 } }); } }
