@@ -83,3 +83,4 @@ html:root{--note:#8fb8ff}html:root[data-theme="light"]{--note:#1c57b8}
 
 #d .pg ol li::before{content:none}#d .g111 .stt{padding:0}#d .g111 h3 .tg{margin:0}
 #m .cta.neu:disabled,#m .er0 .btn:disabled,#m .as0 .btn:disabled{opacity:1}
+#m:lang(en) .st3 b.na{font-size:14px;letter-spacing:-.01em}

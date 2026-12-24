@@ -1,7 +1,8 @@
 // stSBLP 質押（PRD 6.7）與代理資格（PRD 6.8）。只在模擬使用。
 // 質押的 SBLP 移進質押庫，總份數不變，所以質押與解除質押都不影響池子價格。
-import { P } from './params.js?v=10';
-import { r6 } from './pricing.js?v=10';
+import { M } from './msg.js?v=11';
+import { P } from './params.js?v=11';
+import { r6 } from './pricing.js?v=11';
 
 const EPS = 1e-9, WEEK = 7 * P.DAY;
 export const STAKE = { cut: .006, week: WEEK, wait: 30 * P.DAY };
@@ -24,23 +25,23 @@ export const stakeMethods = {
     return { st, stU: st * v.rate, un, unU: un.reduce((q, x) => q + x.shares, 0), rate: v.rate };
   },
   on_stake({ id, acct, shares }) {
-    const no = (r) => this.reject({ id, type: 'stake', acct }, r), s = this.s, l = s.lp, k = s.stake; if (!l) return no('質押未開放');
-    if (!(shares > 0) || !Number.isFinite(shares)) return no('份數不正確'); const can = this.sellable(acct); if (shares > can + EPS) return no('可質押的 SBLP 不足');
+    const no = (r) => this.reject({ id, type: 'stake', acct }, r), s = this.s, l = s.lp, k = s.stake; if (!l) return no(M('質押未開放'));
+    if (!(shares > 0) || !Number.isFinite(shares)) return no(M('份數不正確')); const can = this.sellable(acct); if (shares > can + EPS) return no(M('可質押的 SBLP 不足'));
     this.settleStake(); const u = Math.min(shares, can), rate = this.vault().rate, st = u / rate;
     l.shares[acct] -= u; k.bal += u; k.tot += st; k.sh[acct] = (k.sh[acct] ?? 0) + st; k.inn[acct] = (k.inn[acct] ?? 0) + u;
     this.emit('staked', { acct, shares: u, st, rate, price: this.lpNow().price });
   },
   on_unstake({ id, acct, st }) {
     const no = (r) => this.reject({ id, type: 'unstake', acct }, r), s = this.s, k = s.stake, has = k.sh[acct] ?? 0;
-    if (!(st > 0) || !Number.isFinite(st)) return no('份數不正確'); if (st > has + EPS) return no('stSBLP 不足');
+    if (!(st > 0) || !Number.isFinite(st)) return no(M('份數不正確')); if (st > has + EPS) return no(M('stSBLP 不足'));
     this.settleStake(); const q = Math.min(st, has), f = q / has, rate = this.vault().rate, u = q * rate, p = (k.inn[acct] ?? 0) * f, b = this.lpBook(acct);
     k.bal -= u; k.tot -= q; k.sh[acct] = has - q; k.inn[acct] = (k.inn[acct] ?? 0) - p; b.grow = (b.grow ?? 0) + u - p;
     if (k.sh[acct] < EPS) { delete k.sh[acct]; delete k.inn[acct]; } if (k.tot < EPS) { k.tot = 0; k.bal = 0; }
     const end = s.t + STAKE.wait; k.un.push({ id, acct, shares: u, st: q, at: s.t, end }); this.emit('unstaking', { acct, shares: u, st: q, rate, end, un: id, price: this.lpNow().price });
   },
   on_claim({ id, acct, un }) {
-    const no = (r) => this.reject({ id, type: 'claim', acct }, r), s = this.s, k = s.stake, i = k.un.findIndex((x) => x.id === un && x.acct === acct); if (i < 0) return no('找不到這筆解除質押');
-    const x = k.un[i]; if (s.t < x.end) return no('還沒滿 30 天，不能領回'); k.un.splice(i, 1); s.lp.shares[acct] = (s.lp.shares[acct] ?? 0) + x.shares; this.emit('claimed', { acct, shares: x.shares, un, at: x.at, price: this.lpNow().price });
+    const no = (r) => this.reject({ id, type: 'claim', acct }, r), s = this.s, k = s.stake, i = k.un.findIndex((x) => x.id === un && x.acct === acct); if (i < 0) return no(M('找不到這筆解除質押'));
+    const x = k.un[i]; if (s.t < x.end) return no(M('還沒滿 30 天，不能領回')); k.un.splice(i, 1); s.lp.shares[acct] = (s.lp.shares[acct] ?? 0) + x.shares; this.emit('claimed', { acct, shares: x.shares, un, at: x.at, price: this.lpNow().price });
   },
   /** 每日結算後呼叫。換週時，用協議分成買 SBLP：上週市場手續費的 0.6%，之後 7 天逐秒放入。 */
   stakeStrike(due, px) {

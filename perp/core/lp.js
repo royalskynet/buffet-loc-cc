@@ -1,7 +1,8 @@
 // 外部 LP 排隊存提（PRD 6.5、6.3）。只在模擬使用；正式環境預設關閉，任何地區都不放行。
 // 規則：買入與賣出都按「下一個每日 NAV」成交；現金不足按比例分批；自有資金先承擔虧損。
-import { P } from './params.js?v=10';
-import { r6 } from './pricing.js?v=10';
+import { M } from './msg.js?v=11';
+import { P } from './params.js?v=11';
+import { r6 } from './pricing.js?v=11';
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
 export const LP = { protocolCut: .25, acctCap: .02 };
 
@@ -9,20 +10,20 @@ export const lpMethods = {
   /** 有外部持有人後，單戶單市場上限由 4% 降為 2%；其他限額不變。 */
   lim(k) { return k === 'acctCap' && this.s.lp?.total > 0 ? LP.acctCap : P[k]; },
   on_lpEnable({ who }) {
-    if (this.s.mode !== 'SIM') return this.reject({ type: 'lpEnable' }, '真實 LP 存款尚未放行');
-    if (this.s.lp) return { ok: false, reason: '已啟用' };
+    if (this.s.mode !== 'SIM') return this.reject({ type: 'lpEnable' }, M('真實 LP 存款尚未放行'));
+    if (this.s.lp) return { ok: false, reason: M('已啟用') };
     const n = this.nav(); this.s.lp = { own: n, ext: 0, shares: {}, total: 0, dep: [], wd: [], escrow: 0, net: 0, due: null, inc: this.lpIncome() }; this.emit('control', { who, what: 'lpEnable', dir: 'loosen' });
   },
   lpIncome() { const p = this.s.pnl; return p.fees + (p.hedgeFee ?? 0); }, // hedgeFee 為負值
   on_lpDeposit({ id, acct, amt }) {
-    const l = this.s.lp, c = { id, type: 'lpDeposit', acct }; if (!l) return this.reject(c, 'LP 存款未開放');
-    if (this.s.flags.frozen || this.s.flags.pause) return this.reject(c, '目前暫停存提'); if (!(amt > 0) || !Number.isFinite(amt)) return this.reject(c, '金額不正確');
+    const l = this.s.lp, c = { id, type: 'lpDeposit', acct }; if (!l) return this.reject(c, M('LP 存款未開放'));
+    if (this.s.flags.frozen || this.s.flags.pause) return this.reject(c, M('目前暫停存提')); if (!(amt > 0) || !Number.isFinite(amt)) return this.reject(c, M('金額不正確'));
     l.dep.push({ id, acct, amt, at: this.s.t }); l.escrow += amt; l.net += amt; this.emit('lpQueued', { acct, dir: 'in', amt });
   },
   on_lpWithdraw({ id, acct, shares }) {
-    const l = this.s.lp, c = { id, type: 'lpWithdraw', acct }; if (!l) return this.reject(c, 'LP 存款未開放');
-    if (this.s.flags.frozen || this.s.flags.pause) return this.reject(c, '目前暫停存提');
-    const locked = sum(l.wd.filter((x) => x.acct === acct), (x) => x.shares); if (!(shares > 0) || shares > (l.shares[acct] ?? 0) - locked + 1e-9) return this.reject(c, '可提份額不足');
+    const l = this.s.lp, c = { id, type: 'lpWithdraw', acct }; if (!l) return this.reject(c, M('LP 存款未開放'));
+    if (this.s.flags.frozen || this.s.flags.pause) return this.reject(c, M('目前暫停存提'));
+    const locked = sum(l.wd.filter((x) => x.acct === acct), (x) => x.shares); if (!(shares > 0) || shares > (l.shares[acct] ?? 0) - locked + 1e-9) return this.reject(c, M('可提份額不足'));
     l.wd.push({ id, acct, shares, at: this.s.t }); this.emit('lpQueued', { acct, dir: 'out', shares });
   },
   /** 換日後，等第一個兩市場都有合格價格的時刻，用同一個 NAV 處理全部申請。 */
@@ -42,16 +43,16 @@ export const lpMethods = {
   },
   // ---- 金庫與對沖場所之間的調撥：在途資金只計一次；每日轉出鏈外最多 10% ----
   on_toHedge({ id, amt }) {
-    const s = this.s; s.outDay ??= {}; const o = s.outDay[s.day] ?? 0; if (!(amt > 0) || amt > s.pool.cash) return this.reject({ id, type: 'toHedge' }, '金庫現金不足');
-    if (o + amt > this.capBase() * .1 + 1e-6) return this.reject({ id, type: 'toHedge' }, '超過每日轉往鏈外 10%'); s.outDay = { [s.day]: o + amt };
+    const s = this.s; s.outDay ??= {}; const o = s.outDay[s.day] ?? 0; if (!(amt > 0) || amt > s.pool.cash) return this.reject({ id, type: 'toHedge' }, M('金庫現金不足'));
+    if (o + amt > this.capBase() * .1 + 1e-6) return this.reject({ id, type: 'toHedge' }, M('超過每日轉往鏈外 10%')); s.outDay = { [s.day]: o + amt };
     s.pool.cash -= amt; s.pool.inTransit += amt; (s.xfer ??= {})[id] = { id, amt, to: 'hedge', at: s.t }; this.emit('transfer', { id, amt, to: 'hedge' });
   },
   on_fromHedge({ id, amt }) {
-    const s = this.s; if (!(amt > 0) || amt > this.hedgeEquity()) return this.reject({ id, type: 'fromHedge' }, '對沖帳戶餘額不足');
+    const s = this.s; if (!(amt > 0) || amt > this.hedgeEquity()) return this.reject({ id, type: 'fromHedge' }, M('對沖帳戶餘額不足'));
     s.hedge.cash -= amt; s.pool.inTransit += amt; (s.xfer ??= {})[id] = { id, amt, to: 'pool', at: s.t }; this.emit('transfer', { id, amt, to: 'pool' });
   },
   on_xferEnd({ xfer, ok }) {
-    const s = this.s, x = s.xfer?.[xfer]; if (!x) return { ok: false, reason: '已處理或不存在' }; delete s.xfer[xfer]; s.pool.inTransit -= x.amt;
-    if ((x.to === 'hedge') === !!ok) s.hedge.cash += x.amt; else s.pool.cash += x.amt; if (!ok) this.emit('alert', { level: 'crit', msg: `資金調撥失敗，款項退回：$${x.amt.toFixed(2)}` }); this.emit('transferEnd', { id: xfer, ok: !!ok });
+    const s = this.s, x = s.xfer?.[xfer]; if (!x) return { ok: false, reason: M('已處理或不存在') }; delete s.xfer[xfer]; s.pool.inTransit -= x.amt;
+    if ((x.to === 'hedge') === !!ok) s.hedge.cash += x.amt; else s.pool.cash += x.amt; if (!ok) this.emit('alert', { level: 'crit', msg: M('資金調撥失敗，款項退回：${0}', x.amt.toFixed(2)) }); this.emit('transferEnd', { id: xfer, ok: !!ok });
   },
 };

@@ -48,3 +48,5 @@
 :is(#m,#d) .sheet.ord .cta{margin-top:10px}
 @media (max-width:380px){:is(#m,#d) .agx span:not(.r){transform:translateX(calc(-100% - 8px))}}
 :is(#m,#d) .as0 small :is(.up,.down){white-space:nowrap}
+/* 確認框裡的明細：左欄名、右數字 */
+#dlg .dlg-r{display:grid;grid-template-columns:1fr auto;gap:8px 16px;margin:0;font-size:14px;line-height:20px}#dlg .dlg-r[hidden]{display:none}#dlg .dlg-r dt{color:var(--secondary)}#dlg .dlg-r dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}#dlg .dlg-r dd.up{color:var(--up)}#dlg .dlg-r dd.down{color:var(--down)}

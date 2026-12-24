@@ -1,7 +1,8 @@
 // 事件引擎：同一組輸入永遠得到同一結果。沒有 Date.now、沒有亂數、沒有網路，因此可重播與第三方重算。
-import { P, BACKTEST } from './params.js?v=10';
-import { r6, worstCase, checkStop, revived, waitValue, feeRateFromVar } from './pricing.js?v=10';
-import { lpMethods } from './lp.js?v=10';
+import { M } from './msg.js?v=11';
+import { P, BACKTEST } from './params.js?v=11';
+import { r6, worstCase, checkStop, revived, waitValue, feeRateFromVar } from './pricing.js?v=11';
+import { lpMethods } from './lp.js?v=11';
 
 const EPS = 1e-9;
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
@@ -106,24 +107,24 @@ export class Engine {
   whyNoOpen(m, side) {
     const f = this.s.flags;
     for (const k of ['pause', 'frozen', 'reduceOnly', 'stopOpen']) if (f[k]) return f[k].reason;
-    if (!this.fresh(m)) return '沒有合格價格';
-    if (this.s.dev[m] > P.maxDevPause) return '兩個價格來源差距超過 0.3%';
-    if (this.fast(m)) return '一分鐘漲跌超過 1%，暫停新倉';
-    if (Math.abs(this.s.funding.rate[m] ?? 0) > P.fundingStop) return '資金費率超過 0.10%，暫停新倉';
-    if (!this.s.hedge.connected) return '對沖場所斷線';
+    if (!this.fresh(m)) return M('沒有合格價格');
+    if (this.s.dev[m] > P.maxDevPause) return M('兩個價格來源差距超過 0.3%');
+    if (this.fast(m)) return M('一分鐘漲跌超過 1%，暫停新倉');
+    if (Math.abs(this.s.funding.rate[m] ?? 0) > P.fundingStop) return M('資金費率超過 0.10%，暫停新倉');
+    if (!this.s.hedge.connected) return M('對沖場所斷線');
     const lag = this.s.hedge.lagSince[m];
-    if (lag && lag.dir === side && this.s.t - lag.t >= P.hedgeStop) return '對沖逾 60 秒未完成，停止同方向新倉';
-    if (this.s.pool.cash < P.minPoolCashRatio * this.nav()) return '鏈上現金低於池子一半';
+    if (lag && lag.dir === side && this.s.t - lag.t >= P.hedgeStop) return M('對沖逾 60 秒未完成，停止同方向新倉');
+    if (this.s.pool.cash < P.minPoolCashRatio * this.nav()) return M('鏈上現金低於池子一半');
     return null;
   }
   whyNoCover(m) {
     if (this.s.flags.stopSale) return this.s.flags.stopSale.reason;
-    if (this.macroNow()) return `重大數據公布前後 30 分鐘：${this.macroNow().name}`;
-    if (this.s.macroUntil && this.s.t > this.s.macroUntil) return '經濟數據行事曆已過期';
-    if (this.s.coverDay <= -this.capBase() * P.cover.dayLoss) return '插針復活當日虧損達 1%，暫停加購';
-    if (!(this.s.var[m] > 0)) return '缺少前 24 小時波動率';
-    if (this.s.t - this.s.varAt[m] > P.cover.volStale) return '波動率資料過舊，暫停加插針復活';
-    if (Math.sqrt(this.s.var15[m] ?? 0) > P.volSpike * Math.sqrt(this.s.var[m])) return '近 15 分鐘波動率過高';
+    if (this.macroNow()) return M('重大數據公布前後 30 分鐘：{0}', this.macroNow().name);
+    if (this.s.macroUntil && this.s.t > this.s.macroUntil) return M('經濟數據行事曆已過期');
+    if (this.s.coverDay <= -this.capBase() * P.cover.dayLoss) return M('插針復活當日虧損達 1%，暫停加購');
+    if (!(this.s.var[m] > 0)) return M('缺少前 24 小時波動率');
+    if (this.s.t - this.s.varAt[m] > P.cover.volStale) return M('波動率資料過舊，暫停加插針復活');
+    if (Math.sqrt(this.s.var15[m] ?? 0) > P.volSpike * Math.sqrt(this.s.var[m])) return M('近 15 分鐘波動率過高');
     return null;
   }
   fresh(m) { const q = this.s.qp[m]; return !!q && this.s.t - q.t <= P.maxAge; }
@@ -133,11 +134,11 @@ export class Engine {
     const s = this.s; s.seq++;
     if (cmd.t !== undefined) this.advance(cmd.t);
     if (cmd.id && cmd.type !== 'price') {
-      if (s.seen[cmd.id]) { this.emit('duplicate', { id: cmd.id, cmd: cmd.type }); return { ok: false, reason: '重複訊息，已忽略' }; }
+      if (s.seen[cmd.id]) { this.emit('duplicate', { id: cmd.id, cmd: cmd.type }); return { ok: false, reason: M('重複訊息，已忽略') }; }
       s.seen[cmd.id] = 1;
     }
     const f = this['on_' + cmd.type];
-    if (!f) throw new Error('未知命令 ' + cmd.type);
+    if (!f) throw new Error(M('未知命令 {0}', cmd.type));
     return f.call(this, cmd) ?? { ok: true };
   }
 
@@ -149,28 +150,28 @@ export class Engine {
     if (s.t) for (let k = Math.floor(s.t / H8) + 1; k * H8 <= t; k++) this.snapFunding(k * H8);
     if (day(t) !== s.day) { s.t = t; s.day = day(t); s.dayStart = this.nav(); s.coverDay = 0; s.breakerDone = 0; this.emit('dayStart', { nav: r6(s.dayStart) }); if (s.lp) s.lp.due = s.day; }
     s.t = t;
-    for (const o of Object.values(s.orders)) if (o.rest ? t >= o.until : !o.persist && t - o.at > P.orderTimeout) { delete s.orders[o.id]; this.releaseOrder(o); this.emit('orderCancelled', { id: o.id, acct: o.acct, reason: o.rest ? '24 小時沒有成交，已自動取消，未收費' : '10 秒內沒有合格價格，未收費', ...(o.rest ? { rest: true, why: 'expired' } : {}) }); }
+    for (const o of Object.values(s.orders)) if (o.rest ? t >= o.until : !o.persist && t - o.at > P.orderTimeout) { delete s.orders[o.id]; this.releaseOrder(o); this.emit('orderCancelled', { id: o.id, acct: o.acct, reason: o.rest ? M('24 小時沒有成交，已自動取消，未收費') : M('10 秒內沒有合格價格，未收費'), ...(o.rest ? { rest: true, why: 'expired' } : {}) }); }
     for (const p of this.open((p) => this.covered(p) && p.status === 'open' && t >= p.cover.expires)) {
       p.cover.status = 'expired'; this.releaseFee(p);
       this.emit('coverExpired', { pos: p.id, acct: p.acct });
     }
     for (const m of this.mk) {
       const l = s.hedge.lagSince[m];
-      if (l && !l.warned && t - l.t >= P.hedgeWarn) { l.warned = true; this.emit('alert', { level: 'warn', msg: `${m} 對沖 30 秒未完成` }); }
-      if (l && !l.stopped && t - l.t >= P.hedgeStop) { l.stopped = true; this.emit('alert', { level: 'crit', msg: `${m} 對沖 60 秒未完成，停止同方向新倉` }); }
+      if (l && !l.warned && t - l.t >= P.hedgeWarn) { l.warned = true; this.emit('alert', { level: 'warn', msg: M('{0} 對沖 30 秒未完成', m) }); }
+      if (l && !l.stopped && t - l.t >= P.hedgeStop) { l.stopped = true; this.emit('alert', { level: 'crit', msg: M('{0} 對沖 60 秒未完成，停止同方向新倉', m) }); }
     }
     const pz = s.flags.pause;
-    if (pz && t >= pz.until) this.unpause('暫停滿 24 小時，自動解除');
+    if (pz && t >= pz.until) this.unpause(M('暫停滿 24 小時，自動解除'));
     this.flushPayouts();
   }
 
   // ---- 價格 ----
   on_price({ mkt, src, px, ts }) {
     const s = this.s;
-    if (!this.mk.includes(mkt) || !(px > 0) || !Number.isFinite(px)) return this.reject({ type: 'price' }, '價格格式錯誤');
-    if (ts > s.t + P.clockSkew) return this.reject({ type: 'price' }, `${src} 價格時間在未來`);
+    if (!this.mk.includes(mkt) || !(px > 0) || !Number.isFinite(px)) return this.reject({ type: 'price' }, M('價格格式錯誤'));
+    if (ts > s.t + P.clockSkew) return this.reject({ type: 'price' }, M('{0} 價格時間在未來', src));
     const c = s.src[mkt] ??= {};
-    if (c[src] && ts < c[src].ts) return { ok: false, reason: '較舊的價格' };
+    if (c[src] && ts < c[src].ts) return { ok: false, reason: M('較舊的價格') };
     c[src] = { px, ts };
     this.tryPair(mkt);
   }
@@ -178,9 +179,9 @@ export class Engine {
   on_pair({ mkt, a, b }) {
     const s = this.s;
     for (const x of [a, b]) {
-      if (!x || !(x.px > 0) || !Number.isFinite(x.px)) return this.bad(mkt, '缺少價格來源');
-      if (x.ts > s.t + P.clockSkew) return this.bad(mkt, '價格時間在未來');
-      if (s.t - x.ts > P.maxAge) return this.bad(mkt, '價格超過 3 秒未更新');
+      if (!x || !(x.px > 0) || !Number.isFinite(x.px)) return this.bad(mkt, M('缺少價格來源'));
+      if (x.ts > s.t + P.clockSkew) return this.bad(mkt, M('價格時間在未來'));
+      if (s.t - x.ts > P.maxAge) return this.bad(mkt, M('價格超過 3 秒未更新'));
     }
     s.src[mkt] = { a, b }; return this.tryPair(mkt);
   }
@@ -188,10 +189,10 @@ export class Engine {
   tryPair(m) {
     const s = this.s, v = Object.values(s.src[m] ?? {});
     if (v.length < 2) return;
-    if (v.some((x) => s.t - x.ts > P.maxAge)) return this.bad(m, '價格超過 3 秒未更新');
+    if (v.some((x) => s.t - x.ts > P.maxAge)) return this.bad(m, M('價格超過 3 秒未更新'));
     const mid = (v[0].px + v[1].px) / 2, dev = Math.abs(v[0].px - v[1].px) / mid;
     s.dev[m] = dev;
-    if (dev > P.maxDevOpen) return this.bad(m, `兩來源差距 ${(dev * 100).toFixed(3)}%，超過 0.1%`);
+    if (dev > P.maxDevOpen) return this.bad(m, M('兩來源差距 {0}%，超過 0.1%', (dev * 100).toFixed(3)));
     if (s.lastBad) delete s.lastBad[m];
     const q = s.qp[m] = { id: `${m}-${s.seq}`, t: s.t, px: mid, a: v[0].px, b: v[1].px };
     const h = s.min[m] ??= []; if (!h.length || s.t - h.at(-1).t >= 1000) h.push({ t: s.t, px: mid }); while (h.length && s.t - h[0].t > 60_000) h.shift();
@@ -264,23 +265,23 @@ export class Engine {
   // ---- 命令 ----
   on_deposit({ acct, amt, group, region }) {
     const a = this.account(acct);
-    if (!(amt > 0) || !Number.isFinite(amt)) return this.reject({ type: 'deposit', acct }, '金額不正確');
-    if (this.s.flags.frozen) return this.reject({ type: 'deposit', acct }, '對帳異常，存提凍結');
+    if (!(amt > 0) || !Number.isFinite(amt)) return this.reject({ type: 'deposit', acct }, M('金額不正確'));
+    if (this.s.flags.frozen) return this.reject({ type: 'deposit', acct }, M('對帳異常，存提凍結'));
     if (this.s.mode !== 'SIM') { // 真實資金：預設拒絕。沒有任何地區被放行。
-      if (!this.s.allowRegions.includes(region)) return this.reject({ type: 'deposit', acct }, '所在地區未放行');
-      if (this.s.sanctioned.includes(acct)) return this.reject({ type: 'deposit', acct }, '未通過制裁篩查');
+      if (!this.s.allowRegions.includes(region)) return this.reject({ type: 'deposit', acct }, M('所在地區未放行'));
+      if (this.s.sanctioned.includes(acct)) return this.reject({ type: 'deposit', acct }, M('未通過制裁篩查'));
     }
     if (group) a.group = group;
     a.free = r6(a.free + amt); a.net = r6((a.net ?? 0) + amt); this.emit('deposit', { acct, amt });
   }
   on_withdraw({ id, acct, amt }) {
     const a = this.account(acct), c = { id, type: 'withdraw', acct };
-    if (this.s.flags.pause || this.s.flags.frozen) return this.reject(c, '目前暫停提領');
-    if (!(amt > 0) || amt > a.free + EPS) return this.reject(c, '可用餘額不足');
+    if (this.s.flags.pause || this.s.flags.frozen) return this.reject(c, M('目前暫停提領'));
+    if (!(amt > 0) || amt > a.free + EPS) return this.reject(c, M('可用餘額不足'));
     a.free = r6(a.free - amt); a.net = r6((a.net ?? 0) - amt); this.emit('withdraw', { acct, amt });
   }
   on_quote({ id, acct, mkt, side, notional, stop }) {
-    if (!this.mk.includes(mkt) || ![1, -1].includes(side) || !(notional > 0) || !Number.isFinite(notional)) return this.reject({ id, type: 'quote', acct }, '報價條件不正確');
+    if (!this.mk.includes(mkt) || ![1, -1].includes(side) || !(notional > 0) || !Number.isFinite(notional)) return this.reject({ id, type: 'quote', acct }, M('報價條件不正確'));
     const why = this.whyNoCover(mkt) ?? this.whyNoOpen(mkt, side) ?? this.whyCoverLimits(acct, side, notional);
     if (why) return this.reject({ id, type: 'quote', acct }, why);
     const s = this.s, rate = feeRateFromVar(s.var[mkt]), px = this.px(mkt);
@@ -290,31 +291,31 @@ export class Engine {
   on_open(c) {
     const { id, acct, mkt, side, notional, lev } = c, rest = c.price !== undefined && c.price !== null, s = this.s, a = this.account(acct);
     const no = (r) => this.reject({ ...c, type: 'open' }, r);
-    if (!this.mk.includes(mkt) || ![1, -1].includes(side)) return no('市場或方向不正確');
-    if (!(notional > 0) || !Number.isFinite(notional)) return no('金額不正確');
-    if (!(lev >= 1 && lev <= P.maxLev)) return no('槓桿須為 1 至 5 倍');
-    if (c.sentAt !== undefined && (s.t - c.sentAt > P.orderTimeout || c.sentAt > s.t + P.clockSkew)) return no('訂單已過期或時間不正確');
+    if (!this.mk.includes(mkt) || ![1, -1].includes(side)) return no(M('市場或方向不正確'));
+    if (!(notional > 0) || !Number.isFinite(notional)) return no(M('金額不正確'));
+    if (!(lev >= 1 && lev <= P.maxLev)) return no(M('槓桿須為 1 至 5 倍'));
+    if (c.sentAt !== undefined && (s.t - c.sentAt > P.orderTimeout || c.sentAt > s.t + P.clockSkew)) return no(M('訂單已過期或時間不正確'));
     const why = this.whyNoOpen(mkt, side) ?? this.whyLimits(acct, mkt, side, notional); if (why) return no(why);
-    if (rest && !(c.price > 0 && Number.isFinite(c.price))) return no('限價不正確');
+    if (rest && !(c.price > 0 && Number.isFinite(c.price))) return no(M('限價不正確'));
     const base = rest ? c.price : this.px(mkt), tp = c.tp ?? null; // 限價單的止損與止盈從限價算
-    if (tp !== null && !(Number.isFinite(tp) && tp > 0 && side * (tp - base) > 0)) return no('止盈價須在獲利的一側');
+    if (tp !== null && !(Number.isFinite(tp) && tp > 0 && side * (tp - base) > 0)) return no(M('止盈價須在獲利的一側'));
     let rate = 0;
     if (c.cover) {
       const q = s.quotes[c.quoteId];
       const w = this.whyNoCover(mkt); if (w) return no(w);
-      if (!q || q.used) return no('報價不存在或已使用');
-      if (s.t > q.until) return no('報價已過期');
-      if (q.acct !== acct || q.mkt !== mkt || q.side !== side || q.notional !== notional || q.stop !== c.stop) return no('訂單與報價不一致');
+      if (!q || q.used) return no(M('報價不存在或已使用'));
+      if (s.t > q.until) return no(M('報價已過期'));
+      if (q.acct !== acct || q.mkt !== mkt || q.side !== side || q.notional !== notional || q.stop !== c.stop) return no(M('訂單與報價不一致'));
       const lim = this.whyCoverLimits(acct, side, notional); if (lim) return no(lim);
       q.used = true; rate = q.rate;
     }
     if (c.stop !== undefined && c.stop !== null) {
       const k = checkStop(side, base, c.stop);
-      if (c.cover && !k.ok) return no('插針復活的止損距離須為 1% 至 2%');
-      if (k.dist <= 0) return no('止損價方向錯誤');
-    } else if (c.cover) return no('插針復活必須設定止損');
+      if (c.cover && !k.ok) return no(M('插針復活的止損距離須為 1% 至 2%'));
+      if (k.dist <= 0) return no(M('止損價方向錯誤'));
+    } else if (c.cover) return no(M('插針復活必須設定止損'));
     const margin = r6(notional / lev), feeMax = r6(notional * P.feeWorse), rateCap = rest ? rate * P.cover.capMult : rate, res = r6(notional * rateCap);
-    if (a.free + EPS < margin + feeMax + res) return no('可用保證金不足');
+    if (a.free + EPS < margin + feeMax + res) return no(M('可用保證金不足'));
     a.free = r6(a.free - margin - feeMax - res);
     s.orders[id] = { id, type: 'open', at: s.t, acct, group: a.group, mkt, side, notional, lev, stop: c.stop ?? null, cover: !!c.cover, quoteId: c.quoteId, rate, limitPx: c.limitPx ?? null, hold: { margin, feeMax, res }, tp };
     if (rest) Object.assign(s.orders[id], { rest: true, price: c.price, until: s.t + P.limitTerm, rateCap, stopPct: c.stop ? side * (c.price - c.stop) / c.price : null, tpPct: tp === null ? null : side * (tp - c.price) / c.price });
@@ -322,8 +323,8 @@ export class Engine {
   }
   /** 掛單可隨時取消，全面暫停時也可以；凍結的錢全額退回。市價單 1 秒後就成交，不提供取消。 */
   on_cancelOrder({ id, acct, order }) {
-    const o = this.s.orders[order]; if (!o?.rest || o.acct !== acct) return this.reject({ id, type: 'cancelOrder', acct }, '找不到這張掛單，可能已成交或已取消');
-    delete this.s.orders[order]; this.releaseOrder(o); this.emit('orderCancelled', { id: order, acct, reason: '你取消了掛單，未收費', rest: true, why: 'user' });
+    const o = this.s.orders[order]; if (!o?.rest || o.acct !== acct) return this.reject({ id, type: 'cancelOrder', acct }, M('找不到這張掛單，可能已成交或已取消'));
+    delete this.s.orders[order]; this.releaseOrder(o); this.emit('orderCancelled', { id: order, acct, reason: M('你取消了掛單，未收費'), rest: true, why: 'user' });
   }
   /** 掛單現在能不能成交。暫時狀況（暫停、對帳、急漲急跌、波動率還沒更新）先等著，不取消。 */
   restReady(o, q) {
@@ -336,9 +337,9 @@ export class Engine {
   whyLimits(acct, m, side, nt, self = null, legacy = false) {
     const b = this.capBase() * this.half(), px = this.px(m), g = this.account(acct).group, os = Object.values(this.s.orders).filter((o) => o.type === 'open' && o.id !== self);
     const grp = this.acctUsed(g, m, self);
-    if (!legacy && grp + nt > b * this.lim('acctCap') + EPS) return `單戶在這個市場的上限 $${Math.floor(b * this.lim('acctCap')).toLocaleString('en-US')}（關聯帳戶合併計算）`;
+    if (!legacy && grp + nt > b * this.lim('acctCap') + EPS) return M('單戶在這個市場的上限 ${0}（關聯帳戶合併計算）', Math.floor(b * this.lim('acctCap')).toLocaleString('en-US'));
     const sd = sum(this.open((p) => p.side === side), (p) => p.qty * (this.px(p.mkt) ?? p.entry)) + sum(os.filter((o) => o.side === side), (o) => o.notional);
-    if (sd + nt > b * P.sideCap + EPS) return '同方向總部位已滿';
+    if (sd + nt > b * P.sideCap + EPS) return M('同方向總部位已滿');
     // 掛單不一定成交，所以反方向的掛單不能拿來抵銷淨部位；其他市場取較大的一邊。
     const net = {}; for (const k of this.mk) {
       const x = this.limNet(k) * (this.px(k) ?? 0) + sum(os.filter((o) => o.mkt === k && !o.rest), (o) => o.side * o.notional), w = (d) => x + d * sum(os.filter((o) => o.mkt === k && o.rest && o.side === d), (o) => o.notional);
@@ -346,20 +347,20 @@ export class Engine {
     }
     const was = Math.abs(net[m]), now = Math.abs(net[m] + side * nt);
     if (now > was) {
-      if (now > b * this.lim('netCapMkt') + EPS) return '單一市場淨部位已滿';
+      if (now > b * this.lim('netCapMkt') + EPS) return M('單一市場淨部位已滿');
       const all = sum(this.mk, (k) => Math.abs(net[k])) - was + now;
-      if (all > b * this.lim('netCapAll') + EPS) return '市場淨部位合計已滿';
-      if (!this.s.hedge.connected || all > this.hedgeEquity() + EPS) return '對沖容量不足';
+      if (all > b * this.lim('netCapAll') + EPS) return M('市場淨部位合計已滿');
+      if (!this.s.hedge.connected || all > this.hedgeEquity() + EPS) return M('對沖容量不足');
     }
     return null;
   }
   whyCoverLimits(acct, side, nt, self = null, legacy = false) {
     const u = this.coverUsage(self), g = this.account(acct).group, h = this.half();
     const mine = sum(this.open((p) => this.covered(p) && this.account(p.acct).group === g), (p) => this.coverNotional(p)) + sum(Object.values(this.s.orders).filter((o) => o.cover && o.group === g && o.id !== self), (o) => o.notional);
-    if (!legacy && mine + nt > u.acctCap * h + EPS) return `單戶插針復活額度 $${Math.floor(u.acctCap * h)} 已滿`;
-    if ((side === 1 ? u.long : u.short) + nt > u.sideCap * h + EPS) return '同方向插針復活額度已售完';
-    if (u.total + nt > u.totalCap * h + EPS) return '插針復活總額度已售完';
-    if ((u.total + nt) * P.cover.reserve > u.reserveCap + EPS || this.s.pool.cash < (u.total + nt) * P.cover.reserve) return '準備金不足';
+    if (!legacy && mine + nt > u.acctCap * h + EPS) return M('單戶插針復活額度 ${0} 已滿', Math.floor(u.acctCap * h));
+    if ((side === 1 ? u.long : u.short) + nt > u.sideCap * h + EPS) return M('同方向插針復活額度已售完');
+    if (u.total + nt > u.totalCap * h + EPS) return M('插針復活總額度已售完');
+    if ((u.total + nt) * P.cover.reserve > u.reserveCap + EPS || this.s.pool.cash < (u.total + nt) * P.cover.reserve) return M('準備金不足');
     return null;
   }
   /** 讓淨部位變大收 0.08%，變小收 0.04%；跨越零點時分段計。 */
@@ -371,22 +372,22 @@ export class Engine {
     if (o.rest && !this.restReady(o, q)) return;
     const s = this.s; delete s.orders[o.id];
     if (o.type === 'close') {
-      const p = s.pos[o.pos]; if (!p || p.status !== 'open' || p.stopHit || p.liq) return this.emit('orderCancelled', { id: o.id, acct: o.acct, reason: '倉位狀態已改變' });
-      if (o.limitPx && p.side * (q.px - o.limitPx) < 0) return this.emit('orderCancelled', { id: o.id, acct: o.acct, reason: '超出可接受價格' });
+      const p = s.pos[o.pos]; if (!p || p.status !== 'open' || p.stopHit || p.liq) return this.emit('orderCancelled', { id: o.id, acct: o.acct, reason: M('倉位狀態已改變') });
+      if (o.limitPx && p.side * (q.px - o.limitPx) < 0) return this.emit('orderCancelled', { id: o.id, acct: o.acct, reason: M('超出可接受價格') });
       return o.frac >= 1 ? this.close(p, q.px, 'user', q) : this.reduce(p, o.frac, q);
     }
     const cancel = (r) => { this.releaseOrder(o); this.emit('orderCancelled', { id: o.id, acct: o.acct, reason: r, ...(o.rest ? { rest: true, why: 'check' } : {}) }); };
-    if (o.limitPx && o.side * (q.px - o.limitPx) > 0) return cancel('超出可接受價格');
+    if (o.limitPx && o.side * (q.px - o.limitPx) > 0) return cancel(M('超出可接受價格'));
     const why = this.whyNoOpen(o.mkt, o.side) ?? this.whyLimits(o.acct, o.mkt, o.side, o.notional, o.id, !!o.legacy); if (why) return cancel(why);
     let { stop, tp = null, rate } = o;
     if (o.rest) {
       stop = o.stopPct === null ? null : r6(q.px * (1 - o.side * o.stopPct)); tp = o.tpPct === null ? null : r6(q.px * (1 + o.side * o.tpPct));
       if (o.cover) { // 重新報價：較低就用較低，超過上限就整張取消
         const w = this.whyNoCover(o.mkt) ?? this.whyCoverLimits(o.acct, o.side, o.notional, o.id, !!o.legacy); if (w) return cancel(w);
-        rate = feeRateFromVar(s.var[o.mkt]); if (rate > o.rateCap + 1e-12) return cancel(`復活費率 ${(rate * 100).toFixed(3)}%，超過你的上限 ${(o.rateCap * 100).toFixed(3)}%`);
+        rate = feeRateFromVar(s.var[o.mkt]); if (rate > o.rateCap + 1e-12) return cancel(M('復活費率 {0}%，超過你的上限 {1}%', (rate * 100).toFixed(3), (o.rateCap * 100).toFixed(3)));
       }
-    } else if (o.stop !== null) { const k = checkStop(o.side, q.px, o.stop); if (k.dist <= 0 || (o.cover && !k.ok)) return cancel('成交價使止損距離不符 1% 至 2%'); }
-    if (tp !== null && o.side * (tp - q.px) <= 0) return cancel('成交價已經越過止盈價');
+    } else if (o.stop !== null) { const k = checkStop(o.side, q.px, o.stop); if (k.dist <= 0 || (o.cover && !k.ok)) return cancel(M('成交價使止損距離不符 1% 至 2%')); }
+    if (tp !== null && o.side * (tp - q.px) <= 0) return cancel(M('成交價已經越過止盈價'));
     const res = o.rest ? r6(o.notional * rate) : o.hold.res, qty = o.notional / q.px, a = this.account(o.acct), fee = r6(this.tradeFee(o.mkt, o.side * qty, q.px));
     a.free = r6(a.free + o.hold.feeMax - fee + o.hold.res - res); a.reserved = r6(a.reserved + res);
     this.takeFee(fee);
@@ -401,40 +402,40 @@ export class Engine {
   takeFee(f) { this.s.pool.cash += f; this.s.pnl.fees += f; }
   on_close({ id, acct, pos, frac = 1, limitPx }) {
     const p = this.s.pos[pos], c = { id, type: 'close', acct };
-    if (!p || p.acct !== acct || p.status === 'closed') return this.reject(c, '找不到倉位');
-    if (this.s.flags.pause) return this.reject(c, '全面暫停中，最長 24 小時');
-    if (p.status === 'waiting') return this.reject(c, '等待判定中，只能放棄並以止損價結束');
-    if (!(frac > 0 && frac <= 1)) return this.reject(c, '減倉比例不正確');
+    if (!p || p.acct !== acct || p.status === 'closed') return this.reject(c, M('找不到倉位'));
+    if (this.s.flags.pause) return this.reject(c, M('全面暫停中，最長 24 小時'));
+    if (p.status === 'waiting') return this.reject(c, M('等待判定中，只能放棄並以止損價結束'));
+    if (!(frac > 0 && frac <= 1)) return this.reject(c, M('減倉比例不正確'));
     this.s.orders[id] = { id, type: 'close', at: this.s.t, acct, pos, mkt: p.mkt, frac, limitPx: limitPx ?? null };
     this.emit('orderAccepted', { id, acct, at: this.s.t, eligibleAt: this.s.t + P.orderDelay });
   }
   on_giveUp({ id, acct, pos }) {
-    const p = this.s.pos[pos]; if (!p || p.acct !== acct || p.status !== 'waiting') return this.reject({ id, type: 'giveUp', acct }, '目前不在等待判定');
-    if (this.s.flags.pause) return this.reject({ id, type: 'giveUp', acct }, '全面暫停中');
+    const p = this.s.pos[pos]; if (!p || p.acct !== acct || p.status !== 'waiting') return this.reject({ id, type: 'giveUp', acct }, M('目前不在等待判定'));
+    if (this.s.flags.pause) return this.reject({ id, type: 'giveUp', acct }, M('全面暫停中'));
     this.coverCost(p, this.px(p.mkt), false); this.close(p, p.stop, 'gaveUp', this.s.qp[p.mkt]);
   }
   on_moveStop({ id, acct, pos, stop }) {
     const p = this.s.pos[pos], c = { id, type: 'moveStop', acct };
-    if (!p || p.acct !== acct || p.status !== 'open' || p.stopHit) return this.reject(c, '目前不能改止損');
-    if (!this.fresh(p.mkt)) return this.reject(c, '沒有合格價格');
-    if (stop !== null && !(p.side * (this.px(p.mkt) - stop) > 0)) return this.reject(c, '止損價方向錯誤');
-    if (this.covered(p)) { p.cover.status = 'voided'; this.releaseFee(p); this.emit('coverVoided', { pos, acct, reason: '自行移動止損' }); }
+    if (!p || p.acct !== acct || p.status !== 'open' || p.stopHit) return this.reject(c, M('目前不能改止損'));
+    if (!this.fresh(p.mkt)) return this.reject(c, M('沒有合格價格'));
+    if (stop !== null && !(p.side * (this.px(p.mkt) - stop) > 0)) return this.reject(c, M('止損價方向錯誤'));
+    if (this.covered(p)) { p.cover.status = 'voided'; this.releaseFee(p); this.emit('coverVoided', { pos, acct, reason: M('自行移動止損') }); }
     p.stop = stop; this.emit('stopMoved', { pos, acct, stop });
   }
   /** 止盈：可設、可改、可取消（tp 為 null）；要在入場價與現價的獲利側。 */
   on_setTp({ id, acct, pos, tp }) {
     const p = this.s.pos[pos], c = { id, type: 'setTp', acct };
-    if (!p || p.acct !== acct || p.stopHit || p.liq) return this.reject(c, '目前不能改止盈');
-    if (tp === null) { if (!p.tp) return this.reject(c, '沒有可取消的止盈'); p.tp = null; this.emit('tpCancelled', { pos, acct, mkt: p.mkt }); return; }
-    if (!this.fresh(p.mkt)) return this.reject(c, '沒有合格價格');
-    if (!(Number.isFinite(tp) && tp > 0 && p.side * (tp - p.entry) > 0 && p.side * (tp - this.px(p.mkt)) > 0)) return this.reject(c, `止盈價須${p.side > 0 ? '高於' : '低於'}入場價與現價`);
+    if (!p || p.acct !== acct || p.stopHit || p.liq) return this.reject(c, M('目前不能改止盈'));
+    if (tp === null) { if (!p.tp) return this.reject(c, M('沒有可取消的止盈')); p.tp = null; this.emit('tpCancelled', { pos, acct, mkt: p.mkt }); return; }
+    if (!this.fresh(p.mkt)) return this.reject(c, M('沒有合格價格'));
+    if (!(Number.isFinite(tp) && tp > 0 && p.side * (tp - p.entry) > 0 && p.side * (tp - this.px(p.mkt)) > 0)) return this.reject(c, M('止盈價須{0}入場價與現價', p.side > 0 ? M('高於') : M('低於')));
     p.tp = tp; this.emit('tpSet', { pos, acct, mkt: p.mkt, tp });
   }
   on_cancelCover({ id, acct, pos }) {
-    const p = this.s.pos[pos]; if (!p || p.acct !== acct || p.cover?.status !== 'active' || p.status !== 'open') return this.reject({ id, type: 'cancelCover', acct }, '沒有可取消的插針復活');
+    const p = this.s.pos[pos]; if (!p || p.acct !== acct || p.cover?.status !== 'active' || p.status !== 'open') return this.reject({ id, type: 'cancelCover', acct }, M('沒有可取消的插針復活'));
     p.cover.status = 'cancelled'; this.releaseFee(p); this.emit('coverCancelled', { pos, acct });
   }
-  on_addCover({ id, acct }) { return this.reject({ id, type: 'addCover', acct }, '插針復活只能在開倉時選購，取消後不可重買'); }
+  on_addCover({ id, acct }) { return this.reject({ id, type: 'addCover', acct }, M('插針復活只能在開倉時選購，取消後不可重買')); }
 
   closeFee(p, qty, px, why) {
     if ((why === 'user' || why === 'tp') && this.s.t - p.openedAt < P.shortHold) return qty * px * P.feeShort;
@@ -443,8 +444,8 @@ export class Engine {
   reduce(p, frac, q) {
     const qty = p.qty * frac, a = this.account(p.acct), pnl = p.side * qty * (q.px - p.entry), fee = this.closeFee(p, qty, q.px, 'user'), m = r6(p.margin * frac);
     if (p.cover?.reserved) { const r = r6(p.cover.reserved * frac); p.cover.reserved = r6(p.cover.reserved - r); a.reserved = r6(a.reserved - r); a.free = r6(a.free + r); }
-    p.qty -= qty; p.margin = r6(p.margin - m); this.settle(p, m, pnl, fee);
-    this.emit('reduced', { pos: p.id, acct: p.acct, frac, px: q.px, pnl: r6(pnl), fee: r6(fee) });
+    p.qty -= qty; p.margin = r6(p.margin - m); this.settle(p, m, pnl, fee); p.cut = r6((p.cut ?? 0) + pnl);
+    this.emit('reduced', { pos: p.id, acct: p.acct, mkt: p.mkt, side: p.side, frac, px: q.px, pnl: r6(pnl), fee: r6(fee), net: r6(pnl - fee) });
     this.planHedge(p.mkt);
   }
   /** 賠付順序：保證金 → 緩衝 → 池子 → 自動減倉。 */
@@ -457,22 +458,24 @@ export class Engine {
       collected = Math.max(0, Math.min(fee, margin + pnl)); const short = Math.max(0, -(margin + pnl)); s.pool.cash += Math.min(-pnl, margin);
       if (short > 0) { const b = Math.min(short, s.pool.buffer); s.pool.buffer -= b; s.pool.cash += b; s.pnl.badDebt += short - b; this.emit('shortfall', { pos: p.id, amt: r6(short), buffer: r6(b), pool: r6(short - b) }); }
     }
-    this.takeFee(collected); p.fees += collected; a.realized = r6(a.realized + pnl - collected); s.pnl.trader += Math.max(pnl, -margin);
+    this.takeFee(collected); p.fees += collected; a.realized = r6(a.realized + pnl - collected); s.pnl.trader += Math.max(pnl, -margin); return Math.max(0, -(margin + pnl)); // 超過保證金、由平台承擔的部分
   }
   close(p, px, why, q) {
     const s = this.s, pnl = p.side * p.qty * (px - p.entry), fee = this.closeFee(p, p.qty, px, why);
     this.releaseFee(p);
     if (why === 'secondStop' && q) { const gap = p.qty * p.side * (p.stop - (this.px(p.mkt) ?? p.stop)); this.s.coverDay -= gap; this.s.pnl.coverCost += gap; this.onSecond(p, gap); }
     p.closedAt = s.t; p.closePx = px; p.why = why; p.pnl = r6(pnl + (p.cash ?? 0) - (p.over ?? 0));
-    const m = p.margin; p.status = 'closed'; delete s.pos[p.id]; s.done[p.id] = p;
+    const m = p.margin; let lq = 0, short; p.status = 'closed'; delete s.pos[p.id]; s.done[p.id] = p;
     // userNet 已排除本倉，手續費在排除前計好
     if (why === 'liquidation') {
       const left = m + pnl - fee, lf = Math.max(0, Math.min(left, p.qty * px * P.liqFee));
-      this.settle(p, m, pnl, fee); if (lf) { const a = this.account(p.acct); a.free = r6(a.free - lf); s.pool.buffer += lf; }
+      short = this.settle(p, m, pnl, fee); lq = lf; if (lf) { const a = this.account(p.acct); a.free = r6(a.free - lf); s.pool.buffer += lf; }
       if (m + pnl < 0) this.maybeAdl(p, px);
-    } else this.settle(p, m, pnl, fee);
+    } else short = this.settle(p, m, pnl, fee);
+    // 整筆的扣費前損益與淨損益；淨損益等於這筆倉位讓總資產改變的金額
+    const gross = r6((p.cut ?? 0) + p.pnl + short), net = r6(gross - p.fees - (p.cover?.feePaid ?? 0) - p.funding - lq);
     if (p.cover) p.cover.final = why; p.margin = 0;
-    this.emit('closed', { pos: p.id, acct: p.acct, mkt: p.mkt, side: p.side, why, px, refPx: q?.px, src: q ? [q.a, q.b] : undefined, pnl: p.pnl, fee: r6(fee), reviveFee: p.cover?.feePaid ?? 0, ...(p.cash !== undefined ? { cash: r6(p.cash) } : {}) });
+    this.emit('closed', { pos: p.id, acct: p.acct, mkt: p.mkt, side: p.side, why, px, refPx: q?.px, src: q ? [q.a, q.b] : undefined, pnl: p.pnl, gross, net, fee: r6(fee), reviveFee: p.cover?.feePaid ?? 0, ...(p.cash !== undefined ? { cash: r6(p.cash) } : {}) });
     this.planHedge(p.mkt);
   }
   /** 池子現金不足才啟動。排序公開：獲利率 × 槓桿，由高到低；保障中部位永不選中。 */
@@ -513,7 +516,7 @@ export class Engine {
   }
   /** cum 為累計成交量：重送、亂序、重複都不會重複入帳。 */
   on_hedgeFill({ order, cum, px, done }) {
-    const o = this.s.hedge.orders[order]; if (!o) return { ok: false, reason: this.s.hedge.doneIds?.includes(order) ? '已入帳，忽略重送' : '未知對沖單' };
+    const o = this.s.hedge.orders[order]; if (!o) return { ok: false, reason: this.s.hedge.doneIds?.includes(order) ? M('已入帳，忽略重送') : M('未知對沖單') };
     const d = cum - o.filled; if (Math.abs(cum) > Math.abs(o.qty) * (1 + 1e-9) || d * o.qty < 0) return done && !o.done ? (o.done = true, undefined) : undefined;
     if (d) { this.bookHedge(o.mkt, d, px); o.filled = cum; }
     if (done) o.done = true; if (Math.abs(o.filled - o.qty) < 1e-12) o.done = true;
@@ -526,11 +529,11 @@ export class Engine {
     else { const c = Math.min(Math.abs(d), Math.abs(p.qty)) * Math.sign(p.qty), g = c * (px - p.avg); h.cash += g; this.s.pnl.hedge += g; if (Math.abs(d) > Math.abs(p.qty)) p.avg = px; }
     p.qty += d; if (Math.abs(p.qty) < 1e-12) { p.qty = 0; p.avg = 0; }
   }
-  on_hedgeConn({ up }) { if (this.s.hedge.connected !== up) { this.s.hedge.connected = up; this.emit('alert', { level: up ? 'info' : 'crit', msg: up ? '對沖場所恢復連線' : '對沖場所斷線，停止新倉與新保障' }); } }
+  on_hedgeConn({ up }) { if (this.s.hedge.connected !== up) { this.s.hedge.connected = up; this.emit('alert', { level: up ? 'info' : 'crit', msg: up ? M('對沖場所恢復連線') : M('對沖場所斷線，停止新倉與新保障') }); } }
   on_recon({ equity, hedgePos }) {
     const mine = this.hedgeEquity(), off = Math.abs(equity - mine) / this.capBase(), pos = this.mk.some((m) => Math.abs((hedgePos?.[m] ?? this.s.hedge.pos[m].qty) - this.s.hedge.pos[m].qty) * (this.px(m) ?? 0) > this.capBase() * P.reconStop);
     this.emit('recon', { mine: r6(mine), external: r6(equity), off });
-    if ((off > P.reconStop || pos) && !this.s.flags.frozen) { this.s.flags.frozen = { reason: '對帳差異超過 0.5%，停止新倉並凍結存提', t: this.s.t }; this.emit('alert', { level: 'crit', msg: this.s.flags.frozen.reason }); }
+    if ((off > P.reconStop || pos) && !this.s.flags.frozen) { this.s.flags.frozen = { reason: M('對帳差異超過 0.5%，停止新倉並凍結存提'), t: this.s.t }; this.emit('alert', { level: 'crit', msg: this.s.flags.frozen.reason }); }
   }
 
   // ---- 資金費：只採用官方結算值，拿不到就延後 ----
@@ -554,27 +557,27 @@ export class Engine {
   // ---- 風控 ----
   checkBreakers() {
     const s = this.s, loss = 1 - this.nav() / s.dayStart, lv = P.breaker.filter((x) => loss >= x).length;
-    if (lv <= s.breakerDone) return; s.breakerDone = lv; const r = (m) => ({ reason: `池子當日虧損 ${(loss * 100).toFixed(2)}%：${m}`, t: s.t, confirms: [] });
-    s.flags.halved ??= r('上限減半'); if (lv >= 2) s.flags.reduceOnly ??= r('只准平倉'); if (lv >= 3) this.pause('池子當日虧損達 6%', 3);
-    s.breaker = lv; this.emit('alert', { level: 'crit', msg: `第 ${lv} 級熔斷` });
+    if (lv <= s.breakerDone) return; s.breakerDone = lv; const r = (m) => ({ reason: M('池子當日虧損 {0}%：{1}', (loss * 100).toFixed(2), m), t: s.t, confirms: [] });
+    s.flags.halved ??= r(M('上限減半')); if (lv >= 2) s.flags.reduceOnly ??= r(M('只准平倉')); if (lv >= 3) this.pause(M('池子當日虧損達 6%'), 3);
+    s.breaker = lv; this.emit('alert', { level: 'crit', msg: M('第 {0} 級熔斷', lv) });
   }
-  pause(reason, need = 1) { if (!this.s.flags.pause) { this.s.flags.pause = { reason, t: this.s.t, until: this.s.t + P.pauseMax, confirms: [], need }; this.emit('alert', { level: 'crit', msg: '全面暫停：' + reason }); } }
+  pause(reason, need = 1) { if (!this.s.flags.pause) { this.s.flags.pause = { reason, t: this.s.t, until: this.s.t + P.pauseMax, confirms: [], need }; this.emit('alert', { level: 'crit', msg: M('全面暫停：{0}', reason) }); } }
   unpause(why) {
     this.s.flags.pause = null; this.emit('unpaused', { why });
     for (const p of this.open((p) => p.status === 'waiting' && p.cover.judge)) this.judge(p); // 補判定：用到期後第一個已記錄的合格價格
   }
   /** 收緊：一人立即生效。 */
-  on_tighten({ who, what, reason = '人工收緊' }) {
+  on_tighten({ who, what, reason = M('人工收緊') }) {
     const f = { reason: `${reason}（${who}）`, t: this.s.t, confirms: [], need: 1 };
-    if (what === 'pause') this.pause(f.reason, 3); else if (['stopSale', 'stopOpen', 'reduceOnly', 'halved'].includes(what)) this.s.flags[what] ??= f; else return { ok: false, reason: '未知動作' };
+    if (what === 'pause') this.pause(f.reason, 3); else if (['stopSale', 'stopOpen', 'reduceOnly', 'halved'].includes(what)) this.s.flags[what] ??= f; else return { ok: false, reason: M('未知動作') };
     this.emit('control', { who, what, dir: 'tighten' });
   }
   /** 放寬：減半 1 人、只准平倉 2 人、暫停與凍結 3 人；同一人不可重複。 */
   on_loosen({ who, what }) {
-    const f = this.s.flags[what]; if (!f) return { ok: false, reason: '未啟用' };
+    const f = this.s.flags[what]; if (!f) return { ok: false, reason: M('未啟用') };
     const need = { halved: 1, stopSale: 1, stopOpen: 1, reduceOnly: 2, pause: 3, frozen: 3 }[what];
     if (!f.confirms.includes(who)) f.confirms.push(who); this.emit('control', { who, what, dir: 'loosen', have: f.confirms.length, need });
-    if (f.confirms.length < need) return { ok: true, pending: need - f.confirms.length }; if (what === 'pause') this.unpause('多人確認'); else this.s.flags[what] = null; return { ok: true };
+    if (f.confirms.length < need) return { ok: true, pending: need - f.confirms.length }; if (what === 'pause') this.unpause(M('多人確認')); else this.s.flags[what] = null; return { ok: true };
   }
   on_tick() { for (const m of this.mk) this.planHedge(m); }
 
@@ -584,7 +587,7 @@ export class Engine {
     A.open = A.open.filter((x) => { if (x.m !== m) return true; const g = x.side * (q.px / x.px - 1) * x.nt;
       if (!x.d5 && q.t - x.t >= 5000) { x.d5 = 1; A.m5 += g; this.emit('markout', { mkt: m, sec: 5, bps: g / x.nt * 1e4 }); }
       if (q.t - x.t >= 60_000) { A.m60 += g; this.emit('markout', { mkt: m, sec: 60, bps: g / x.nt * 1e4 }); return false; } return true; });
-    if (!A.alert && A.vol >= P.arbMinVol && A.m5 / A.vol > P.arbLimit) { A.alert = true; this.emit('alert', { level: 'crit', msg: '短線套利損失超過成交量 0.01%' }); }
+    if (!A.alert && A.vol >= P.arbMinVol && A.m5 / A.vol > P.arbLimit) { A.alert = true; this.emit('alert', { level: 'crit', msg: M('短線套利損失超過成交量 0.01%') }); }
   }
 
   /** 守恆檢查：所有現金變動加總必須對得上。 */
