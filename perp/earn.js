@@ -1,10 +1,10 @@
 // Earn（SBLP 池、質押 stSBLP）與「我的資產」。手機與桌面共用同一份內容與狀態，只換排版。資料全部來自模擬引擎。
 // data-e 是這個檔案的動作，data-a 是畫面原本的，data-g 是選單的；三種都由 phone.js、desk.js 轉過來。
-import { P } from './core/params.js?v=11';
-import { md, hm, dt, dn as dn0 } from './time.js?v=11';
-import { strike, calc, yearOf, c2 as cent } from './model.js?v=11';
-import { wan } from './view.js?v=11';
-import { $t, tr, M, live, text } from './i18n.js?v=11';
+import { P } from './core/params.js?v=12';
+import { md, hm, dt, dn as dn0 } from './time.js?v=12';
+import { strike, calc, yearOf, c2 as cent } from './model.js?v=12';
+import { wan } from './view.js?v=12';
+import { $t, tr, M, live, text } from './i18n.js?v=12';
 export { strike, calc, yearOf, dt };
 
 const fx=(x,d=2)=>x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}),fl=x=>Math.floor(x*100+1e-6)/100,LATE=60_000,esc=x=>String(x).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));

@@ -1,11 +1,11 @@
 // 舊存檔轉成現在的單一 SBLP 池。只讀舊檔、回傳新檔，不改動傳進來的物件。
 // 轉換規則：舊份額按轉換當下的現值，換成每份 $1.0000 的 SBLP；倉位、委託、復活、紀錄與所有現金照搬相加。
-import { Engine } from './engine.js?v=11';
-import { Pool } from './pool.js?v=11';
-import { PaperVenue } from './hedge.js?v=11';
-import { LP } from './lp.js?v=11';
-import { P } from './params.js?v=11';
-import { r6 } from './pricing.js?v=11';
+import { Engine } from './engine.js?v=12';
+import { Pool } from './pool.js?v=12';
+import { PaperVenue } from './hedge.js?v=12';
+import { LP } from './lp.js?v=12';
+import { P } from './params.js?v=12';
+import { r6 } from './pricing.js?v=12';
 
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0), add = (l) => l.reduce((o, x) => { for (const k in x ?? {}) if (Number.isFinite(x[k])) o[k] = (o[k] ?? 0) + x[k]; return o; }, {});
 /** 舊的市場池：只看自己的市場，不含復活的負債。 */
