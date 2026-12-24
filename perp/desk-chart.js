@@ -1,6 +1,6 @@
 // 桌面版 K 線：沿用 phone-chart.js 的指標與價格標籤，加上「岔路」示意與判定過程的標示。
-import { PhoneChart, PhoneMarks, FONT, num } from './phone-chart.js?v=8';
-import { css } from './chart.js?v=8';
+import { PhoneChart, PhoneMarks, FONT, num } from './phone-chart.js?v=9';
+import { css } from './chart.js?v=9';
 const hm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 /** 岔路最寬多少；圖太矮、收起或全螢幕時不畫，K 線用滿寬度。 */
 export const forkWidth = (x1, h, on) => (!on || h < 280 ? 0 : Math.min(372, x1 * .4));

@@ -11,12 +11,13 @@
   <meta property="og:title" content="Stopback｜插針復活模擬交易"><meta property="og:description" content="被插針掃到止損時，虧損先鎖住；15 分鐘後價格回來，倉位還你，之後仍可能再虧。全站為模擬測試，非真實資金。"><meta property="og:image" content="https://buffet.loc.cc/perp/brand/share.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image"><meta name="apple-mobile-web-app-title" content="Stopback">
   <link rel="icon" href="/perp/brand/favicon.svg" type="image/svg+xml"><link rel="icon" href="/perp/brand/favicon-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/perp/brand/apple-touch-icon-180.png"><link rel="manifest" href="/perp/manifest.webmanifest">
-  <script src="/perp/theme.js?v=8"></script>
+  <script src="/perp/theme.js?v=9"></script>
   <link rel="stylesheet" href="/style.css">
   <!-- v=：改版時一起加號，避免瀏覽器把新頁面配上舊快取 -->
-  <link rel="stylesheet" href="/perp/perp.css?v=8">
-  <link rel="stylesheet" href="/perp/phone.css?v=8">
-  <link rel="stylesheet" href="/perp/desk.css?v=8">
+  <link rel="stylesheet" href="/perp/perp.css?v=9">
+  <link rel="stylesheet" href="/perp/phone.css?v=9">
+  <link rel="stylesheet" href="/perp/desk.css?v=9">
+  <link rel="stylesheet" href="/perp/earn.css?v=9">
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要內容</a>
@@ -27,14 +28,14 @@
   <div id="store" hidden>
     <form id="order" novalidate>
       <input type="radio" name="mkt" value="BTC" checked><input type="radio" name="mkt" value="ETH"><input type="radio" name="side" value="1" checked><input type="radio" name="side" value="-1"><input type="radio" name="method" value="plain" checked><input type="radio" name="method" value="cover">
-      <input name="notional" value="500"><input name="lev" value="3"><input name="dist" value="1.5">
+      <input name="notional" value="100"><input name="lev" value="3"><input name="dist" value="1.5">
       <input type="radio" name="type" value="mkt" checked><input type="radio" name="type" value="lim"><input name="price" value=""><input type="radio" name="tp" value="0" checked><input type="radio" name="tp" value="1"><input type="radio" name="tp" value="2"><input type="radio" name="tp" value="3"><input type="radio" name="tp" value="c"><input name="tpx" value=""><p id="order-msg"></p>
     </form>
     <input type="file" id="csv" accept=".csv,text/csv" aria-label="選擇 CSV 檔"><button id="reset" type="button">重設模擬帳戶</button><button id="notify" type="button">開啟瀏覽器通知</button>
     <div data-home="out"><div id="check-out" aria-live="polite"></div></div>
     <div data-home="log"><section id="v-log" class="p-page" hidden><h2>判定紀錄</h2><p>每次判定都留下兩個來源的價格、時間與價格編號，可以自行重算：平均價在止損價的有利側才算復活，相等不算。</p><div class="p-row"><button class="p-btn" id="export" type="button">下載完整紀錄（JSON）</button></div><div id="log-out"></div></section></div>
     <div data-home="risk"><section id="v-risk" class="p-page" hidden><h2>風險儀表</h2><p>標「模擬」的數字由你瀏覽器裡的引擎算出，不是真實資產，也不代表其他使用者。標「真實行情」的來自幣安與 Coinbase。</p><div id="risk-out"></div>
-        <div data-home="lp"><div class="p-card" id="lp-card"><h2><span class="p-badge">模擬</span> 流動性提供者（LP）怎麼存提</h2><p class="p-small">以下是編好的情境，走的是同一套程式。真實 LP 存款沒有開放，這裡也不能存錢。</p><button class="p-btn" id="lp-demo" type="button">重跑一次示範</button><div id="lp-out" aria-live="polite"></div></div></div>
+        <div data-home="lp"><div class="p-card" id="lp-card"><h2><span class="p-badge">模擬</span> SBLP 買賣示範</h2><p class="p-small">以下是編好的情境，走的是同一套程式。不會動到你的模擬帳戶。真實存款沒有開放。</p><button class="p-btn" id="lp-demo" type="button">重跑一次示範</button><div id="lp-out" aria-live="polite"></div></div></div>
       </section></div>
     <div data-home="rules"><section id="v-rules" class="p-page" hidden>
         <h2>規則</h2>
@@ -52,6 +53,10 @@
           <li>止盈：合格價格碰到就全部平倉。等待判定期間不觸發，復活後繼續有效。</li>
           <li>模擬在你的瀏覽器裡執行，網頁要開著，限價單與止盈才會動作。</li>
           <li>開平倉手續費：加劇多空失衡 0.08%，降低失衡 0.04%；持倉不滿 3 分鐘，主動平倉收 0.12%。</li>
+          <li>BTC、ETH 各有自己的池子，復活費與復活賠付在 INS 池。<b>一個池虧損，不會動用另外兩池。</b></li>
+          <li>每戶單一市場最多是該池的 4%。有人持有該池 SBLP 後，降為 2%。市場的多空淨額最多是該池的 30%。</li>
+          <li>插針復活總額最多是 INS 池的 60%，每戶 8%。每張<b>最多賠名目的 10%</b>，下單前會顯示；超過也照樣復活，超出的差額由你承擔。</li>
+          <li>市場池停止新倉時，復活改付現金差額，不還你倉位。</li>
         </ul>
         <h2>歷史回測</h2><p>幣安 1 分鐘資料，2025-10 至 2026-11。樣本有重疊、費率參考過同一批資料，結果偏樂觀，不代表未來。</p><div class="p-scroll"><table class="p-table" id="bt"></table></div>
         <h2>開放範圍</h2>
@@ -72,6 +77,6 @@
   </div>
   <div id="toasts" aria-live="assertive"></div>
   <dialog id="dlg" aria-labelledby="dlg-t"><form novalidate><h2 id="dlg-t"></h2><p id="dlg-w" class="p-warn"></p><label id="dlg-l"><span></span><input id="dlg-i" type="number" step="any" inputmode="decimal"></label><p id="dlg-e" class="p-why bad" role="alert"></p><div class="p-row"><button class="p-btn" type="button" id="dlg-no">返回</button><button class="p-btn p-main" type="submit" id="dlg-ok"></button></div></form></dialog>
-  <script type="module" src="/perp/app.js?v=8"></script>
+  <script type="module" src="/perp/app.js?v=9"></script>
 </body>
 </html>

@@ -22,8 +22,9 @@ export class Oms {
     const e = this.e, s = this.s, q = e.s; s.tr ??= { at: 0, n: 0, wait: [] };
     for (const w of s.tr.wait.filter((x) => t >= x.done)) e.apply({ type: 'xferEnd', xfer: w.id, ok: true, t }); s.tr.wait = s.tr.wait.filter((x) => t < x.done);
     if (t - s.tr.at < 60_000 || s.tr.wait.length) return; s.tr.at = t; const eq = e.hedgeEquity(), tot = q.pool.cash + eq, used = ['BTC', 'ETH'].reduce((a, m) => a + Math.abs(q.hedge.pos[m].qty) * (e.px(m) ?? 0), 0);
-    if (q.pool.cash < .55 * tot && eq - (.6 * tot - q.pool.cash) > used) {
-      const amt = Math.floor(.6 * tot - q.pool.cash), id = `X${++s.tr.n}`; if (!e.apply({ type: 'fromHedge', id, amt, t }).ok) return;
+    const owed = q.payouts.reduce((a, x) => a + x.amt, 0), back = Math.min(eq - used, Math.max(.6 * tot, owed) - q.pool.cash); // 欠用戶的錢優先，對沖保證金留著
+    if ((q.pool.cash < .55 * tot && eq - (.6 * tot - q.pool.cash) > used) || (owed > q.pool.cash && back >= .01)) {
+      const amt = owed > .6 * tot ? Math.floor(back * 100) / 100 : Math.floor(.6 * tot - q.pool.cash), id = `X${++s.tr.n}`; if (!e.apply({ type: 'fromHedge', id, amt, t }).ok) return;
       try { this.v[s.active].withdraw(amt); s.tr.wait.push({ id, done: t + 60_000 }); } catch { e.apply({ type: 'xferEnd', xfer: id, ok: false, t }); }
     } else if (used > .96 * eq && used > 0) { const amt = Math.floor(Math.min(used / .75 - eq, e.capBase() * .1 - (q.outDay?.[q.day] ?? 0), q.pool.cash - .5 * tot)), id = `X${++s.tr.n}`; if (amt > 0 && e.apply({ type: 'toHedge', id, amt, t }).ok) s.tr.wait.push({ id, done: t + 60_000 }); }
   }

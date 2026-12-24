@@ -1,7 +1,7 @@
 // 事件引擎：同一組輸入永遠得到同一結果。沒有 Date.now、沒有亂數、沒有網路，因此可重播與第三方重算。
-import { P, BACKTEST } from './params.js?v=8';
-import { r6, worstCase, checkStop, revived, waitValue, feeRateFromVar } from './pricing.js?v=8';
-import { lpMethods } from './lp.js?v=8';
+import { P, BACKTEST } from './params.js?v=9';
+import { r6, worstCase, checkStop, revived, waitValue, feeRateFromVar } from './pricing.js?v=9';
+import { lpMethods } from './lp.js?v=9';
 
 const EPS = 1e-9;
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
@@ -36,6 +36,15 @@ export class Engine {
   drain() { const o = this.out; this.out = []; return o; }
   reject(cmd, reason) { this.emit('reject', { id: cmd.id, cmd: cmd.type, acct: cmd.acct, reason }); return { ok: false, reason }; }
 
+  // ---- 三池版（pools.js）會改寫的接點；單一池維持原樣 ----
+  get mk() { return P.MARKETS; }
+  get bk() { return this; }           // 復活費與等待成本記在哪個池
+  covers() { return this.open((p) => this.covered(p)); }
+  lockedCash() { return this.coverUsage().reserve; } // LP 提款不能動用的保障準備
+  onTrigger() {} onRevive() {} onSecond() {} onStrike() {}
+  limNet(m) { return this.hedgeTarget(m); } // 算淨部位上限時用的部位
+  payAsCash() { return false; }       // true 代表已改付現金差額並結束倉位
+
   // ---- 查詢 ----
   open(f = () => true) { return Object.values(this.s.pos).filter(f); } // 已結束的移到 s.done
   find(id) { return this.s.pos[id] ?? this.s.done[id]; }
@@ -50,10 +59,10 @@ export class Engine {
   poolUpnl() { // 交易者未實現淨獲利；虧損最多只算到可用保證金
     return sum(this.open(), (p) => Math.max(this.upnl(p, this.px(p.mkt) ?? p.entry), -p.margin));
   }
-  hedgeUpnl() { return sum(P.MARKETS, (m) => { const h = this.s.hedge.pos[m]; return h.qty ? h.qty * ((this.px(m) ?? h.avg) - h.avg) : 0; }); }
+  hedgeUpnl() { return sum(this.mk, (m) => { const h = this.s.hedge.pos[m]; return h.qty ? h.qty * ((this.px(m) ?? h.avg) - h.avg) : 0; }); }
   hedgeEquity() { return this.s.hedge.cash + this.hedgeUpnl(); }
   coverLiability() {
-    return sum(this.open((p) => this.covered(p)), (p) => {
+    return sum(this.covers(), (p) => {
       const v = this.s.var[p.mkt] ?? 0, px = this.px(p.mkt) ?? p.entry, nt = p.qty * p.stop;
       if (p.status === 'waiting') return nt * waitValue(p.side, p.stop, px, v, p.cover.trigAt + P.cover.wait - this.s.t);
       if (p.cover.status === 'revived') return 0; // 二次止損的跳空風險未另估，列為已知限制
@@ -74,7 +83,7 @@ export class Engine {
   }
   hedgeCapacity() {
     if (!this.s.hedge.connected) return 0;
-    return Math.max(0, this.hedgeEquity() - sum(P.MARKETS, (m) => Math.abs(this.hedgeTarget(m)) * (this.px(m) ?? 0)));
+    return Math.max(0, this.hedgeEquity() - sum(this.mk, (m) => Math.abs(this.hedgeTarget(m)) * (this.px(m) ?? 0)));
   }
   capBase() { return this.s.dayStart; } // 限額以當日開盤 NAV 計，避免收到第一筆手續費後上限就跳動
   half() { return this.s.flags.halved ? .5 : 1; }
@@ -146,7 +155,7 @@ export class Engine {
       p.cover.status = 'expired'; this.releaseFee(p);
       this.emit('coverExpired', { pos: p.id, acct: p.acct });
     }
-    for (const m of P.MARKETS) {
+    for (const m of this.mk) {
       const l = s.hedge.lagSince[m];
       if (l && !l.warned && t - l.t >= P.hedgeWarn) { l.warned = true; this.emit('alert', { level: 'warn', msg: `${m} 對沖 30 秒未完成` }); }
       if (l && !l.stopped && t - l.t >= P.hedgeStop) { l.stopped = true; this.emit('alert', { level: 'crit', msg: `${m} 對沖 60 秒未完成，停止同方向新倉` }); }
@@ -159,7 +168,7 @@ export class Engine {
   // ---- 價格 ----
   on_price({ mkt, src, px, ts }) {
     const s = this.s;
-    if (!P.MARKETS.includes(mkt) || !(px > 0) || !Number.isFinite(px)) return this.reject({ type: 'price' }, '價格格式錯誤');
+    if (!this.mk.includes(mkt) || !(px > 0) || !Number.isFinite(px)) return this.reject({ type: 'price' }, '價格格式錯誤');
     if (ts > s.t + P.clockSkew) return this.reject({ type: 'price' }, `${src} 價格時間在未來`);
     const c = s.src[mkt] ??= {};
     if (c[src] && ts < c[src].ts) return { ok: false, reason: '較舊的價格' };
@@ -231,15 +240,17 @@ export class Engine {
     const c = p.cover, a = this.account(p.acct), fee = r6(this.coverNotional(p) * c.rate);
     p.status = 'waiting'; c.status = 'waiting'; c.trigAt = q.t; c.trigPx = q.px; c.trigId = q.id; c.fundingOwed = 0;
     a.reserved = r6(a.reserved - c.reserved); c.reserved = 0; c.feePaid = fee;
-    this.s.pool.cash += fee; this.s.pnl.reviveFees += fee; this.s.coverDay += fee;
+    const b = this.bk.s; b.pool.cash += fee; b.pnl.reviveFees += fee; b.coverDay += fee; this.onTrigger(p, q);
     this.emit('triggered', { pos: p.id, acct: p.acct, mkt: p.mkt, side: p.side, stop: p.stop, px: q.px, src: [q.a, q.b], fee, judgeAt: q.t + P.cover.wait });
   }
   judge(p) {
     const c = p.cover, j = c.judge, ok = revived(p.side, p.stop, j.px);
     this.coverCost(p, j.px, ok);
     if (!ok) return this.close(p, p.stop, 'notRevived', j);
+    if (this.payAsCash(p, j)) return;
     p.status = 'open'; c.revivedAt = j.t;
-    if (c.fundingOwed) { this.chargeFunding(p, c.fundingOwed); c.fundingOwed = 0; }
+    if (c.fundingOwed) { this.chargeFunding(p, c.fundingOwed, this.bk); c.fundingOwed = 0; }
+    this.onRevive(p, j);
     c.status = j.t >= c.expires ? 'expired' : 'revived';
     this.emit('revived', { pos: p.id, acct: p.acct, mkt: p.mkt, side: p.side, stop: p.stop, entry: p.entry, qty: p.qty, px: j.px, src: [j.a, j.b], judgedAt: j.t, general: c.status === 'expired' });
     if (c.retouch) this.close(p, p.stop, 'secondStop', j);
@@ -247,7 +258,7 @@ export class Engine {
   /** 池子在等待期的成本，算式與回測相同：max(回升,0) - 一半對沖在觸發與判定時的損益。 */
   coverCost(p, px, ok) {
     const mv = p.side * (px - p.stop), f1 = p.side * (p.cover.trigPx - p.stop);
-    const cost = p.qty * ((ok ? Math.max(mv, 0) : 0) - .5 * f1 - .5 * mv); p.cover.poolCost = cost; this.s.coverDay -= cost; this.s.pnl.coverCost += cost;
+    const cost = p.qty * ((ok ? Math.max(mv, 0) : 0) - .5 * f1 - .5 * mv); p.cover.poolCost = cost; this.bk.s.coverDay -= cost; this.bk.s.pnl.coverCost += cost;
   }
   releaseFee(p) { const a = this.account(p.acct), c = p.cover; if (c?.reserved) { a.reserved = r6(a.reserved - c.reserved); a.free = r6(a.free + c.reserved); c.reserved = 0; } }
 
@@ -270,7 +281,7 @@ export class Engine {
     a.free = r6(a.free - amt); a.net = r6((a.net ?? 0) - amt); this.emit('withdraw', { acct, amt });
   }
   on_quote({ id, acct, mkt, side, notional, stop }) {
-    if (!P.MARKETS.includes(mkt) || ![1, -1].includes(side) || !(notional > 0) || !Number.isFinite(notional)) return this.reject({ id, type: 'quote', acct }, '報價條件不正確');
+    if (!this.mk.includes(mkt) || ![1, -1].includes(side) || !(notional > 0) || !Number.isFinite(notional)) return this.reject({ id, type: 'quote', acct }, '報價條件不正確');
     const why = this.whyNoCover(mkt) ?? this.whyNoOpen(mkt, side) ?? this.whyCoverLimits(acct, side, notional);
     if (why) return this.reject({ id, type: 'quote', acct }, why);
     const s = this.s, rate = feeRateFromVar(s.var[mkt]), px = this.px(mkt);
@@ -280,7 +291,7 @@ export class Engine {
   on_open(c) {
     const { id, acct, mkt, side, notional, lev } = c, rest = c.price !== undefined && c.price !== null, s = this.s, a = this.account(acct);
     const no = (r) => this.reject({ ...c, type: 'open' }, r);
-    if (!P.MARKETS.includes(mkt) || ![1, -1].includes(side)) return no('市場或方向不正確');
+    if (!this.mk.includes(mkt) || ![1, -1].includes(side)) return no('市場或方向不正確');
     if (!(notional > 0) || !Number.isFinite(notional)) return no('金額不正確');
     if (!(lev >= 1 && lev <= P.maxLev)) return no('槓桿須為 1 至 5 倍');
     if (c.sentAt !== undefined && (s.t - c.sentAt > P.orderTimeout || c.sentAt > s.t + P.clockSkew)) return no('訂單已過期或時間不正確');
@@ -321,30 +332,30 @@ export class Engine {
     return !o.cover || (this.s.var[m] > 0 && this.s.t - this.s.varAt[m] <= P.cover.volStale);
   }
   releaseOrder(o) { if (o.type === 'open') { const a = this.account(o.acct); a.free = r6(a.free + o.hold.margin + o.hold.feeMax + o.hold.res); } }
-  whyLimits(acct, m, side, nt, self = null) {
+  whyLimits(acct, m, side, nt, self = null, legacy = false) {
     const b = this.capBase() * this.half(), px = this.px(m), g = this.account(acct).group, os = Object.values(this.s.orders).filter((o) => o.type === 'open' && o.id !== self);
     const grp = sum(this.open((p) => this.account(p.acct).group === g), (p) => p.qty * p.entry) + sum(os.filter((o) => o.group === g), (o) => o.notional);
-    if (grp + nt > b * this.lim('acctCap') + EPS) return `單戶上限 $${Math.floor(b * this.lim('acctCap')).toLocaleString('en-US')}（關聯帳戶合併計算）`;
+    if (!legacy && grp + nt > b * this.lim('acctCap') + EPS) return `單戶上限 $${Math.floor(b * this.lim('acctCap')).toLocaleString('en-US')}（關聯帳戶合併計算）`;
     const sd = sum(this.open((p) => p.side === side), (p) => p.qty * (this.px(p.mkt) ?? p.entry)) + sum(os.filter((o) => o.side === side), (o) => o.notional);
     if (sd + nt > b * P.sideCap + EPS) return '同方向總部位已滿';
     // 掛單不一定成交，所以反方向的掛單不能拿來抵銷淨部位；其他市場取較大的一邊。
-    const net = {}; for (const k of P.MARKETS) {
-      const x = this.hedgeTarget(k) * (this.px(k) ?? 0) + sum(os.filter((o) => o.mkt === k && !o.rest), (o) => o.side * o.notional), w = (d) => x + d * sum(os.filter((o) => o.mkt === k && o.rest && o.side === d), (o) => o.notional);
+    const net = {}; for (const k of this.mk) {
+      const x = this.limNet(k) * (this.px(k) ?? 0) + sum(os.filter((o) => o.mkt === k && !o.rest), (o) => o.side * o.notional), w = (d) => x + d * sum(os.filter((o) => o.mkt === k && o.rest && o.side === d), (o) => o.notional);
       net[k] = k === m ? w(side) : Math.abs(w(1)) >= Math.abs(w(-1)) ? w(1) : w(-1);
     }
     const was = Math.abs(net[m]), now = Math.abs(net[m] + side * nt);
     if (now > was) {
       if (now > b * this.lim('netCapMkt') + EPS) return '單一市場淨部位已滿';
-      const all = sum(P.MARKETS, (k) => Math.abs(net[k])) - was + now;
+      const all = sum(this.mk, (k) => Math.abs(net[k])) - was + now;
       if (all > b * this.lim('netCapAll') + EPS) return '市場淨部位合計已滿';
       if (!this.s.hedge.connected || all > this.hedgeEquity() + EPS) return '對沖容量不足';
     }
     return null;
   }
-  whyCoverLimits(acct, side, nt, self = null) {
+  whyCoverLimits(acct, side, nt, self = null, legacy = false) {
     const u = this.coverUsage(self), g = this.account(acct).group, h = this.half();
     const mine = sum(this.open((p) => this.covered(p) && this.account(p.acct).group === g), (p) => this.coverNotional(p)) + sum(Object.values(this.s.orders).filter((o) => o.cover && o.group === g && o.id !== self), (o) => o.notional);
-    if (mine + nt > u.acctCap * h + EPS) return `單戶插針復活額度 $${Math.floor(u.acctCap * h)} 已滿`;
+    if (!legacy && mine + nt > u.acctCap * h + EPS) return `單戶插針復活額度 $${Math.floor(u.acctCap * h)} 已滿`;
     if ((side === 1 ? u.long : u.short) + nt > u.sideCap * h + EPS) return '同方向插針復活額度已售完';
     if (u.total + nt > u.totalCap * h + EPS) return '插針復活總額度已售完';
     if ((u.total + nt) * P.cover.reserve > u.reserveCap + EPS || this.s.pool.cash < (u.total + nt) * P.cover.reserve) return '準備金不足';
@@ -365,12 +376,12 @@ export class Engine {
     }
     const cancel = (r) => { this.releaseOrder(o); this.emit('orderCancelled', { id: o.id, acct: o.acct, reason: r, ...(o.rest ? { rest: true, why: 'check' } : {}) }); };
     if (o.limitPx && o.side * (q.px - o.limitPx) > 0) return cancel('超出可接受價格');
-    const why = this.whyNoOpen(o.mkt, o.side) ?? this.whyLimits(o.acct, o.mkt, o.side, o.notional, o.id); if (why) return cancel(why);
+    const why = this.whyNoOpen(o.mkt, o.side) ?? this.whyLimits(o.acct, o.mkt, o.side, o.notional, o.id, !!o.legacy); if (why) return cancel(why);
     let { stop, tp = null, rate } = o;
     if (o.rest) {
       stop = o.stopPct === null ? null : r6(q.px * (1 - o.side * o.stopPct)); tp = o.tpPct === null ? null : r6(q.px * (1 + o.side * o.tpPct));
       if (o.cover) { // 重新報價：較低就用較低，超過上限就整張取消
-        const w = this.whyNoCover(o.mkt) ?? this.whyCoverLimits(o.acct, o.side, o.notional, o.id); if (w) return cancel(w);
+        const w = this.whyNoCover(o.mkt) ?? this.whyCoverLimits(o.acct, o.side, o.notional, o.id, !!o.legacy); if (w) return cancel(w);
         rate = feeRateFromVar(s.var[o.mkt]); if (rate > o.rateCap + 1e-12) return cancel(`復活費率 ${(rate * 100).toFixed(3)}%，超過你的上限 ${(o.rateCap * 100).toFixed(3)}%`);
       }
     } else if (o.stop !== null) { const k = checkStop(o.side, q.px, o.stop); if (k.dist <= 0 || (o.cover && !k.ok)) return cancel('成交價使止損距離不符 1% 至 2%'); }
@@ -380,7 +391,7 @@ export class Engine {
     this.takeFee(fee);
     const p = s.pos[o.id] = {
       id: o.id, acct: o.acct, mkt: o.mkt, side: o.side, qty, entry: q.px, margin: o.hold.margin, lev: o.lev, stop, tp, status: 'open', openedAt: q.t, fees: fee, funding: 0,
-      cover: o.cover ? { status: 'active', rate, reserved: res, soldAt: q.t, expires: q.t + P.cover.term, quoteId: o.quoteId } : null, noCoverAgain: o.cover,
+      cover: o.cover ? { status: 'active', rate, reserved: res, soldAt: q.t, expires: q.t + P.cover.term, quoteId: o.quoteId, ...(o.legacy ? { legacy: true } : {}) } : null, noCoverAgain: o.cover,
     };
     s.arb.open.push({ m: o.mkt, side: o.side, px: q.px, t: q.t, nt: o.notional }); s.arb.vol += o.notional;
     this.emit('opened', { pos: p.id, acct: p.acct, mkt: p.mkt, side: p.side, qty, px: q.px, src: [q.a, q.b], receivedAt: o.at, pricedAt: q.t, fee, stop: p.stop, covered: !!p.cover, expires: p.cover?.expires, tp, ...(o.rest ? { rest: true, limit: o.price } : {}) });
@@ -450,8 +461,8 @@ export class Engine {
   close(p, px, why, q) {
     const s = this.s, pnl = p.side * p.qty * (px - p.entry), fee = this.closeFee(p, p.qty, px, why);
     this.releaseFee(p);
-    if (why === 'secondStop' && q) { const gap = p.qty * p.side * (p.stop - (this.px(p.mkt) ?? p.stop)); s.coverDay -= gap; s.pnl.coverCost += gap; }
-    p.closedAt = s.t; p.closePx = px; p.why = why; p.pnl = r6(pnl);
+    if (why === 'secondStop' && q) { const gap = p.qty * p.side * (p.stop - (this.px(p.mkt) ?? p.stop)); this.bk.s.coverDay -= gap; this.bk.s.pnl.coverCost += gap; this.onSecond(p, gap); }
+    p.closedAt = s.t; p.closePx = px; p.why = why; p.pnl = r6(pnl + (p.cash ?? 0) - (p.over ?? 0));
     const m = p.margin; p.status = 'closed'; delete s.pos[p.id]; s.done[p.id] = p;
     // userNet 已排除本倉，手續費在排除前計好
     if (why === 'liquidation') {
@@ -460,7 +471,7 @@ export class Engine {
       if (m + pnl < 0) this.maybeAdl(p, px);
     } else this.settle(p, m, pnl, fee);
     if (p.cover) p.cover.final = why; p.margin = 0;
-    this.emit('closed', { pos: p.id, acct: p.acct, mkt: p.mkt, side: p.side, why, px, refPx: q?.px, src: q ? [q.a, q.b] : undefined, pnl: r6(pnl), fee: r6(fee), reviveFee: p.cover?.feePaid ?? 0 });
+    this.emit('closed', { pos: p.id, acct: p.acct, mkt: p.mkt, side: p.side, why, px, refPx: q?.px, src: q ? [q.a, q.b] : undefined, pnl: p.pnl, fee: r6(fee), reviveFee: p.cover?.feePaid ?? 0, ...(p.cash !== undefined ? { cash: r6(p.cash) } : {}) });
     this.planHedge(p.mkt);
   }
   /** 池子現金不足才啟動。排序公開：獲利率 × 槓桿，由高到低；保障中部位永不選中。 */
@@ -516,14 +527,14 @@ export class Engine {
   }
   on_hedgeConn({ up }) { if (this.s.hedge.connected !== up) { this.s.hedge.connected = up; this.emit('alert', { level: up ? 'info' : 'crit', msg: up ? '對沖場所恢復連線' : '對沖場所斷線，停止新倉與新保障' }); } }
   on_recon({ equity, hedgePos }) {
-    const mine = this.hedgeEquity(), off = Math.abs(equity - mine) / this.capBase(), pos = P.MARKETS.some((m) => Math.abs((hedgePos?.[m] ?? this.s.hedge.pos[m].qty) - this.s.hedge.pos[m].qty) * (this.px(m) ?? 0) > this.capBase() * P.reconStop);
+    const mine = this.hedgeEquity(), off = Math.abs(equity - mine) / this.capBase(), pos = this.mk.some((m) => Math.abs((hedgePos?.[m] ?? this.s.hedge.pos[m].qty) - this.s.hedge.pos[m].qty) * (this.px(m) ?? 0) > this.capBase() * P.reconStop);
     this.emit('recon', { mine: r6(mine), external: r6(equity), off });
     if ((off > P.reconStop || pos) && !this.s.flags.frozen) { this.s.flags.frozen = { reason: '對帳差異超過 0.5%，停止新倉並凍結存提', t: this.s.t }; this.emit('alert', { level: 'crit', msg: this.s.flags.frozen.reason }); }
   }
 
   // ---- 資金費：只採用官方結算值，拿不到就延後 ----
   snapFunding(k) {
-    for (const m of P.MARKETS) if (!this.s.funding.done[m + k]) this.s.funding.snaps[m + k] = { mkt: m, time: k, hedge: this.s.hedge.pos[m].qty, pos: this.open((p) => p.mkt === m).map((p) => ({ id: p.id, q: p.side * p.qty })) };
+    for (const m of this.mk) if (!this.s.funding.done[m + k]) this.s.funding.snaps[m + k] = { mkt: m, time: k, hedge: this.s.hedge.pos[m].qty, pos: this.open((p) => p.mkt === m).map((p) => ({ id: p.id, q: p.side * p.qty })) };
   }
   on_fundingRate({ mkt, rate }) { this.s.funding.rate[mkt] = rate; }
   on_funding({ mkt, time, rate, mark }) {
@@ -533,10 +544,10 @@ export class Engine {
     const hx = sn.hedge * mark * rate; this.s.hedge.cash -= hx; this.s.pnl.funding -= hx; this.s.pnl.hedgeFunding = (this.s.pnl.hedgeFunding ?? 0) - hx;
     this.emit('funding', { mkt, time, rate, mark });
   }
-  chargeFunding(p, owe) {
+  chargeFunding(p, owe, to = this) {
     const a = this.account(p.acct); let paid = owe;
     if (owe > 0) { const x = Math.min(owe, a.free); a.free = r6(a.free - x); let rest = owe - x; if (p.status !== 'closed') { const y = Math.min(rest, p.margin); p.margin = r6(p.margin - y); rest -= y; } if (rest > EPS) { a.debt += rest; this.s.pnl.badDebt += rest; } paid = owe - rest; } else a.free = r6(a.free - owe);
-    this.s.pool.cash += paid; this.s.pnl.funding += paid; p.funding += paid;
+    to.s.pool.cash += paid; to.s.pnl.funding += paid; p.funding += paid;
   }
 
   // ---- 風控 ----
@@ -564,7 +575,7 @@ export class Engine {
     if (!f.confirms.includes(who)) f.confirms.push(who); this.emit('control', { who, what, dir: 'loosen', have: f.confirms.length, need });
     if (f.confirms.length < need) return { ok: true, pending: need - f.confirms.length }; if (what === 'pause') this.unpause('多人確認'); else this.s.flags[what] = null; return { ok: true };
   }
-  on_tick() { for (const m of P.MARKETS) this.planHedge(m); }
+  on_tick() { for (const m of this.mk) this.planHedge(m); }
 
   // ---- 防套利 ----
   markArb(m, q) {
