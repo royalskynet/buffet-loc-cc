@@ -1,14 +1,16 @@
 // K 線圖。使用 TradingView Lightweight Charts 5.4.0（Apache 2.0，授權與 NOTICE 在 vendor 資料夾）。
 // API 依官方 v5 文件：createChart、addSeries(CandlestickSeries／HistogramSeries)、createPriceLine、attachPrimitive。
 import { createChart, CandlestickSeries, HistogramSeries, CrosshairMode, LineStyle } from './vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.mjs';
-import { getJson } from './core/feed.js?v=16';
-import { logicalAt, dur } from './view.js?v=16';
-import { $t, live, lang } from './i18n.js?v=16';
+import { getJson } from './core/feed.js?v=17';
+import { logicalAt, dur } from './view.js?v=17';
+import { $t, live, lang } from './i18n.js?v=17';
 
-export const TF = { '1m': 60_000, '5m': 300_000, '15m': 900_000, '1h': 3_600_000 };
+export const TF = { '1m': 60_000, '5m': 300_000, '15m': 900_000, '1h': 3_600_000, '4h': 14_400_000, '1d': 86_400_000, '1w': 604_800_000 };
 const OFF = -new Date().getTimezoneOffset() * 60; // 圖表以 UTC 顯示，統一加上本地時差；固定值可避免日光節約造成時間重複
+/** 日、週 K 從 UTC 00:00 開始，不加時差；加了會讓美洲看到前一天。 */
+const shift = (step) => (step < TF['1d'] ? OFF : 0);
 export const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const bar = (k) => ({ time: k[0] / 1000 + OFF, open: +k[1], high: +k[2], low: +k[3], close: +k[4], vol: +k[5] });
+const bar = (k, off) => ({ time: k[0] / 1000 + off, open: +k[1], high: +k[2], low: +k[3], close: +k[4], vol: +k[5] });
 const URLK = 'https://fapi.binance.com/fapi/v1/klines?';
 
 /** 把等待區、觸發點與判定點畫在 K 線上。 */
@@ -36,7 +38,7 @@ export class Marks {
 const LOC = { 'zh-Hant': 'zh-TW', 'zh-Hans': 'zh-CN', en: 'en-GB' };
 export class Chart {
   constructor(el, { onState, onBar, fallback }) {
-    Object.assign(this, { el, onState, onBar, fallback, ov: null, scalePx: [], lines: {}, first: 0, step: TF['5m'], active: true, seq: 0 });
+    Object.assign(this, { el, onState, onBar, fallback, ov: null, scalePx: [], lines: {}, first: 0, off: OFF, step: TF['5m'], active: true, seq: 0 });
     this.chart = createChart(el, { autoSize: true, layout: { attributionLogo: true, fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: 12 }, crosshair: { mode: CrosshairMode.Normal }, timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 8 }, rightPriceScale: { scaleMargins: { top: .14, bottom: .2 } }, localization: { locale: LOC[lang()], priceFormatter: (x) => { const d = this.src?.startsWith('ETH') ? 2 : 1; return x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); } } });
     this.vol = this.chart.addSeries(HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false }); this.chart.priceScale('vol').applyOptions({ scaleMargins: { top: .84, bottom: 0 } });
     this.series = this.chart.addSeries(CandlestickSeries, { borderVisible: false }); this.marks = this.makeMarks(); this.series.attachPrimitive(this.marks); this.theme();
@@ -53,19 +55,19 @@ export class Chart {
     this.series.applyOptions({ upColor: c.up, downColor: c.down, wickUpColor: c.up, wickDownColor: c.down }); for (const l of Object.values(this.lines)) l.key = ''; if (this.want) this.setLines(this.want); if (this.bars) this.vol.setData(this.bars.map((b) => this.vbar(b)));
   }
   vbar(b) { return b.vol === undefined ? { time: b.time } : { time: b.time, value: b.vol, color: (b.close >= b.open ? this.c.up : this.c.down) + '66' }; }
-  set(bars, step) { this.step = step; this.bars = bars; this.framed = null; this.first = bars.length ? (bars[0].time - OFF) * 1000 : 0; this.n = bars.length; this.series.setData(bars); this.vol.setData(bars.map((b) => this.vbar(b))); this.last = bars.at(-1); this.onBar(this.last); this.offset = null; this.follow(); }
-  push(b) { if (this.last && b.time < this.last.time) return; if (!this.last || b.time > this.last.time) this.n++; if (!this.first) this.first = (b.time - OFF) * 1000; this.series.update(b); this.vol.update(this.vbar(b)); if (this.bars.at(-1)?.time === b.time) this.bars[this.bars.length - 1] = b; else this.bars.push(b); this.last = b; if (!this.hover) this.onBar(b); }
+  set(bars, step) { this.step = step; this.off = shift(step); const day = step >= TF['1d']; this.chart.applyOptions({ timeScale: { timeVisible: !day }, localization: { dateFormat: day ? 'yyyy-MM-dd' : "dd MMM 'yy" } }); this.bars = bars; this.framed = null; this.first = bars.length ? (bars[0].time - this.off) * 1000 : 0; this.n = bars.length; this.series.setData(bars); this.vol.setData(bars.map((b) => this.vbar(b))); this.last = bars.at(-1); this.onBar(this.last); this.offset = null; this.follow(); }
+  push(b) { if (this.last && b.time < this.last.time) return; if (!this.last || b.time > this.last.time) this.n++; if (!this.first) this.first = (b.time - this.off) * 1000; this.series.update(b); this.vol.update(this.vbar(b)); if (this.bars.at(-1)?.time === b.time) this.bars[this.bars.length - 1] = b; else this.bars.push(b); this.last = b; if (!this.hover) this.onBar(b); }
   /** 即時連線送來的 K 線；中間漏了整根就重讀。 */
-  live(k) { const b = bar(k); if (!this.last || this.snap) return; if (b.time > this.last.time + this.step / 1000) return void this.load(...this.arg, true); this.liveAt = Date.now(); this.push(b); if (this.stale) { this.stale = false; this.onState('ok'); } }
+  live(k) { const b = bar(k, this.off); if (!this.last || this.snap) return; if (b.time > this.last.time + this.step / 1000) return void this.load(...this.arg, true); this.liveAt = Date.now(); this.push(b); if (this.stale) { this.stale = false; this.onState('ok'); } }
   /** 讀歷史 K 線，之後由即時連線更新；即時連線停了才每秒補讀。讀不到就用標了日期的歷史快照，並每 15 秒重試。 */
   async load(mkt, tf, quiet) {
-    const id = ++this.seq, step = TF[tf], q = (n) => URLK + new URLSearchParams({ symbol: mkt + 'USDC', interval: tf, limit: n }), swap = this.src !== mkt + tf; clearTimeout(this.timer); this.arg = [mkt, tf];
+    const id = ++this.seq, step = TF[tf], rows = (l) => l.map((k) => bar(k, shift(step))), q = (n) => URLK + new URLSearchParams({ symbol: mkt + 'USDC', interval: tf, limit: n }), swap = this.src !== mkt + tf; clearTimeout(this.timer); this.arg = [mkt, tf];
     if (swap) { this.src = mkt + tf; this.last = null; this.hover = null; this.snap = false; this.set([], step); } if (!quiet || swap) this.onState('loading');
-    let done = false; const spare = async () => { if (done || id !== this.seq || this.last) return; const s = await this.fallback?.(mkt, tf); if (done || id !== this.seq || this.last || !s) return; this.snap = true; this.set(s.map(bar), step); this.onState('snap'); }, slow = setTimeout(spare, 4000);
-    try { const k = await getJson(q(500), {}, 2); if (id !== this.seq) return; if (!Array.isArray(k) || !k.length) throw new Error($t('沒有資料')); done = true; this.snap = false; this.set(k.map(bar), step); this.chart.timeScale().scrollToRealTime(); this.onState('ok'); }
+    let done = false; const spare = async () => { if (done || id !== this.seq || this.last) return; const s = await this.fallback?.(mkt, tf); if (done || id !== this.seq || this.last || !s) return; this.snap = true; this.set(rows(s), step); this.onState('snap'); }, slow = setTimeout(spare, 4000);
+    try { const k = await getJson(q(500), {}, 2); if (id !== this.seq) return; if (!Array.isArray(k) || !k.length) throw new Error($t('沒有資料')); done = true; this.snap = false; this.set(rows(k), step); this.chart.timeScale().scrollToRealTime(); this.onState('ok'); }
     catch (e) { await spare(); if (id !== this.seq) return; this.onState(this.snap ? 'snap' : this.last ? 'stale' : 'error'); this.timer = setTimeout(() => this.load(mkt, tf, true), 15_000); return; } finally { clearTimeout(slow); }
     this.liveAt = Date.now(); this.stale = false; let bad = 0; const loop = async () => {
-      if (id !== this.seq) return; if (this.active && !document.hidden && Date.now() - this.liveAt > 5000) try { const k = (await getJson(q(2), {}, 1)).map(bar); if (id !== this.seq) return; if (k[0].time > this.last.time) return this.load(mkt, tf, true); k.forEach((b) => this.push(b)); if (this.stale) { this.stale = false; this.onState('ok'); } bad = 0; } catch { if (id === this.seq && ++bad === 3) { this.stale = true; this.onState('stale'); } } else bad = 0;
+      if (id !== this.seq) return; if (this.active && !document.hidden && Date.now() - this.liveAt > 5000) try { const k = rows(await getJson(q(2), {}, 1)); if (id !== this.seq) return; if (k[0].time > this.last.time) return this.load(mkt, tf, true); k.forEach((b) => this.push(b)); if (this.stale) { this.stale = false; this.onState('ok'); } bad = 0; } catch { if (id === this.seq && ++bad === 3) { this.stale = true; this.onState('stale'); } } else bad = 0;
       this.timer = setTimeout(loop, Math.min(1000 * 2 ** bad, 15_000)); }; this.timer = setTimeout(loop, 1000);
   }
   /** 示範用的編製價格；停止即時更新。 */
@@ -84,9 +86,9 @@ export class Chart {
   pad(on) { const top = on && this.el.clientHeight < 300 ? .36 : .14; if (top !== this.top) { this.top = top; this.chart.priceScale('right').applyOptions({ scaleMargins: { top, bottom: .2 } }); } }
   /** 圖寬放得下幾根，用來決定要不要把較早的回放一起框進來。 */
   room() { return Math.min(300, Math.floor(this.el.clientWidth / 2.8)); }
-  barsAgo(t) { return this.last ? ((this.last.time - OFF) * 1000 - t) / this.step : Infinity; }
+  barsAgo(t) { return this.last ? ((this.last.time - this.off) * 1000 - t) / this.step : Infinity; }
   /** 把時間範圍框進畫面；同一個 key 只做一次，不跟使用者搶捲動。to 省略代表到最新。 */
   frame(key, from, to) { if (!this.last || this.framed === key) return; this.framed = key; const end = this.n - 1; let a = logicalAt(from, this.first, this.step), b = to ? logicalAt(to, this.first, this.step) : end + 8; if (!to) a = Math.min(a, b - this.el.clientWidth / 8); else if (b - a < 60) { const m = (60 - (b - a)) / 2; a -= m; b += m; } this.chart.timeScale().setVisibleLogicalRange({ from: a, to: b }); }
   /** 等待中時右側留白到判定點，讓整個等待區看得到。 */
-  follow() { const z = this.ov?.zone, need = z?.waiting && this.last ? Math.ceil((z.to - ((this.last.time - OFF) * 1000)) / this.step) + 3 : 0, r = Math.max(8, Math.min(need, 20)), k = `${r > 8 ? this.ov.id : ''}`; if (this.offset === k) return; this.offset = k; this.chart.timeScale().applyOptions({ rightOffset: r }); }
+  follow() { const z = this.ov?.zone, need = z?.waiting && this.last ? Math.ceil((z.to - ((this.last.time - this.off) * 1000)) / this.step) + 3 : 0, r = Math.max(8, Math.min(need, 20)), k = `${r > 8 ? this.ov.id : ''}`; if (this.offset === k) return; this.offset = k; this.chart.timeScale().applyOptions({ rightOffset: r }); }
 }

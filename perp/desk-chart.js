@@ -1,7 +1,7 @@
 // 桌面版 K 線：沿用 phone-chart.js 的指標與價格標籤，加上判定過程的標示。只畫已經發生的事，不畫未來。
-import { PhoneChart, PhoneMarks, FONT, num } from './phone-chart.js?v=16';
-import { css } from './chart.js?v=16';
-import { $t, tr } from './i18n.js?v=16';
+import { PhoneChart, PhoneMarks, FONT, num } from './phone-chart.js?v=17';
+import { css } from './chart.js?v=17';
+import { $t, tr } from './i18n.js?v=17';
 const hm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 const pen = (g, c, W) => {
@@ -17,7 +17,7 @@ class DeskMarks extends PhoneMarks {
   }
   event(g, W, H) {
     const w = this.w, o = w.ov, c = w.c, z = o.zone, Y = (p) => w.series.priceToCoordinate(p), { text: T, dot: C } = pen(g, c, W), ys = Y(o.stop), a = z && this.x(z.from), b = z && this.x(z.to); if (ys === null) return;
-    if (z && !z.waiting && a !== null && b !== null && b > 0 && b < W) { g.fillStyle = c.accent; g.fillRect(Math.round(b) - 1, 0, 2, H); T(o.marks.some((m) => m.text === '放棄') ? $t('{0} 放棄等待', hm(z.to)) : $t('{0} 判定', hm(z.to)), b - 8, w.legendH() + 14, { w: 600, a: 'end', halo: 1 }); T($t('{0} 碰到止損', hm(z.from)), a - 9, H - 10, { w: 600, a: 'end', halo: 1 }); }
+    if (z && !z.waiting && a !== null && b !== null && b > 0 && b < W) { g.fillStyle = c.accent; g.fillRect(Math.round(b) - 1, 0, 2, H); const thin = b - a < 90, top = w.legendH() + 14; /* 長週期的等待區不到一根 K 線寬：兩個時間上下排在上方，不壓到下方的回放說明 */ T(o.marks.some((m) => m.text === '放棄') ? $t('{0} 放棄等待', hm(z.to)) : $t('{0} 判定', hm(z.to)), b - 8, thin ? top + 18 : top, { w: 600, a: 'end', halo: 1 }); T($t('{0} 碰到止損', hm(z.from)), a - 9, thin ? top : H - 10, { w: 600, a: 'end', halo: 1 }); }
     if (z?.waiting && a !== null) {
       const e = this.x(Math.min(z.to, z.now)); if (e !== null && W - e > 90) T($t('還沒發生'), (e + W) / 2, w.legendH() + 14, { c: c.muted, a: 'middle', z: 13, halo: 1 }); // 放在空白區頂端，不和現價虛線相疊
       C(a, ys, 6, c.bg, c.text); T($t('{0} 碰到止損', hm(z.from)), a - 9, H - 10, { w: 600, a: 'end', halo: 1 }); return;

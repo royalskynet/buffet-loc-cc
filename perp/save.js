@@ -1,7 +1,7 @@
 // 模擬帳戶存檔。只用傳進來的 store（localStorage 的 get／set），可在 Node 測試。
-import { Sim } from './core/sim.js?v=16';
-import { M } from './core/msg.js?v=16';
-import { migrate } from './core/migrate.js?v=16';
+import { Sim } from './core/sim.js?v=17';
+import { M } from './core/msg.js?v=17';
+import { migrate } from './core/migrate.js?v=17';
 
 export const KEY = 'wick-sim-v4', OLDER = ['wick-sim-v3', 'wick-sim-v2', 'wick-sim-v1'], BAD = 'wick-sim-v4-bad';
 const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };

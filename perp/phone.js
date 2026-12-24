@@ -1,13 +1,13 @@
 // 手機版畫面（寬度 999px 以下）。只負責顯示與操作；規則、金額與判定都來自引擎，桌面版另在 index.html。
 // 每 0.5 秒用樣板產生整頁 HTML，再只改有變動的節點；所有外來文字都先經過 esc()。
-import { BRAND, logo } from './brand.js?v=16';
-import { P } from './core/params.js?v=16';
-import { SIDE, WHY, usd, signed, px, pct, dur, ctaText, coverRate, compare, blockReason, overlayOf, focusOf, draft, liqPrice, liqLine, ledger, retouchNote, stateOf, feeCap, tpBad, tpGain, orderRows, amts, maxPay } from './view.js?v=16';
-import { stepsHtml, stepsOf, planHtml, judgeOf, TAG } from './steps.js?v=16';
-import { ladder, spreadOf, big } from './market.js?v=16';
-import { overlay as replayOverlay, group } from './replay.js?v=16';
-import { clean, restore } from './indicators.js?v=16';
-import { $t, tr, live } from './i18n.js?v=16';
+import { BRAND, logo } from './brand.js?v=17';
+import { P } from './core/params.js?v=17';
+import { SIDE, WHY, usd, signed, px, pct, dur, ctaText, coverRate, compare, blockReason, overlayOf, focusOf, draft, liqPrice, liqLine, ledger, retouchNote, stateOf, feeCap, tpBad, tpGain, orderRows, amts, maxPay } from './view.js?v=17';
+import { stepsHtml, stepsOf, planHtml, judgeOf, TAG } from './steps.js?v=17';
+import { ladder, spreadOf, big } from './market.js?v=17';
+import { overlay as replayOverlay, group } from './replay.js?v=17';
+import { clean, restore } from './indicators.js?v=17';
+import { $t, tr, live } from './i18n.js?v=17';
 
 export const I = {assets:'<path d="M5 7.5h13A1.5 1.5 0 0 1 19.5 9v8.5A1.5 1.5 0 0 1 18 19H6a1.5 1.5 0 0 1-1.5-1.5V6.5A1.5 1.5 0 0 1 6 5h10"/><path d="M15.5 13.2h.1"/>',earn:'<circle cx="12" cy="12" r="8"/><path d="M12 12V4M12 12l6.9 4"/>',fork:'<path d="M3 7c5 0 5 8 9 8s4-9 9-9"/><path d="M14 14c2 3 4 4 7 4"/>',theme:'<circle cx="12" cy="12" r="8"/><path d="M12 4v16M15 5v14M18 8v8"/>',back:'<path d="M19 12H5M11 6l-6 6 6 6"/>',dn:'<path d="m6 9 6 6 6-6"/>',x:'<path d="M6 6l12 12M18 6 6 18"/>',info:'<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.8v.1"/>',fx:'<path d="M4 19h16"/><path d="m4.5 14 4-5 4 3.5L19.5 5"/><circle cx="8.5" cy="9" r="1.2"/><circle cx="12.5" cy="12.5" r="1.2"/>',full:'<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/>',exit:'<path d="M9 4.5V9H4.5M19.5 9H15V4.5M15 19.5V15h4.5M4.5 15H9v4.5"/>',trade:'<path d="M8 4v3M8 16v4M16 4v4M16 15v5"/><rect x="5.5" y="7" width="5" height="9" rx="1"/><rect x="13.5" y="8" width="5" height="7" rx="1"/>',pos:'<path d="M4 8.5 12 4.5l8 4-8 4z"/><path d="m4 12.5 8 4 8-4M4 16.3l8 4 8-4"/>',check:'<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5M8 10.7l1.9 1.9 3.3-3.7"/>',more:'<path d="M4.5 7h15M4.5 12h15M4.5 17h15"/>',minus:'<path d="M6 12h12"/>',plus:'<path d="M6 12h12M12 6v12"/>',ok:'<path d="m5.5 12.5 4.2 4.2 8.8-9.4"/>',next:'<path d="m9 6 6 6-6 6"/>',up:'<path d="M12 16V5M7.5 9 12 4.5 16.5 9M5 19.5h14"/>'};
 const coin = (m,s=28)=>m==='BTC'?`<svg width="${s}" height="${s}" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="14" fill="#f7931a"/><path d="M11 8.2h4.2a2.7 2.7 0 0 1 0 5.5H11zm0 5.5h4.9a3 3 0 0 1 0 6H11zM9 8.2h2M9 19.7h2M12.3 6v2.2M15 6v2.2M12.3 19.7V22M15 19.7V22" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`:`<svg width="${s}" height="${s}" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="14" fill="#627eea"/><path d="M14 4.5 8.3 14.2 14 17.5l5.7-3.3z" fill="#fff"/><path d="M8.3 15.7 14 23.5l5.7-7.8-5.7 3.3z" fill="#fff" opacity=".75"/></svg>`;
@@ -16,7 +16,7 @@ export const i = (n, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hi
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const fx = (x, d = 2) => x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }), z2 = (n) => String(n).padStart(2, '0'), hm = (t) => { const d = new Date(t); return `${z2(d.getHours())}:${z2(d.getMinutes())}`; }, hms = (t) => `${hm(t)}:${z2(new Date(t).getSeconds())}`, md = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; }, mdhm = (t) => `${md(t)} ${hm(t)}`;
 export const tone = (x) => (x >= .005 ? 'up' : x <= -.005 ? 'down' : ''), chgOf = (x) => (x >= 5e-5 ? '+' : x <= -5e-5 ? '−' : '') + fx(Math.abs(x * 100)) + '%', cv = (n) => `var(--${n})`;
-const TFS = live(() => ([['1m', $t('1分')], ['5m', $t('5分')], ['15m', $t('15分')], ['1h', $t('1時')]]));
+const TFS = live(() => ([['1m', $t('1分')], ['5m', $t('5分')], ['15m', $t('15分')], ['1h', $t('1時')], ['4h', $t('4時')], ['1d', $t('日##tf')], ['1w', $t('週##tf')]]));
 
 // ---- 只改有變動的節點：保留焦點、捲動位置與 data-keep 裡的外部元件 ----
 const keyOf = (n) => (n.nodeType === 1 ? `${n.tagName}|${n.dataset?.v ?? n.id ?? ''}` : '#');

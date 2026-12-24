@@ -43,12 +43,17 @@ body{margin:0}
 #m .tabs .n{color:var(--muted);font-weight:400;margin-left:4px}
 #m .tools{height:44px;flex:none;display:flex;align-items:center;padding:0 4px 0 6px}
 #m .tools button{height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;gap:5px;color:var(--muted);font-size:13px}
-#m .tf button{padding:0 3px;min-width:44px}
 #m .tf{display:flex}
+#m .tf button{padding:0 3px;min-width:44px}
 #m .tf span{padding:4px 7px;border-radius:7px;transition:background-color .15s}
 #m .tf [aria-checked=true]{color:var(--text);font-weight:600}
 #m .tf [aria-checked=true] span{background:var(--raise)}
-#m .tools .t2{color:var(--secondary);padding:0 8px}
+#m .tools .t2{color:var(--secondary);padding:0 8px;flex:none}
+/* 七個週期平分剩下的寬度，窄螢幕不換行 */
+#m .tools .tf{flex:1 1 0;min-width:0;max-width:322px}
+#m .tools .tf+.sp{flex:0 1 0;margin-left:auto}
+#m .tools .tf button{flex:1 1 auto;min-width:0;padding:0;white-space:nowrap}
+#m .tools .tf span{padding:4px 6px}
 #m .cv{flex:1;min-height:0;position:relative;overflow:hidden}
 #m .cv svg.ch{position:absolute;inset:0}
 #m .lg{position:absolute;left:12px;top:4px;right:60px;font-size:12px;line-height:17px;color:var(--muted);pointer-events:none;z-index:1}
@@ -184,7 +189,7 @@ body{margin:0}
 @keyframes m-pu{to{opacity:.45}}
 #m .fs-h{height:52px;flex:none;display:flex;align-items:center;padding-left:14px;border-bottom:1px solid var(--line)}
 @media (prefers-reduced-motion:reduce){#m *{animation:none!important;transition:none!important}}
-@media (max-width:374px){#m .tools .t2{padding:0 4px}
+@media (max-width:374px){#m .tools .t2{padding:0;gap:0;font-size:0;min-width:40px}#m .tools .tf span{padding:4px 5px}
 #m .mk-l{padding-left:12px}
 #m .mk-r{padding-right:12px;gap:6px}
 #m .tabs button{padding:0 9px}

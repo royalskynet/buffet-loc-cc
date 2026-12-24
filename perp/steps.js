@@ -1,6 +1,6 @@
 // 三步說明：碰到止損 → 等 15 分鐘 → 倉位還你／以止損價結束。桌面、手機首頁、手機下單面板共用，內容只由傳入的狀態決定。
-import { SIDE, usd, px, pct, dur, signed, compare, feeCap, retouchNote, lateBy } from './view.js?v=16';
-import { $t, tr, live } from './i18n.js?v=16';
+import { SIDE, usd, px, pct, dur, signed, compare, feeCap, retouchNote, lateBy } from './view.js?v=17';
+import { $t, tr, live } from './i18n.js?v=17';
 const hm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 /** 和 ref 不同天就加上日期。 */
 const hmd = (t, ref) => { const d = new Date(t); return (d.toDateString() === new Date(ref).toDateString() ? '' : `${d.getMonth() + 1}/${d.getDate()} `) + hm(t); };
