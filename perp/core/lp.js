@@ -1,13 +1,13 @@
 // 外部 LP 排隊存提（PRD 6.5、6.3）。只在模擬使用；正式環境預設關閉，任何地區都不放行。
-// 規則：申請後按「下一個每日 NAV」成交；提款等 4 天，現金不足按比例分批；份額不可轉讓；自有資金先承擔虧損。
-import { P } from './params.js?v=9';
-import { r6 } from './pricing.js?v=9';
+// 規則：買入與賣出都按「下一個每日 NAV」成交；現金不足按比例分批；自有資金先承擔虧損。
+import { P } from './params.js?v=10';
+import { r6 } from './pricing.js?v=10';
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
-export const LP = { wait: 4 * P.DAY, protocolCut: .25, one: { netCapAll: .1, netCapMkt: .1, acctCap: .02 }, two: { netCapAll: .2, netCapMkt: .15, acctCap: .02 } };
+export const LP = { protocolCut: .25, acctCap: .02 };
 
 export const lpMethods = {
-  /** 開放存款後改用較低上限（PRD 第 7 節右欄）。 */
-  lim(k) { return this.s.lp ? (this.s.venues > 1 ? LP.two : LP.one)[k] : P[k]; },
+  /** 有外部持有人後，單戶單市場上限由 4% 降為 2%；其他限額不變。 */
+  lim(k) { return k === 'acctCap' && this.s.lp?.total > 0 ? LP.acctCap : P[k]; },
   on_lpEnable({ who }) {
     if (this.s.mode !== 'SIM') return this.reject({ type: 'lpEnable' }, '真實 LP 存款尚未放行');
     if (this.s.lp) return { ok: false, reason: '已啟用' };
@@ -33,7 +33,7 @@ export const lpMethods = {
     const n = this.nav(), d = n - l.own - l.ext;
     if (d < 0) { const x = Math.min(l.own, -d); l.own -= x; l.ext = Math.max(0, l.ext + d + x); } else { const w = l.own + l.ext, e = w > 0 ? d * l.ext / w : 0; l.ext += e; l.own += d - e; }
     const px = l.total > 1e-9 ? l.ext / l.total : 1; this.onStrike({ n, d, cut, incD, own0, ext0, px });
-    const due = l.wd.filter((x) => x.at + LP.wait <= B), want = sum(due, (x) => x.shares * px);
+    const due = l.wd.filter((x) => x.at < B), want = sum(due, (x) => x.shares * px);
     const spare = Math.max(0, s.pool.cash - s.pool.feesPayable - sum(s.payouts, (x) => x.amt) - Math.max(0, this.poolUpnl()) - this.lockedCash()), f = want > 0 ? Math.min(1, spare / want) : 1;
     let out = 0; for (const x of due) { const q = x.shares * f, v = q * px; x.shares -= q; l.shares[x.acct] -= q; l.total -= q; l.ext -= v; out += v; if (v > 0 || f === 1) this.emit('lpPaid', { acct: x.acct, amt: r6(v), partial: f < 1, price: px, shares: q, id: x.id, at: x.at, due: B }); }
     s.pool.cash -= out; l.net -= out; l.wd = l.wd.filter((x) => x.shares > 1e-9); if (l.total < 1e-9) { l.total = 0; l.own += l.ext; l.ext = 0; }

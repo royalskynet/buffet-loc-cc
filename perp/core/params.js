@@ -23,7 +23,8 @@ export const P = {
   cover: {
     term: 24 * 3_600_000, wait: 15 * 60_000, minDist: 0.01, maxDist: 0.02,
     mult: 2.5, k: 0.4, waitMin: 15, volN: 1440, quoteTtl: 30_000, volStale: 10 * 60_000, // quoteTtl ASSUME
-    acct: 0.04, side: 0.4, total: 0.6, reserve: 0.05, reserveMax: 0.03,
+    acct: 0.04, side: 0.4, total: 0.6, reserve: 0.10, reserveMax: 0.06, // 6.6.1：每張鎖名目 10%，全賣滿 60% 時共 6%
+   
     capMult: 1.25, // 限價單的復活費上限 = 下單當下報價費率 × 這個倍數
     dayLoss: 0.01, macroWin: 30 * 60_000, hedgeWeight: 0.5,
   },
