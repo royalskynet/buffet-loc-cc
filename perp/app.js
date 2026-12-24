@@ -1,19 +1,19 @@
-import { M, tr, $t, lang, setLang, first, onLang, LANGS } from './i18n.js?v=16';
-import { P, BACKTEST } from './core/params.js?v=16';
-import { Sim } from './core/sim.js?v=16';
-import { KEY, readSave, saveNote } from './save.js?v=16';
-import { Feed } from './core/feed.js?v=16';
-import { checkAddress, parseCsv, enrich } from './core/checker.js?v=16';
+import { M, tr, $t, lang, setLang, first, onLang, LANGS } from './i18n.js?v=17';
+import { P, BACKTEST } from './core/params.js?v=17';
+import { Sim } from './core/sim.js?v=17';
+import { KEY, readSave, saveNote } from './save.js?v=17';
+import { Feed } from './core/feed.js?v=17';
+import { checkAddress, parseCsv, enrich } from './core/checker.js?v=17';
 import { INTENT_URL, MACRO, MACRO_UNTIL } from './config.js';
-import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf, defAmt, closeInfo, closedPnl, ledger, focusOf } from './view.js?v=16';
-import { Market } from './market.js?v=16';
-import { load as loadReplay, group, RULE } from './replay.js?v=16';
-import { BRAND } from './brand.js?v=16';
-import { createPhone } from './phone.js?v=16';
-import { createDesk } from './desk.js?v=16';
-import { createEarn, lpToast } from './earn.js?v=16';
-import { createModel } from './model.js?v=16';
-import { createMenu } from './menu.js?v=16';
+import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf, defAmt, closeInfo, closedPnl, ledger, focusOf } from './view.js?v=17';
+import { Market } from './market.js?v=17';
+import { load as loadReplay, group, RULE } from './replay.js?v=17';
+import { BRAND } from './brand.js?v=17';
+import { createPhone } from './phone.js?v=17';
+import { createDesk } from './desk.js?v=17';
+import { createEarn, lpToast } from './earn.js?v=17';
+import { createModel } from './model.js?v=17';
+import { createMenu } from './menu.js?v=17';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 /** 會一直留在畫面上的文字：記住代碼，換語言時原地重寫。 */
@@ -178,7 +178,7 @@ const kState = (x) => ui()?.state(x);
 /** 圖表另外載入：圖表庫壞掉時，下單與判定照常。 */
 const spare = async (m, f) => (snapData = await mk.snapFile())?.markets[m].klines[f], getChart = () => {
   const d = wide.matches, k = d ? 'd' : 'p', st = (x) => { if (chart === charts[k]) kState(x); };
-  return chartJob[k] ??= import((d ? './desk-chart.js?v=16' : './phone-chart.js?v=16') + (tries ? '&r=' + tries : '')).then((X) => {
+  return chartJob[k] ??= import((d ? './desk-chart.js?v=17' : './phone-chart.js?v=17') + (tries ? '&r=' + tries : '')).then((X) => {
     const u = d ? desk : phone; charts[k] = new (d ? X.DeskChart : X.PhoneChart)(u.plot, { onBar: () => u.bar(), onState: st, fallback: spare, ind: u.ind });
     if (wide.matches === d) { chart = charts[k]; u.setChart(chart); }
   }).catch((e) => { chartJob[k] = null; tries++; console.warn('圖表載入失敗', e.message); if (wide.matches === d) kState('error'); });
@@ -253,16 +253,16 @@ async function runDemo(kind) {
 }
 $$('[data-demo]').forEach((b) => { b.onclick = () => runDemo(b.dataset.demo); });
 
-// ---- SBLP 示範：立即買賣、超額排隊、緩衝層先付虧損 ----
+// ---- SBLP 示範：立即買賣、超額排隊、虧損緩衝金先付虧損 ----
 $('#lp-demo').onclick = () => {
   const D = P.DAY; let t = Date.UTC(2026, 0, 5, 1); const T0 = t, rows = [], day = () => Math.floor((t - T0) / D) + 1, say = (m) => rows.push([day(), m]);
   const d = new Sim({ t, on: (e) => { const m = { lpIssued: () => M('用送出後第一個合格價格成交，拿到 {0} 份，每份 {1}。0.20% 費用 {2} 留在池內。', e.shares.toFixed(2), usd(e.price, 4), usd(e.fee)), lpPaid: () => (e.queued ? M('排隊到期，自動付款 {0}。', usd(e.amt)) : M('額度內立即付款 {0}，已扣 0.20% 費用。', usd(e.amt))), lpWait: () => M('超過即時額度的 {0} 份開始排隊，等 {1} 小時，付款前可以免費取消。', e.shares.toFixed(2), e.hours) }[e.type]; if (m) say(m()); } });
   const tick = () => { t += 1000; for (const [m, x] of [['BTC', 100000], ['ETH', 4000]]) d.do({ type: 'pair', mkt: m, a: { px: x, ts: t }, b: { px: x, ts: t }, t }); }, c = (type, x) => { d.do({ type, id: 'l' + type, acct: 'lp', t, ...x }); for (let i = 0; i < 3; i++) tick(); }, me = () => d.e.holding('lp');
   for (let i = 0; i < 3; i++) tick(); c('deposit', { amt: 5000 }); say(M('買 $5,000 的 SBLP，不用等 08:00。')); c('lpBuy', { amt: 5000 });
-  const b = d.e.bufferNow().bal; say(M('緩衝層有 {0}，和池子分開。經營虧損先從這裡付，再扣自有資金，最後才是 SBLP 持有人。', usd(b, 0)));
+  const b = d.e.bufferNow().bal; say(M('虧損緩衝金有 {0}，和池子分開。經營虧損先從這裡付，再扣自有資金，最後才是 SBLP 持有人。', usd(b, 0)));
   say(M('全部賣出。即時額度是全池 {0}，每天台北時間 08:00 補回。', usd(P.payMax, 0))); c('lpSell', { shares: me().shares });
   for (let i = 0; i < 4 && me().waits?.length !== 0; i++) { t += D; for (let k = 0; k < 3; k++) tick(); if (rows.at(-1)[0] > 1) break; }
-  $('#lp-out').replaceChildren(h('ol', { class: 'p-list' }, rows.map(([n, m]) => h('li', {}, M('第 {0} 天：{1}', n, m)))), h('p', { class: 'p-small' }, M('示範價格固定，實際上每份價格會隨 BTC、ETH 漲跌。緩衝層和自有資金都用完後，SBLP 持有人就會虧損，不保本。')));
+  $('#lp-out').replaceChildren(h('ol', { class: 'p-list' }, rows.map(([n, m]) => h('li', {}, M('第 {0} 天：{1}', n, m)))), h('p', { class: 'p-small' }, M('示範價格固定，實際上每份價格會隨 BTC、ETH 漲跌。虧損緩衝金和自有資金都用完後，SBLP 持有人就會虧損，不保本。')));
 };
 
 $('#bt').append(h('thead', {}, h('tr', {}, ...[M('組別'), M('24 小時觸發'), M('首次復活'), M('復活後又碰止損'), M('平均收費')].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, ...P.MARKETS.flatMap((m) => [1, 2].map((d) => { const b = BACKTEST[m][d]; return h('tr', {}, h('td', {}, `${m} ${d}%`), ...[b.trig, b.revive, b.retouch].map((x) => h('td', {}, pct(x, 1))), h('td', {}, pct(b.fee))); }))));

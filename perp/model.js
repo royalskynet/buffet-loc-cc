@@ -1,7 +1,7 @@
 // 把真引擎的狀態整理成畫面要用的一份資料 L。這裡只讀，不改帳；沒有紀錄就是 0 或空，不補示意數字。
-import { P } from './core/params.js?v=16';
-import { md, hm } from './time.js?v=16';
-import { $t, live } from './i18n.js?v=16';
+import { P } from './core/params.js?v=17';
+import { md, hm } from './time.js?v=17';
+import { $t, live } from './i18n.js?v=17';
 
 const DAY = P.DAY, FEE = .0006, WAIT = 30 * DAY, sum = (a, k = 'sh') => a.reduce((x, y) => x + y[k], 0);
 export const c2 = (x) => Math.round((x + Math.sign(x) * 1e-9) * 100) / 100;
@@ -11,7 +11,7 @@ export const strike = (t) => (Math.floor(t / DAY) + 1) * DAY;
 export function yearOf(hist, since) {
   const l = hist.filter((x) => x.price > 0 && x.due && x.t >= since), z = l.at(-1), a = l.findLast((x) => z && z.due - x.due >= 7 * DAY); return a ? (z.price / a.price) ** (365 * DAY / (z.due - a.due)) - 1 : null;
 }
-/** 收益試算：月成交量 × 0.035% × 75% × 占比；緩衝層沒滿時，池子那份先撥 20% 給它。tot 是池子現在的大小（不含你要買的）。 */
+/** 收益試算：月成交量 × 0.035% × 75% × 占比；虧損緩衝金沒滿時，池子那份先撥 20% 給它。tot 是池子現在的大小（不含你要買的）。 */
 export const calc = (vol, sb, tot, full = true) => { const r = sb / (tot + sb), all = vol * .00035 * .75 * r; return { r, full, all, tot: full ? all : all * (1 - P.bufCut) }; };
 /** 代理：質押％＝stSBLP 價值 ÷ $1,000；業績％＝直接邀請手續費 ÷ $600。滿 100% 取得，低於 80% 才取消。 */
 export const AG = { st: 1000, fee: 600, up: 100, down: 80, off: .025, r: { norm: { d: .04, n: 0, a: 0 }, agent: { d: .07, n: .03, a: .02 } } };
@@ -19,7 +19,7 @@ const f1 = (x) => Math.floor(x * 10 + 1e-7) / 10;
 export const agent = (val, fee, was = false) => { const a = val / AG.st * 100, b = fee / AG.fee * 100, t = a + b, on = t >= AG.up - 1e-9 || was && t >= AG.down - 1e-9, gap = Math.max(0, AG.up - t); return { a: f1(a), b: f1(b), t: f1(f1(a) + f1(b)), raw: t, on, needSt: Math.ceil(gap / 100 * AG.st - 1e-7), needVol: Math.ceil(gap / 100 * AG.fee / FEE / 1e4 - 1e-7) * 1e4 }; };
 export const prize = (on, d, n = 0, a = 0) => { const r = on ? AG.r.agent : AG.r.norm; return { d: d * r.d, n: n * r.n, a: a * r.a, tot: d * r.d + n * r.n + a * r.a }; };
 // 五欄：名稱、占比、用途、管制、放的資產
-const WHERE = live(() => ([[$t('多簽金庫'), .5, $t('大部分資金'), $t('5 人中 3 人簽核；付款合約沒有權限動用'), [['BTC', .25], ['ETH', .15], [$t('USDC，含保險金層'), .1]]], [$t('交易所對沖帳戶'), .4, $t('抵銷交易者的漲跌'), $t('下單金鑰不能提款；提款地址固定'), [[$t('USDC，對沖保證金'), .4]]], [$t('鏈上付款合約'), .1, $t('立即賣出時從這裡付'), $t('餘額低就由多簽補充'), [[$t('USDC，即時付款'), .1]]]]));
+const WHERE = live(() => ([[$t('多簽金庫'), .5, $t('大部分資金'), $t('5 人中 3 人簽核；付款合約沒有權限動用'), [['BTC', .25], ['ETH', .15], [$t('USDC，含復活賠付準備金'), .1]]], [$t('交易所避險帳戶'), .4, $t('抵銷交易者的漲跌'), $t('下單金鑰不能提款；提款地址固定'), [[$t('USDC，放在交易所的避險資金'), .4]]], [$t('鏈上付款合約'), .1, $t('立即賣出時從這裡付'), $t('餘額低就由多簽補充'), [[$t('USDC，即時付款'), .1]]]]));
 const R = { rv: [11396, 11622], pay: [8468, 11714], net: [-317, 3153] }; // 14 個月歷史行情重播，用 $25,000 單一池計算；不是池子的實際紀錄
 
 /** 一個帳戶看到的整個池子。 */
@@ -28,7 +28,7 @@ export function make(e, me, now) {
   const on = !!(k.last && now < k.to && k.last.shares > 0), paidLog = h.log.filter((x) => x.k === 'lpPaid'), ser = [...(s.ser ?? []).filter((x) => x[0] < now), [now, n.price, nc]];
   return {
     paused: e.lpWhyNot(), held, since: held ? l.since ?? null : null, start: hist[0]?.t ?? null, own: n.own, ext: n.ext, px: n.price, nc, ser, year: held ? yearOf(hist, l.since ?? 0) : null,
-    // btc、eth 幣價漲跌；fee 市場手續費加買賣費用；bc 撥給緩衝層；hedge 對沖誤差與壞帳；rva、rvb 復活費與賠付；bp 緩衝層補進來
+    // btc、eth 幣價漲跌；fee 市場手續費加買賣費用；bc 撥給虧損緩衝金；hedge 對沖誤差與壞帳；rva、rvb 復活費與賠付；bp 虧損緩衝金補進來
     bk: { btc: e.coinPnl('BTC'), eth: e.coinPnl('ETH'), fee: src.BTC.a + src.ETH.a + l.tf, bc: -(l.top + n.top), hedge: src.BTC.b + src.ETH.b, rva: src.cover.a, rvb: src.cover.b, bp: l.bufIn + n.bU }, old: src.old,
     buy: h.log.filter((x) => x.k === 'lpIssued').reduce((a, x) => a + x.amt, 0), sold: sum(paidLog, 'shares'), paid: sum(paidLog, 'amt'),
     sh: h.sellable + h.queued, st: h.st, rate: h.rate || 1, units: h.shares, h,

@@ -92,3 +92,5 @@
 
 /* 英文的規則說明比中文長，右欄要能換行，不能把手機頁面撐寬 */
 html[lang="en"] #m .mp .t2 td.r{white-space:normal}
+@media (max-width:374px){#m .kv0 dt{flex:0 1 auto}#m .mp .t2 td.r{white-space:normal}}
+#d.dk:lang(en) .ph0 :is(th,td){white-space:normal}

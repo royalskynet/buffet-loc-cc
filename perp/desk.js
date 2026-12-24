@@ -1,16 +1,16 @@
 // 桌面版畫面（寬度 1000px 以上），版面照 uiux-desktop-v4。只負責顯示與操作；規則、金額與判定都來自引擎。
 // 做法和 phone.js 相同：用樣板產生整頁 HTML，再只改有變動的節點；所有外來文字都先經過 esc()。
-import { BRAND, logo } from './brand.js?v=16';
-import { P, BACKTEST } from './core/params.js?v=16';
-import { stepsHtml, stepsOf, planHtml, judgeOf, TAG } from './steps.js?v=16';
-import { closeInfo, closedPnl, SIDE, WHY, usd, signed, px, pct, dur, ctaText, coverRate, compare, blockReason, overlayOf, focusOf, liqPrice, liqLine, retouchNote, ledger, stateOf, feeCap, tpBad, tpGain, orderRows, amts, maxPay } from './view.js?v=16';
-import { ladder, spreadOf, big } from './market.js?v=16';
-import { overlay as replayOverlay, group } from './replay.js?v=16';
-import { clean, restore } from './indicators.js?v=16';
-import { morph, esc, i, fx, hm, hms, mdhm, tone, chgOf } from './phone.js?v=16';
-import { $t, tr, live, text } from './i18n.js?v=16';
+import { BRAND, logo } from './brand.js?v=17';
+import { P, BACKTEST } from './core/params.js?v=17';
+import { stepsHtml, stepsOf, planHtml, judgeOf, TAG } from './steps.js?v=17';
+import { closeInfo, closedPnl, SIDE, WHY, usd, signed, px, pct, dur, ctaText, coverRate, compare, blockReason, overlayOf, focusOf, liqPrice, liqLine, retouchNote, ledger, stateOf, feeCap, tpBad, tpGain, orderRows, amts, maxPay } from './view.js?v=17';
+import { ladder, spreadOf, big } from './market.js?v=17';
+import { overlay as replayOverlay, group } from './replay.js?v=17';
+import { clean, restore } from './indicators.js?v=17';
+import { morph, esc, i, fx, hm, hms, mdhm, tone, chgOf } from './phone.js?v=17';
+import { $t, tr, live, text } from './i18n.js?v=17';
 
-const TFS = live(() => ([['1m', $t('1 分')], ['5m', $t('5 分')], ['15m', $t('15 分')], ['1h', $t('1 時')]]));
+const TFS = live(() => ([['1m', $t('1 分')], ['5m', $t('5 分')], ['15m', $t('15 分')], ['1h', $t('1 時')], ['4h', $t('4 時')], ['1d', $t('日##tf')], ['1w', $t('週##tf')]]));
 const NOTICE = '/perp/vendor/lightweight-charts-5.4.0/NOTICE.txt', TV = 'https://www.tradingview.com/', M = 60_000;
 const cl = (x) => (x > 0 ? 'up' : x < 0 ? 'down' : ''), tag = (s) => `<span class="side ${s > 0 ? 'l' : 's'}">${tr(SIDE[s])}</span>`, coinSide = (x) => `${x.mkt} <span class="${cl(x.side)}">${tr(SIDE[x.side])}</span>`;
 const radio = (k, v, on, label, cls = 'c') => `<button type="button" role="radio" class="${cls}" aria-checked="${!!on}" data-a="${k}:${v}">${label}</button>`;
