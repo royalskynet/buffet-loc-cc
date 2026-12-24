@@ -1,8 +1,8 @@
 // 介面用的純函式：只讀引擎狀態，不改任何規則。可在 Node 測試。
-import { P, BACKTEST } from './core/params.js?v=11';
-import { POOL } from './core/pool.js?v=11';
-import { worstCase } from './core/pricing.js?v=11';
-import { $t, tr, M, lang } from './i18n.js?v=11';
+import { P, BACKTEST } from './core/params.js?v=12';
+import { POOL } from './core/pool.js?v=12';
+import { worstCase } from './core/pricing.js?v=12';
+import { $t, tr, M, lang } from './i18n.js?v=12';
 
 export const SIDE = { 1: M('做多'), '-1': M('做空') };
 export const WHY = { user: M('主動平倉'), stop: M('一般止損'), notRevived: M('沒有回來，以止損價結束'), gaveUp: M('放棄，以止損價結束'), secondStop: M('復活後再碰止損，以止損價結束'), liquidation: M('清算'), adl: M('自動減倉'), tp: M('止盈'), cashRevive: M('復活，改付現金差額') };
