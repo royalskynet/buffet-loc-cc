@@ -1,0 +1,56 @@
+// 介面用的純函式：只讀引擎狀態，不改任何規則。可在 Node 測試。
+import { P } from './core/params.js';
+import { worstCase } from './core/pricing.js';
+
+export const SIDE = { 1: '做多', '-1': '做空' };
+export const WHY = { user: '主動平倉', stop: '一般止損', notRevived: '沒有回來，以止損價結束', gaveUp: '放棄，以止損價結束', secondStop: '復活後再碰止損，以止損價結束', liquidation: '清算', adl: '自動減倉' };
+export const usd = (x, d = 2) => (x < 0 ? '-$' : '$') + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+/** 盈虧一律帶正負號，不只靠顏色。 */
+export const signed = (x) => (Math.abs(x) < .005 ? '$0.00' : (x > 0 ? '+' : '') + usd(x));
+export const px = (x) => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const pct = (x, d = 3) => (x * 100).toFixed(d) + '%';
+export const dur = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)), q = (n) => String(n).padStart(2, '0'); return s >= 3600 ? `${Math.floor(s / 3600)}:${q(Math.floor(s / 60) % 60)}:${q(s % 60)}` : `${q(Math.floor(s / 60))}:${q(s % 60)}`; };
+
+export const ctaText = (side, cover) => `模擬${SIDE[side]}${cover ? '，加插針復活' : ''}`;
+export const coverRate = (e, m) => (e.s.var[m] > 0 ? P.cover.mult * P.cover.k * Math.sqrt(e.s.var[m] * P.cover.waitMin) : null);
+
+/** 兩種止損的最壞虧損與差額；算式沿用 core/pricing.js。 */
+export function compare({ notional, dist }, rate) {
+  const o = { side: 1, notional, entry: 1, stop: 1 - dist }, plain = worstCase(o), cover = rate ? worstCase({ ...o, rate, cover: true }) : null;
+  return { plain, cover, extra: cover ? cover.total - plain.total : null };
+}
+
+/** 不能下單的原因，與引擎的檢查相同；null 代表可以。 */
+export function blockReason(e, acct, v, cover) {
+  if (!(v.notional >= 10 && v.notional <= 1000)) return '金額須為 $10 至 $1,000';
+  if (!v.px) return '還沒有合格價格，請稍候';
+  const w = e.whyNoOpen(v.mkt, v.side) ?? (cover ? e.whyNoCover(v.mkt) ?? e.whyCoverLimits(acct, v.side, v.notional) : null) ?? e.whyLimits(acct, v.mkt, v.side, v.notional);
+  if (w) return w;
+  const need = v.notional / v.lev + v.notional * P.feeWorse + (cover ? v.notional * coverRate(e, v.mkt) : 0);
+  return e.account(acct).free + 1e-9 < need ? `模擬餘額不足，需要 ${usd(need)}` : null;
+}
+
+/** 等待判定時離復活還差多少；ok 代表目前在有利側。相等不算。 */
+export function gapOf(p, cur) { const d = p.side * (cur - p.stop); return { ok: d > 0, abs: Math.abs(d), pct: Math.abs(d) / p.stop }; }
+
+/** 圖上要畫什麼。時間都是毫秒；now 只影響等待區是否仍在倒數。 */
+export function overlayOf(p, now) {
+  const c = p.cover, live = p.status !== 'closed', o = { id: p.id, side: p.side, live, entry: p.entry, stop: p.stop, zone: null, marks: [] };
+  if (c?.trigAt) {
+    const due = c.trigAt + P.cover.wait, gave = p.why === 'gaveUp', end = gave ? p.closedAt : due, ok = !!c.revivedAt;
+    o.zone = { from: c.trigAt, to: end, waiting: p.status === 'waiting', left: Math.max(0, due - now) };
+    o.marks.push({ t: c.trigAt, px: c.trigPx, text: '觸發', kind: 'trig' });
+    if (gave) o.marks.push({ t: end, px: p.stop, text: '放棄', kind: 'end' });
+    else if (ok || p.why === 'notRevived') o.marks.push({ t: c.judge.t, px: c.judge.px, text: ok ? '判定：復活' : '判定：未復活', kind: ok ? 'ok' : 'end' });
+    if (!live && ok) o.marks.push({ t: p.closedAt, px: p.closePx, text: p.why === 'secondStop' ? '再碰止損' : '出場', kind: 'end' });
+  } else if (!live) o.marks.push({ t: p.closedAt, px: p.closePx, text: p.why === 'stop' ? '止損出場' : '出場', kind: 'end' });
+  return o;
+}
+/** 圖上聚焦哪一筆：指定的 → 等待判定的 → 最新開的 → 最近結束的。 */
+export function focusOf(e, acct, mkt, want) {
+  const mine = e.open((p) => p.acct === acct && p.mkt === mkt), w = mine.find((p) => p.id === want); if (w) return w;
+  const last = (l, k) => l.reduce((a, p) => (!a || p[k] > a[k] ? p : a), null);
+  return last(mine.filter((p) => p.status === 'waiting'), 'openedAt') ?? last(mine, 'openedAt') ?? last(Object.values(e.s.done).filter((p) => p.acct === acct && p.mkt === mkt), 'closedAt');
+}
+/** 任意時間換成 K 線的（可帶小數）位置；中心在整數，所以減 0.5。 */
+export const logicalAt = (t, first, step) => (t - first) / step - .5;
