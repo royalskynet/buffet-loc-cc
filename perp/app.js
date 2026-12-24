@@ -1,14 +1,16 @@
-import { P, BACKTEST } from './core/params.js?v=8';
-import { Sim } from './core/sim.js?v=8';
-import { Feed } from './core/feed.js?v=8';
-import { checkAddress, parseCsv, enrich } from './core/checker.js?v=8';
+import { P, BACKTEST } from './core/params.js?v=9';
+import { PoolSim, POOL } from './core/pools.js?v=9';
+import { KEY, OLD, readSave, saveNote } from './save.js?v=9';
+import { Feed } from './core/feed.js?v=9';
+import { checkAddress, parseCsv, enrich } from './core/checker.js?v=9';
 import { INTENT_URL, MACRO, MACRO_UNTIL } from './config.js';
-import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf } from './view.js?v=8';
-import { Market } from './market.js?v=8';
-import { load as loadReplay, group, RULE } from './replay.js?v=8';
-import { BRAND } from './brand.js?v=8';
-import { createPhone } from './phone.js?v=8';
-import { createDesk } from './desk.js?v=8';
+import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf, poolStat } from './view.js?v=9';
+import { Market } from './market.js?v=9';
+import { load as loadReplay, group, RULE } from './replay.js?v=9';
+import { BRAND } from './brand.js?v=9';
+import { createPhone } from './phone.js?v=9';
+import { createDesk } from './desk.js?v=9';
+import { createEarn, lpToast } from './earn.js?v=9';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 /** 建立元素；文字一律走 textContent，不插入 HTML。 */
@@ -22,12 +24,12 @@ const dl = (rows, cls = 'p-dl') => h('dl', { class: cls }, rows.flatMap(([a, b])
 const grid = (rows) => h('div', { class: 'p-grid' }, rows.map(([a, b]) => h('div', {}, h('small', {}, a), b)));
 
 // ---- 分頁 ----
-const NAMES = ['trade', 'check', 'log', 'risk', 'rules', 'pos', 'more']; let phone, desk, last = {}, tabNow = 'trade';
+const NAMES = ['trade', 'assets', 'earn', 'check', 'log', 'risk', 'rules', 'more'], ALIAS = { pos: 'assets' }; let phone, desk, last = {}, tabNow = 'trade';
 /** 目前這個寬度用的畫面：手機 phone.js，桌面 desk.js。 */
 const ui = () => (wide.matches ? desk : phone);
-/** 桌面與手機共用網址；手機的「倉位」「更多」在桌面都是交易頁。own：畫面自己切的，不再通知它。 */
+/** 桌面與手機共用網址；手機的「更多」在桌面是交易頁；舊網址 #pos 開「我的資產」。own：畫面自己切的，不再通知它。 */
 function show(n, push = true, own) {
-  const d = tabNow = n === 'pos' || n === 'more' ? 'trade' : n; for (const k of ['log', 'risk', 'rules']) $('#v-' + k).hidden = d !== k; if (push) history.replaceState(null, '', '#' + n); if (!push || d !== 'trade') scrollTo(0, 0); if (!own) ui().go(n);
+  n = ALIAS[n] ?? n; const d = tabNow = n === 'more' ? 'trade' : n; for (const k of ['log', 'risk', 'rules']) $('#v-' + k).hidden = d !== k; if (push) history.replaceState(null, '', '#' + n); if (!push || d !== 'trade') scrollTo(0, 0); if (!own) ui().go(n);
   if (d !== 'check' && d !== 'rules') startLive(); if (chart) chart.active = d === 'trade'; if (d === 'trade') openChart(); if (d === 'risk') { mk.snapFile().then((s) => { snapData = s; render(); }); if (!$('#lp-out').firstChild) $('#lp-demo').click(); } render();
 }
 
@@ -75,9 +77,9 @@ const save = (n, t, ty) => { const u = URL.createObjectURL(new Blob([t], { type:
 const template = () => save('stops-template.csv', 'coin,side,stop,triggered_at,entry,opened_at,size\nBTC,long,99000,2026-12-01 08:30,100000,2026-12-01 02:00,0.01\n', 'text/csv');
 
 // ---- 模擬交易 ----
-const KEY = 'wick-sim-v1', ME = 'me'; let notice = '', net = {}, sim, feed, live = false, log = [], locked = false, dirty = false, seqId = 0;
+const ME = 'me'; let notice = '', net = {}, sim, feed, live = false, log = [], locked = false, dirty = false, seqId = 0;
 const id = () => `${Date.now().toString(36)}-${++seqId}`, now = () => feed?.now() ?? Date.now();
-const KEEP = ['triggered', 'revived', 'closed', 'opened', 'reduced', 'coverExpired', 'coverVoided', 'coverCancelled', 'funding', 'orderCancelled', 'alert', 'quote', 'shortfall', 'payout', 'tpSet', 'tpCancelled', 'orderAccepted'];
+const KEEP = ['triggered', 'revived', 'closed', 'opened', 'reduced', 'coverExpired', 'coverVoided', 'coverCancelled', 'funding', 'orderCancelled', 'alert', 'quote', 'shortfall', 'payout', 'tpSet', 'tpCancelled', 'orderAccepted', 'lpIssued', 'lpPaid', 'lpRefund', 'insSettle', 'coverOver', 'payoutCut'];
 let msgTimer;
 const msg = (t, bad, ms) => { const e = $('#order-msg'); clearTimeout(msgTimer); e.textContent = t; e.classList.toggle('bad', !!bad); if (ms) msgTimer = setTimeout(() => msg(''), ms); };
 /** 桌面開倉只用按鈕下方那行；看不到那行時才跳通知。 */
@@ -89,18 +91,21 @@ function onEvent(e) {
   else if (e.type === 'orderCancelled') { m = '訂單取消：' + e.reason; key = ordOf[e.id] ?? e.id; long = true; if (!ordOf[e.id]) { msg(m, true); quiet = inline(); } }
   if (e.type === 'triggered') m = `${e.mkt} 碰到止損，虧損已鎖在 ${px(e.stop)}。${when(e.judgeAt)} 後判定。`;
   if (e.type === 'revived') m = `${e.mkt} 倉位已復活。仍可能再虧，請決定要不要處理。`; if (e.type === 'closed') m = `${e.mkt} ${WHY[e.why]}，損益 ${usd(e.pnl)}。`;
+  const lp = lpToast(e); if (lp) { m = lp; key = e.id; long = true; } if (e.type === 'coverOver' && e.amt >= .005) { m = `${e.mkt} 賠付到達名目 10% 上限，超過的 ${usd(e.amt)} 由你的保證金承擔。`; long = true; } if (e.type === 'payoutCut') { m = `池子已沒有餘額，待付款少付 ${usd(e.amt)}。`; key = 'cut'; long = true; }
   if (e.type === 'reduced') m = `已減倉，損益 ${usd(e.pnl)}。`;
   if (e.type === 'triggered' || e.type === 'revived') focusId = e.pos; if (e.type === 'triggered' && !wide.matches && e.mkt === form.elements.mkt.value) { rp = null; setTf('1m'); }
   if (e.type === 'triggered' || e.type === 'revived' || (e.type === 'closed' && e.why !== 'user')) long = true;
   if (m) { if (!quiet) toast(m, key, long); if (notifyOn() && document.hidden) try { new Notification(BRAND.name + '（模擬）', { body: m }); } catch {} }
 }
-function newSim(saved) { sim = new Sim({ t: now(), on: onEvent, saved, macro: MACRO, macroUntil: MACRO_UNTIL }); sim.on = onEvent; if (saved) { sim.e.s.macro = MACRO; sim.e.s.macroUntil = MACRO_UNTIL; } else sim.do({ type: 'deposit', acct: ME, amt: 5000, t: now() }); }
-function persist() { if (sim && live && dirty) { dirty = false; try { localStorage.setItem(KEY, JSON.stringify({ sim: sim.save(), log })); } catch { notice = '瀏覽器空間不足，模擬紀錄無法保存。'; } } }
+function newSim(saved) { sim = new PoolSim({ t: now(), on: onEvent, saved, macro: MACRO, macroUntil: MACRO_UNTIL }); if (saved) { sim.e.s.macro = MACRO; sim.e.s.macroUntil = MACRO_UNTIL; } else sim.do({ type: 'deposit', acct: ME, amt: 5000, t: now() }); }
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => localStorage.setItem(k, v) }; let savedAt = 0;
+/** 有變動每 2 秒存一次；沒有變動也每分鐘存一次，池子的每日淨值才不會漏。 */
+function persist() { if (sim && live && (dirty || Date.now() - savedAt > 60_000)) { dirty = false; savedAt = Date.now(); try { store.set(KEY, JSON.stringify({ sim: sim.save(), log })); } catch { notice = '瀏覽器空間不足，模擬紀錄無法保存。'; } } }
 async function startLive() {
   if (live || locked) return; locked = true; const run = async () => {
-    let z = null; try { z = JSON.parse(localStorage.getItem(KEY)); } catch {} log = z?.log ?? []; 
+    const z = readSave(store.get, store.set), note = saveNote(z.from); log = z.log;
     feed = new Feed({ onPair: (x) => { if (!sim) return; const { t, ...q } = x; sim.do({ type: 'pair', ...q, t }); if (sim.e.open().length || Object.keys(sim.e.s.orders).length) dirty = true; }, onVol: (x) => sim?.do({ type: 'vol', ...x }), onRate: (x) => sim?.do({ type: 'fundingRate', ...x }), onFunding: (x) => { if (sim && !sim.e.s.funding.done[x.mkt + x.time]) sim.do({ type: 'funding', ...x }); }, onStatus: (n, up) => { net[n] = up; } });
-    try { newSim(z?.sim); } catch { newSim(); log = []; } live = true; if (sim.e.open((p) => p.acct === ME && p.status === 'waiting' && p.mkt === form.elements.mkt.value).length) { tf = '1m'; openChart(); } setInterval(render, 500); render(); setInterval(persist, 2000); addEventListener('pagehide', persist); await feed.start();
+    newSim(z.sim ?? undefined); live = true; dirty = true; persist(); if (note) toast(note, 'save', true); if (sim.e.open((p) => p.acct === ME && p.status === 'waiting' && p.mkt === form.elements.mkt.value).length) { tf = '1m'; openChart(); } setInterval(render, 500); render(); setInterval(persist, 2000); addEventListener('pagehide', persist); await feed.start();
   };
   if (navigator.locks) navigator.locks.request('wick-sim', { ifAvailable: true }, async (l) => { if (!l) { notice = '模擬帳戶已在另一個分頁執行。請先關閉該分頁再重新整理。'; setInterval(render, 1000); render(); return; } await run(); return new Promise(() => {}); }); else run();
 }
@@ -173,7 +178,7 @@ const kState = (x) => ui()?.state(x);
 /** 圖表另外載入：圖表庫壞掉時，下單與判定照常。 */
 const spare = async (m, f) => (snapData = await mk.snapFile())?.markets[m].klines[f], getChart = () => {
   const d = wide.matches, k = d ? 'd' : 'p', st = (x) => { if (chart === charts[k]) kState(x); };
-  return chartJob[k] ??= import((d ? './desk-chart.js?v=8' : './phone-chart.js?v=8') + (tries ? '&r=' + tries : '')).then((M) => {
+  return chartJob[k] ??= import((d ? './desk-chart.js?v=9' : './phone-chart.js?v=9') + (tries ? '&r=' + tries : '')).then((M) => {
     const u = d ? desk : phone; charts[k] = new (d ? M.DeskChart : M.PhoneChart)(u.plot, { onBar: () => u.bar(), onState: st, fallback: spare, ind: u.ind });
     if (wide.matches === d) { chart = charts[k]; u.setChart(chart); }
   }).catch((e) => { chartJob[k] = null; tries++; console.warn('圖表載入失敗', e.message); if (wide.matches === d) kState('error'); });
@@ -216,11 +221,12 @@ function logView() {
   return [h('div', { class: 'p-scroll' }, h('table', { class: 'p-table p-jt' }, h('thead', {}, h('tr', {}, ...['時間', '事件', '止損價', '採用價', 'Binance', 'Coinbase', '損益／費用'].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, j.map((e) => { const p = sim.e.find(e.pos); return h('tr', {}, h('td', {}, when(e.judgedAt ?? e.t)), h('td', {}, `${e.mkt} ${e.type === 'triggered' ? '觸發，虧損鎖定' : e.type === 'revived' ? '復活' : WHY[e.why]}`), h('td', {}, p?.stop ? px(p.stop) : '未設定'), h('td', {}, px(e.type === 'closed' ? e.refPx ?? e.px : e.px)), h('td', {}, e.src ? px(e.src[0]) : '未記錄'), h('td', {}, e.src ? px(e.src[1]) : '未記錄'), h('td', {}, e.type === 'triggered' ? '復活費 ' + usd(e.fee) : e.type === 'closed' ? signed(e.pnl) : '不另收費')); })))), replayView()];
 }
 function riskView(t) {
-  const sim_ = h('span', { class: 'p-badge' }, '模擬'), e = sim.e, s = e.s, u = e.coverUsage(), nav = e.nav(), q = s.qp.BTC, he = e.hedgeEquity(), bar = (a, b) => `${usd(a, 0)} / ${usd(b, 0)}`;
-  return [marketCard(), h('div', { class: 'p-card' }, h('h2', {}, sim_, ' 池子'), grid([['池子淨值 NAV', usd(nav)], ['今日變化', pct(nav / s.dayStart - 1)], ['鏈上金庫（模擬）', `${usd(s.pool.cash)}，${pct(s.pool.cash / (s.pool.cash + he), 1)}`], ['對沖場所（模擬）', `${usd(he)}，${pct(he / (s.pool.cash + he), 1)}`], ...P.MARKETS.map((m) => [`${m} 使用者淨部位`, usd(e.userNet(m) * (e.px(m) ?? 0))]), ...P.MARKETS.map((m) => [`${m} 對沖部位`, usd(s.hedge.pos[m].qty * (e.px(m) ?? 0))]), ['資料時間', q ? when(q.t) : '等待合格價格']])), h('div', { class: 'p-card' }, h('h2', {}, h('span', { class: 'p-badge' }, '模擬'), ' 插針復活額度'), grid([['做多已售', bar(u.long, u.sideCap)], ['做空已售', bar(u.short, u.sideCap)], ['合計已售', bar(u.total, u.totalCap)], ['準備金', bar(u.reserve, u.reserveCap)], ['等待判定', String(e.open((p) => p.status === 'waiting').length) + ' 筆'], ['今日損益', usd(s.coverDay)]])), h('p', { class: 'p-small' }, '控制權：這個模擬完全在你的瀏覽器執行。正式系統由營運方控制暫停與升級，並非去中心化，也不保本。')];
+  const tag = () => h('span', { class: 'p-badge' }, '模擬'), e = sim.e, u = e.coverUsage(), bar = (a, b) => `${usd(a, 0)} / ${usd(b, 0)}`;
+  return [marketCard(), ...POOL.keys.map((k) => { const x = poolStat(e, k, ME); return h('div', { class: 'p-card' }, h('h2', {}, tag(), ' ' + x.name), grid([['狀態', x.state], ['池子淨值', usd(x.nav)], ['今日變化', pct(x.day)], ['鏈上金庫（模擬）', usd(x.cash)], ['對沖場所（模擬）', usd(x.hedge)], ...x.rows.map(([a, b, c]) => [a, bar(b, c)]), ...x.pos]), k === 'INS' ? h('p', { class: 'p-small' }, '每張保障最多賠名目的 10%，售出時先全額鎖住。鎖不住就停售，已售出的仍照原條件付。') : null); }), h('div', { class: 'p-card' }, h('h2', {}, tag(), ' 插針復活額度'), grid([['做多已售', bar(u.long, u.sideCap)], ['做空已售', bar(u.short, u.sideCap)], ['合計已售', bar(u.total, u.totalCap)], ['已鎖賠付款', bar(u.reserve, u.reserveCap)], ['等待判定', String(e.open((p) => p.status === 'waiting').length) + ' 筆'], ['今日損益', usd(e.s.coverDay)]])), h('p', { class: 'p-small' }, '三個池各自的錢不互相借用，只有插針復活的賠付從 INS 池付給市場池。這個模擬完全在你的瀏覽器執行。正式系統由營運方控制暫停與升級，並非去中心化，也不保本。')];
 }
-$('#export').onclick = () => save('wick-sim-log.json', JSON.stringify({ note: '模擬紀錄，非真實資金', formula: P.VERSION, log, positions: sim ? { ...sim.e.s.pos, ...sim.e.s.done } : {} }, null, 1), 'application/json');
-$('#reset').onclick = async () => { if (!live || !await dialog({ title: '重設模擬帳戶？', warn: '會清除這個瀏覽器的模擬倉位與紀錄，無法復原。', ok: '清除並重設' })) return; focusId = null; localStorage.removeItem(KEY); const { var: v, var15, varAt, qp, src, funding } = sim.e.s; log = []; newSim(); Object.assign(sim.e.s, { var: v, var15, varAt, qp, src }); sim.e.s.funding.rate = funding.rate; dirty = true; msg(''); render(); };
+$('#export').onclick = () => save('wick-sim-log.json', JSON.stringify({ note: '模擬紀錄，非真實資金', formula: P.VERSION, log, positions: sim ? { ...sim.e.s.pos, ...sim.e.s.done } : {}, pools: sim ? Object.fromEntries(POOL.keys.map((k) => [k, { hist: sim.e.pool(k).s.hist, mine: sim.e.holding(ME, k) }])) : {} }, null, 1), 'application/json');
+$('#reset').onclick = async () => { if (!live || !await dialog({ title: '重設模擬帳戶？', warn: '會清除這個瀏覽器的模擬倉位、SBLP 份額與紀錄，無法復原。', ok: '清除並重設' })) return; focusId = null; const old = sim; log = []; for (const k of [KEY, OLD]) try { localStorage.removeItem(k); } catch {} newSim();
+  for (const k of POOL.keys) { const a = old.e.pool(k).s, b = sim.e.pool(k).s; for (const f of ['var', 'var15', 'varAt', 'qp', 'src', 'dev', 'min']) if (a[f]) b[f] = structuredClone(a[f]); Object.assign(b.funding.rate, a.funding.rate); } earn.reset(); dirty = true; msg(''); persist(); render(); };
 const ask = () => { if (wide.matches) show('rules'); $('#intent').scrollIntoView({ block: 'nearest' }); $('#intent').focus(); };
 const NK = 'wick-notify', pref = (v) => { try { if (v === undefined) return localStorage.getItem(NK); localStorage.setItem(NK, v); } catch { return null; } }; function notifyOn() { return window.Notification?.permission === 'granted' && pref() !== '0'; }
 const notify = $('#notify').onclick = async () => { if (!window.Notification) return toast('這個瀏覽器不支援通知，頁面內仍會提示。'); const r = await Notification.requestPermission(); if (r === 'granted') pref('1'); toast(r === 'granted' ? '通知已開啟。頁面需保持開啟。' : '通知未開啟，頁面內仍會提示。'); render(); };
@@ -236,25 +242,26 @@ let demoTimer; const at = (p, m) => { const i = p.findIndex((x) => x[0] >= m); i
 let demoView = null; // 桌面圖上正在播放的示範：{ ov, lines }
 function stopDemo() { clearInterval(demoTimer); demoOn = false; demoView = null; openChart(true); render(); }
 async function runDemo(kind) {
-  clearInterval(demoTimer); const path = DEMO[kind], T = Date.UTC(2026, 0, 5, 1), ev = [], d = new Sim({ t: T, on: (e) => ev.push(e) }); const p = (m, s = 0) => { const t = T + m * 60_000 + s, x = at(path, m); d.do({ type: 'pair', mkt: 'BTC', a: { px: x, ts: t }, b: { px: x, ts: t }, t }); };
-  const v = .0024 ** 2 / 15; d.do({ type: 'vol', mkt: 'BTC', v, v15: v, t: T }); d.do({ type: 'deposit', acct: 'd', amt: 1000, t: T }); p(0); const o = { acct: 'd', mkt: 'BTC', side: 1, notional: 1000, lev: 5, stop: 99000, t: T }; d.do({ type: 'quote', id: 'q', ...o }); d.do({ type: 'open', id: 'o', cover: true, quoteId: 'q', ...o }); p(0, 1000);
+  clearInterval(demoTimer); const path = DEMO[kind], T = Date.UTC(2026, 0, 5, 1), ev = [], d = new PoolSim({ t: T, on: (e) => ev.push(e) }), N = 400; const p = (m, s = 0) => { const t = T + m * 60_000 + s, x = at(path, m); d.do({ type: 'pair', mkt: 'BTC', a: { px: x, ts: t }, b: { px: x, ts: t }, t }); };
+  const v = .0024 ** 2 / 15; d.do({ type: 'vol', mkt: 'BTC', v, v15: v, t: T }); d.do({ type: 'deposit', acct: 'd', amt: 1000, t: T }); p(0); const o = { acct: 'd', mkt: 'BTC', side: 1, notional: N, lev: 5, stop: 99000, t: T }; d.do({ type: 'quote', id: 'q', ...o }); d.do({ type: 'open', id: 'o', cover: true, quoteId: 'q', ...o }); p(0, 1000);
   const big_ = wide.matches; if (big_) { demoOn = true; rp = null; demoView = { ov: null, lines: [] }; if (!chart) await getChart(); if (chart) { ++chart.seq; clearTimeout(chart.timer); chart.src = null; } } const chart_ = big_ ? chart : null; // 手機的示範只有文字過程
   const off = -new Date().getTimezoneOffset() * 60, cd = (m) => { const a = at(path, m - 1), z = at(path, m); return { time: T / 1000 + (m - 1) * 60 + off, open: a, close: z, high: Math.max(a, z), low: Math.min(a, z) }; }; let m = 1; chart_?.demo([]);
   const draw = () => { if (!chart_) return; const z = d.e.find('o'), live = z.status !== 'closed'; demoView = { ov: overlayOf(z, d.e.s.t), lines: live ? [{ px: z.entry, title: '做多入場', color: 'secondary', loose: true }, { px: z.stop, title: '止損', color: 'accent' }] : [{ px: z.stop, title: '止損', color: 'accent' }] }; render(); };
-  const list = h('ol', { class: 'p-list' }, h('li', {}, '以 100,000 做多 $1,000，止損 99,000，復活費率鎖定 0.24%。')); $('#demo-out').replaceChildren(list); let seen = ev.length; const say = (e) => ({ triggered: () => `碰到止損。虧損鎖在 $10，收復活費 ${usd(e.fee)}，開始等 15 分鐘。`, revived: () => `15 分鐘後價格 ${px(e.px)}，高於止損價。倉位還原，帳面 ${usd((e.px - 100000) * .01)}。`, closed: () => `${WHY[e.why]}，虧損 ${usd(-e.pnl)}。` })[e.type]?.();
+  const list = h('ol', { class: 'p-list' }, h('li', {}, `以 100,000 做多 ${usd(N, 0)}，止損 99,000，復活費率鎖定 0.24%。`)); $('#demo-out').replaceChildren(list); let seen = ev.length; const say = (e) => ({ triggered: () => `碰到止損。虧損鎖在 ${usd(N * .01, 0)}，收復活費 ${usd(e.fee)}，開始等 15 分鐘。`, revived: () => `15 分鐘後價格 ${px(e.px)}，高於止損價。倉位還原，帳面 ${usd((e.px / 100000 - 1) * N)}。`, closed: () => `${WHY[e.why]}，虧損 ${usd(-e.pnl)}。` })[e.type]?.();
   const step = () => { for (let i = 0; i < 2 && m <= 200; i++, m++) { p(m, 2000); chart_?.push(cd(m)); } draw(); for (; seen < ev.length; seen++) { const x = say(ev[seen]); if (x) list.append(h('li', {}, `第 ${Math.round((ev[seen].t - T) / 60_000)} 分鐘：${x}`)); } if (m > 200) { clearInterval(demoTimer); const z = d.e.s.pos.o; if (z) list.append(h('li', {}, `示範結束：倉位還在，未實現損益 ${usd(d.e.upnl(z, d.e.px('BTC')))}。之後仍可能再碰止損。`)); return false; } return true; };
   if (still.matches) while (step()); else demoTimer = setInterval(step, 100);
 }
 $$('[data-demo]').forEach((b) => { b.onclick = () => runDemo(b.dataset.demo); });
 
-// ---- LP 示範：排隊、下一個每日淨值成交、自有資金先賠、等 4 天、現金不足分批 ----
+// ---- SBLP 示範：排隊、下一個台北 08:00 按淨值成交、自有資金先賠、等 4 天、三池各算各的 ----
 $('#lp-demo').onclick = () => {
-  const D = P.DAY; let t = Date.UTC(2026, 0, 5, 1); const T0 = Math.floor(t / D), rows = [], d = new Sim({ t, on: (e) => { const n = Math.floor(t / D) - T0 + 1; const m = { lpIssued: () => `以當日淨值成交，拿到 ${e.shares.toFixed(2)} 份，每份 ${usd(e.price, 4)}。`, lpPaid: () => `付款 ${usd(e.amt)}${e.partial ? '（現金不足，先付一部分，其餘繼續排隊）' : '，全部付清'}。` }[e.type]; if (m) rows.push([n, m()]); } });
-  const tick = () => { for (const [m, x] of [['BTC', 100000], ['ETH', 4000], ['BTC', 100000]]) d.do({ type: 'pair', mkt: m, a: { px: x, ts: t }, b: { px: x, ts: t }, t }); }, next = () => { t = (Math.floor(t / D) + 1) * D + 1000; tick(); }, day = () => Math.floor(t / D) - T0 + 1, l = () => d.e.s.lp, c = (type, x) => d.do({ type, id: 'l' + type + t, t, ...x });
-  tick(); c('lpEnable', { who: '示範' }); c('lpDeposit', { acct: 'LP', amt: 5000 }); rows.push([1, '申請存入 $5,000。先排隊，不能挑價格。']); next();
-  d.e.s.pool.cash -= 1000; next(); rows.push([day(), `池子虧 $1,000。營運方自有資金先賠，LP 仍有 ${usd(l().ext)}。`]);
-  c('lpWithdraw', { acct: 'LP', shares: l().shares.LP }); rows.push([day(), '申請全部提出。要等 4 天，期間仍承擔池子盈虧。']); for (let i = 0; i < 5; i++) next();
-  $('#lp-out').replaceChildren(h('ol', { class: 'p-list' }, rows.map(([n, m]) => h('li', {}, `第 ${n} 天：${m}`))), h('p', { class: 'p-small' }, '自有資金賠完後，LP 就會虧損。提款可能分批，不保本。'));
+  const D = P.DAY; let t = Date.UTC(2026, 0, 5, 1); const T0 = Math.floor(t / D), rows = [], day = () => Math.floor(t / D) - T0 + 1;
+  const d = new PoolSim({ t, on: (e) => { const m = { lpIssued: () => `台北時間 08:00 成交，拿到 ${e.shares.toFixed(2)} 份，每份 ${usd(e.price, 4)}。`, lpPaid: () => `台北時間 08:00 付款 ${usd(e.amt)}${e.partial ? '，錢不夠，其餘繼續排隊。' : '，全部付清。'}` }[e.type]; if (m) rows.push([day(), m()]); } });
+  const tick = () => { for (let i = 0; i < 3; i++) for (const [m, x] of [['BTC', 100000], ['ETH', 4000]]) d.do({ type: 'pair', mkt: m, a: { px: x, ts: t }, b: { px: x, ts: t }, t }); }, next = () => { t = (Math.floor(t / D) + 1) * D + 1000; tick(); }, c = (type, x) => d.do({ type, id: 'l' + type, acct: 'lp', t, ...x }), me = () => d.e.holding('lp', 'BTC'), nav = (k) => usd(d.e.pool(k).nav(), 0);
+  tick(); c('deposit', { amt: 5000 }); c('lpBuy', { pool: 'BTC', amt: 5000 }); rows.push([1, '申請買 $5,000 的 SBLP-BTC。先排隊，不能挑價格。']); next();
+  const [eth, ins] = [nav('ETH'), nav('INS')]; d.e.pool('BTC').s.pool.cash -= 500; next(); rows.push([day(), `假設 BTC 池虧 $500。營運方自有資金先賠，你的份額值 ${usd(me().value)}。ETH 池仍是 ${eth}，INS 池仍是 ${ins}。`]);
+  c('lpSell', { pool: 'BTC', shares: me().shares }); rows.push([day(), '申請全部賣出。滿 4 天後的下一個 08:00 付款，等待期間仍承擔池子盈虧。']); for (let i = 0; i < 6; i++) next();
+  $('#lp-out').replaceChildren(h('ol', { class: 'p-list' }, rows.map(([n, m]) => h('li', {}, `第 ${n} 天：${m}`))), h('p', { class: 'p-small' }, '自有資金賠完後，SBLP 持有人就會虧損。付款可能分批，不保本。'));
 };
 
 $('#bt').append(h('thead', {}, h('tr', {}, ...['組別', '24 小時觸發', '首次復活', '復活後又碰止損', '平均收費'].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, ...P.MARKETS.flatMap((m) => [1, 2].map((d) => { const b = BACKTEST[m][d]; return h('tr', {}, h('td', {}, `${m} ${d}%`), ...[b.trig, b.revive, b.retouch].map((x) => h('td', {}, pct(x, 1))), h('td', {}, pct(b.fee))); }))));
@@ -263,17 +270,18 @@ $('#bt').append(h('thead', {}, h('tr', {}, ...['組別', '24 小時觸發', '首
 const pages = { log: $('#v-log'), risk: $('#v-risk'), rules: $('#v-rules'), out: $('#check-out') }, slots = { out: pages.out, demo: $('#demo-out'), intent: $('#intent'), lp: $('#lp-card') };
 /** 沒有顯示的共用區塊放回原位。 */
 const home = (k, el) => $(`[data-home="${k}"]`).append(el);
-const ctx = {
-  form, mk, wide, ME, toasts: $('#toasts'), net, pages, slots, home, now, val, isCover, changed, act, place: () => place(isCover()), ops, tpWhy, cancelOrder, dropOrder, lookAt, lookReplay: (k) => { const x = rpData?.rows.find((r) => r.id === k); if (x) lookReplay(x); }, rpEnd: (x) => rpEnd(x), openChart, setTf, pickMkt, setType, setTp, notifyOn, tpl: template, checkAddr: runCheck, theme: flip, runDemo, stopDemo,
+let earn; const ctx = {
+  form, mk, wide, ME, toasts: $('#toasts'), net, pages, slots, home, now, val, isCover, changed, act, place: () => place(isCover()), ops, tpWhy, run: (cmd) => { const r = sim.do({ id: id(), acct: ME, ...cmd, t: now() }); dirty = true; persist(); return r; }, cancelOrder, dropOrder, lookAt, lookReplay: (k) => { const x = rpData?.rows.find((r) => r.id === k); if (x) lookReplay(x); }, rpEnd: (x) => rpEnd(x), openChart, setTf, pickMkt, setType, setTp, notifyOn, tpl: template, checkAddr: runCheck, theme: flip, runDemo, stopDemo,
   get sim() { return live ? sim : null; }, get feed() { return feed; }, get log() { return log; }, get notice() { return notice; }, get focusId() { return focusId; }, get tf() { return tf; }, get rp() { return rp; }, get rpData() { return rpData; }, get rpFail() { return rpFail; }, get snapData() { return snapData; }, get demo() { return demoOn ? demoView : null; },
   get checked() { return !!pages.out.dataset.used; }, get asked() { return !!once.choice || !log.some((l) => l.type === 'opened'); },
   msg: () => ({ text: $('#order-msg').textContent, bad: $('#order-msg').classList.contains('bad') }), clear: () => msg(''), show: (n) => show(n, true, true), leaveReplay, unuse: () => { delete pages.out.dataset.used; pages.out.replaceChildren(); render(); },
   ask, notify: () => { if (notifyOn()) { pref('0'); render(); } else notify(); }, reset: () => $('#reset').click(), csv: () => $('#csv').click(), export: () => $('#export').click(),
 };
-phone = createPhone(ctx); desk = createDesk(ctx);
+earn = ctx.earn = createEarn(ctx); phone = createPhone(ctx); desk = createDesk(ctx);
+const hash = () => { const n = location.hash.slice(1), k = ALIAS[n] ?? n; return NAMES.includes(k) ? k : null; };
 /** 寬度跨過 1000px：停掉另一邊的圖表，把共用區塊搬回來。 */
 const layout = () => { for (const [k, el] of Object.entries({ ...pages, ...slots })) home(k, el); };
-wide.addEventListener('change', () => { if (demoOn) { clearInterval(demoTimer); demoOn = false; demoView = null; } const o = chart; if (o) { ++o.seq; clearTimeout(o.timer); o.src = null; } chart = charts[wide.matches ? 'd' : 'p']; if (chart) ui().setChart(chart); last = {}; layout(); const n = location.hash.slice(1); show(NAMES.includes(n) ? n : 'trade', false); });
-addEventListener('hashchange', () => { const n = location.hash.slice(1); if (NAMES.includes(n)) show(n, false); });
+wide.addEventListener('change', () => { if (demoOn) { clearInterval(demoTimer); demoOn = false; demoView = null; } const o = chart; if (o) { ++o.seq; clearTimeout(o.timer); o.src = null; } chart = charts[wide.matches ? 'd' : 'p']; if (chart) ui().setChart(chart); last = {}; layout(); show(hash() ?? 'trade', false); });
+addEventListener('hashchange', () => { const n = hash(); if (n) show(n, false); });
 replay();
-show(NAMES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'trade', false);
+show(hash() ?? 'trade', false);
