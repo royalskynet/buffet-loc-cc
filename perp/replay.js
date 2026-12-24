@@ -1,8 +1,8 @@
 // 近期真實行情回放：固定規則取樣，用同一套規則計算。純展示，不進引擎、不是任何人的交易。
-import { P } from './core/params.js?v=12';
-import { getJson, klines } from './core/feed.js?v=12';
-import { feeRateFromVar, minuteVar, revived } from './core/pricing.js?v=12';
-import { M } from './core/msg.js?v=12';
+import { P } from './core/params.js?v=13';
+import { getJson, klines } from './core/feed.js?v=13';
+import { feeRateFromVar, minuteVar, revived } from './core/pricing.js?v=13';
+import { M } from './core/msg.js?v=13';
 const MIN = P.MIN, H = P.HOUR, r2 = (x) => Math.round(x * 100) / 100, avg = (a, b) => (a + b) / 2;
 export const RULE = { dist: .015, want: 10, maxDays: 14 };
 

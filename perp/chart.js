@@ -1,9 +1,9 @@
 // K 線圖。使用 TradingView Lightweight Charts 5.4.0（Apache 2.0，授權與 NOTICE 在 vendor 資料夾）。
 // API 依官方 v5 文件：createChart、addSeries(CandlestickSeries／HistogramSeries)、createPriceLine、attachPrimitive。
 import { createChart, CandlestickSeries, HistogramSeries, CrosshairMode, LineStyle } from './vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.mjs';
-import { getJson } from './core/feed.js?v=12';
-import { logicalAt, dur } from './view.js?v=12';
-import { $t, live, lang } from './i18n.js?v=12';
+import { getJson } from './core/feed.js?v=13';
+import { logicalAt, dur } from './view.js?v=13';
+import { $t, live, lang } from './i18n.js?v=13';
 
 export const TF = { '1m': 60_000, '5m': 300_000, '15m': 900_000, '1h': 3_600_000 };
 const OFF = -new Date().getTimezoneOffset() * 60; // 圖表以 UTC 顯示，統一加上本地時差；固定值可避免日光節約造成時間重複
