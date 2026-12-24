@@ -1,4 +1,4 @@
-import { P } from './params.js';
+import { P } from './params.js?v=7';
 
 export const r6 = (x) => Math.round((x + Number.EPSILON * Math.sign(x)) * 1e6) / 1e6;
 

@@ -8,6 +8,7 @@ export const P = {
   feeWorse: 0.0008, feeBetter: 0.0004,                     // 1
   feeShort: 0.0012, shortHold: 3 * 60_000,                 // 5.2
   orderDelay: 1000, orderTimeout: 10_000,                  // 5.1
+  limitTerm: 24 * 3_600_000,                               // 限價單 24 小時沒成交就取消
   maxAge: 3000, maxDevOpen: 0.001, maxDevPause: 0.003,     // 7
   clockSkew: 500,                                          // ASSUME：傳輸與時鐘誤差，超過即視為未來時間
   hedgeBand: 0.01, hedgeWarn: 30_000, hedgeStop: 60_000,   // 5.1
@@ -23,6 +24,7 @@ export const P = {
     term: 24 * 3_600_000, wait: 15 * 60_000, minDist: 0.01, maxDist: 0.02,
     mult: 2.5, k: 0.4, waitMin: 15, volN: 1440, quoteTtl: 30_000, volStale: 10 * 60_000, // quoteTtl ASSUME
     acct: 0.04, side: 0.4, total: 0.6, reserve: 0.05, reserveMax: 0.03,
+    capMult: 1.25, // 限價單的復活費上限 = 下單當下報價費率 × 這個倍數
     dayLoss: 0.01, macroWin: 30 * 60_000, hedgeWeight: 0.5,
   },
   liqFee: 0.005,                                           // ASSUME：PRD 只說清算費進緩衝，沒定費率

@@ -1,8 +1,8 @@
 // 手機版 K 線：沿用 chart.js 的資料流程，換成定案稿的顏色、標示、指標與三種大小（一般、全螢幕、下單時的小圖）。
 import { LineSeries, LineStyle } from './vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.mjs';
-import { Chart, Marks, css } from './chart.js?v=6';
-import { P } from './core/params.js';
-import { sma, boll } from './indicators.js?v=6';
+import { Chart, Marks, css } from './chart.js?v=7';
+import { P } from './core/params.js?v=7';
+import { sma, boll } from './indicators.js?v=7';
 export const FONT = '-apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif', KIND = { 觸發: '碰到', '判定：復活': '復活', '判定：未復活': '沒復活', 再碰止損: '再碰' };
 export const num = (x) => { const d = x > 9999 ? 1 : 2; return x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
 
@@ -53,7 +53,7 @@ export class PhoneChart extends Chart {
   makeMarks() { this.tags = []; this.band = []; this.ind = {}; this.mode = 'normal'; return new PhoneMarks(this); }
   colors() { const c = {}; for (const [k, n] of Object.entries({ bg: 'bg', raise: 'raise', text: 'text', muted: 'muted', line: 'grid', up: 'up', down: 'down', downBg: 'down-bg', accent: 'accent', accentText: 'accent-text', accentBg: 'accent-bg', accentLine: 'accent-line', secondary: 'secondary', ma1: 'ma1', ma2: 'ma2', bb: 'bb', onSide: 'on-side' })) c[k] = css('--' + n); return c; }
   theme() { super.theme(); this.ma?.forEach((s, i) => s.applyOptions({ color: this.c['ma' + (i + 1)] })); this.marks.req?.(); }
-  look(k) { const c = this.c; return k === 'accent' ? { fg: c.accentText, bg: c.accentBg } : k === 'down' ? { fg: c.down, bg: c.downBg } : { fg: c.secondary, bg: c.raise }; }
+  look(k) { const c = this.c; return k === 'accent' ? { fg: c.accentText, bg: c.accentBg } : k === 'down' ? { fg: c.down, bg: c.downBg } : k === 'up' ? { fg: c.up, bg: c.raise } : { fg: c.secondary, bg: c.raise }; }
   paneH() { return this.el.clientHeight - (this.mode === 'strip' ? 0 : 26); }
   legendH() { return this.mode === 'strip' ? 0 : 8 + 17 * this.legend; }
   liveT() { return Math.min(Date.now(), (this.first ?? 0) + (this.n - .5) * this.step); }

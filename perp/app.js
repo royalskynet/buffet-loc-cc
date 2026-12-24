@@ -1,14 +1,14 @@
-import { P, BACKTEST } from './core/params.js';
-import { Sim } from './core/sim.js';
-import { Feed } from './core/feed.js';
-import { checkAddress, parseCsv, enrich } from './core/checker.js';
+import { P, BACKTEST } from './core/params.js?v=7';
+import { Sim } from './core/sim.js?v=7';
+import { Feed } from './core/feed.js?v=7';
+import { checkAddress, parseCsv, enrich } from './core/checker.js?v=7';
 import { INTENT_URL, MACRO, MACRO_UNTIL } from './config.js';
-import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf } from './view.js?v=6';
-import { Market } from './market.js?v=6';
-import { load as loadReplay, group, RULE } from './replay.js?v=6';
-import { BRAND } from './brand.js?v=6';
-import { createPhone } from './phone.js?v=6';
-import { createDesk } from './desk.js?v=6';
+import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf } from './view.js?v=7';
+import { Market } from './market.js?v=7';
+import { load as loadReplay, group, RULE } from './replay.js?v=7';
+import { BRAND } from './brand.js?v=7';
+import { createPhone } from './phone.js?v=7';
+import { createDesk } from './desk.js?v=7';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 /** 建立元素；文字一律走 textContent，不插入 HTML。 */
@@ -77,14 +77,16 @@ const template = () => save('stops-template.csv', 'coin,side,stop,triggered_at,e
 // ---- 模擬交易 ----
 const KEY = 'wick-sim-v1', ME = 'me'; let notice = '', net = {}, sim, feed, live = false, log = [], locked = false, dirty = false, seqId = 0;
 const id = () => `${Date.now().toString(36)}-${++seqId}`, now = () => feed?.now() ?? Date.now();
-const KEEP = ['triggered', 'revived', 'closed', 'opened', 'reduced', 'coverExpired', 'coverVoided', 'coverCancelled', 'funding', 'orderCancelled', 'alert', 'quote', 'shortfall', 'payout'];
+const KEEP = ['triggered', 'revived', 'closed', 'opened', 'reduced', 'coverExpired', 'coverVoided', 'coverCancelled', 'funding', 'orderCancelled', 'alert', 'quote', 'shortfall', 'payout', 'tpSet', 'tpCancelled', 'orderAccepted'];
 let msgTimer;
 const msg = (t, bad, ms) => { const e = $('#order-msg'); clearTimeout(msgTimer); e.textContent = t; e.classList.toggle('bad', !!bad); if (ms) msgTimer = setTimeout(() => msg(''), ms); };
 /** 桌面開倉只用按鈕下方那行；看不到那行時才跳通知。 */
 const inline = () => wide.matches && tabNow === 'trade', ordOf = {};
 function onEvent(e) {
-  if (!KEEP.includes(e.type)) return; if (e.type === 'funding' && !sim?.e.open().length) return; log.push(e); if (log.length > 400) log.shift(); dirty = true; let m, key = e.pos, long = false, quiet = false;
-  if (e.type === 'opened') { msg(`已用 ${px(e.px)} 成交`, false, 6000); m = '模擬成交 ' + px(e.px); quiet = inline(); } if (e.type === 'orderCancelled') { m = '訂單取消：' + e.reason; key = ordOf[e.id] ?? e.id; long = true; if (!ordOf[e.id]) { msg(m, true); quiet = inline(); } }
+  if (!KEEP.includes(e.type) || (e.type === 'orderAccepted' && !e.rest)) return; if (e.type === 'funding' && !sim?.e.open().length) return; log.push(e); if (log.length > 400) log.shift(); dirty = true; let m, key = e.pos, long = false, quiet = false;
+  if (e.type === 'opened') { msg(`${e.limit ? '限價單' : ''}已用 ${px(e.px)} 成交`, false, 6000); m = (e.limit ? '限價單成交 ' : '模擬成交 ') + px(e.px); quiet = inline(); } if (e.type === 'tpSet') m = `${e.mkt} 止盈設在 ${px(e.tp)}。`; if (e.type === 'tpCancelled') m = `${e.mkt} 止盈已取消。`;
+  if (e.type === 'orderCancelled' && e.rest) { key = e.id; m = e.why === 'user' ? '限價單已取消，保證金與預留費用已退回。' : e.why === 'expired' ? '限價單 24 小時沒成交，已自動取消，沒有收費。' : `限價單取消，沒有收費：${e.reason}`; long = e.why !== 'user'; }
+  else if (e.type === 'orderCancelled') { m = '訂單取消：' + e.reason; key = ordOf[e.id] ?? e.id; long = true; if (!ordOf[e.id]) { msg(m, true); quiet = inline(); } }
   if (e.type === 'triggered') m = `${e.mkt} 碰到止損，虧損已鎖在 ${px(e.stop)}。${when(e.judgeAt)} 後判定。`;
   if (e.type === 'revived') m = `${e.mkt} 倉位已復活。仍可能再虧，請決定要不要處理。`; if (e.type === 'closed') m = `${e.mkt} ${WHY[e.why]}，損益 ${usd(e.pnl)}。`;
   if (e.type === 'reduced') m = `已減倉，損益 ${usd(e.pnl)}。`;
@@ -97,7 +99,7 @@ function persist() { if (sim && live && dirty) { dirty = false; try { localStora
 async function startLive() {
   if (live || locked) return; locked = true; const run = async () => {
     let z = null; try { z = JSON.parse(localStorage.getItem(KEY)); } catch {} log = z?.log ?? []; 
-    feed = new Feed({ onPair: (x) => { if (!sim) return; const { t, ...q } = x; sim.do({ type: 'pair', ...q, t }); if (sim.e.open().length) dirty = true; }, onVol: (x) => sim?.do({ type: 'vol', ...x }), onRate: (x) => sim?.do({ type: 'fundingRate', ...x }), onFunding: (x) => { if (sim && !sim.e.s.funding.done[x.mkt + x.time]) sim.do({ type: 'funding', ...x }); }, onStatus: (n, up) => { net[n] = up; } });
+    feed = new Feed({ onPair: (x) => { if (!sim) return; const { t, ...q } = x; sim.do({ type: 'pair', ...q, t }); if (sim.e.open().length || Object.keys(sim.e.s.orders).length) dirty = true; }, onVol: (x) => sim?.do({ type: 'vol', ...x }), onRate: (x) => sim?.do({ type: 'fundingRate', ...x }), onFunding: (x) => { if (sim && !sim.e.s.funding.done[x.mkt + x.time]) sim.do({ type: 'funding', ...x }); }, onStatus: (n, up) => { net[n] = up; } });
     try { newSim(z?.sim); } catch { newSim(); log = []; } live = true; if (sim.e.open((p) => p.acct === ME && p.status === 'waiting' && p.mkt === form.elements.mkt.value).length) { tf = '1m'; openChart(); } setInterval(render, 500); render(); setInterval(persist, 2000); addEventListener('pagehide', persist); await feed.start();
   };
   if (navigator.locks) navigator.locks.request('wick-sim', { ifAvailable: true }, async (l) => { if (!l) { notice = '模擬帳戶已在另一個分頁執行。請先關閉該分頁再重新整理。'; setInterval(render, 1000); render(); return; } await run(); return new Promise(() => {}); }); else run();
@@ -143,16 +145,26 @@ function marketCard() {
 
 // ---- 下單面板 ----
 const form = $('#order'); let focusId = null;
-const val = () => { const f = new FormData(form), mkt = f.get('mkt'), side = +f.get('side'), p = sim?.e.px(mkt), dist = +f.get('dist') / 100; return { mkt, side, notional: +f.get('notional'), lev: +f.get('lev'), dist, px: p, stop: p ? Math.round(p * (1 - side * dist) * 100) / 100 : null }; };
+const num = (x) => +String(x ?? '').replace(/[,，\s]/g, '') || 0, cents = (x) => Math.round(x * 100) / 100;
+/** base 是算止損、止盈的基準價：限價單用限價，市價單用現價。lim、tp 沒選是 null，選了但沒填是 0。 */
+const val = () => {
+  const f = new FormData(form), mkt = f.get('mkt'), side = +f.get('side'), p = sim?.e.px(mkt), dist = +f.get('dist') / 100, type = f.get('type'), lim = type === 'lim' ? cents(num(f.get('price'))) : null, base = type === 'lim' ? lim : p, k = f.get('tp');
+  return { mkt, side, notional: +f.get('notional'), lev: +f.get('lev'), dist, px: p, type, lim, base, stop: base ? cents(base * (1 - side * dist)) : null, tpk: k, tp: k === 'c' ? cents(num(f.get('tpx'))) : +k ? (base ? cents(base * (1 + side * k / 100)) : null) : null };
+};
 const isCover = () => form.elements.method.value === 'cover';
 const changed = () => render();
-const pickMkt = (m) => { form.elements.mkt.value = m; focusId = null; msg(''); if (demoOn) stopDemo(); else openChart(); changed(); };
+const pickMkt = (m) => { if (form.elements.mkt.value !== m) { form.elements.price.value = ''; form.elements.tpx.value = ''; if (form.elements.tp.value === 'c') form.elements.tp.value = '0'; } form.elements.mkt.value = m; focusId = null; msg(''); if (demoOn) stopDemo(); else openChart(); changed(); };
+/** 切換市價／限價；第一次切到限價時先帶入現價，使用者再改。 */
+const setType = (k) => { const f = form.elements; f.type.value = k; if (k === 'lim' && !f.price.value) { const p = sim?.e.px(f.mkt.value); if (p) f.price.value = p.toFixed(2); } msg(''); changed(); };
+/** 止盈選「自訂」時先帶入原本的價格，沒有就用 2%。 */
+const setTp = (k) => { const f = form.elements, v = val(); f.tp.value = k; if (k === 'c' && !(num(f.tpx.value) > 0)) { const x = v.tp || (v.base && v.base * (1 + v.side * .02)); if (x) f.tpx.value = x.toFixed(2); } msg(''); changed(); };
 form.onsubmit = (e) => e.preventDefault();
 function place(cover) {
   if (!live) return; const v = val(), t = now(), no = blockReason(sim.e, ME, v, cover); if (no) return render();
-  if (Object.values(sim.e.s.orders).some((o) => o.acct === ME && o.type === 'open')) return msg('上一張模擬單還在成交，請稍候。'); // 避免連按兩下變成兩筆
-  let quoteId; if (cover) { quoteId = id(); const q = sim.do({ type: 'quote', id: quoteId, acct: ME, ...v, t }); if (!q.ok) return msg(q.reason, true); }
-  const oid = id(), r = sim.do({ type: 'open', id: oid, acct: ME, ...v, cover, quoteId, sentAt: t, t }); dirty = true; msg(r.ok ? '已收單，等待成交…' : r.reason, !r.ok); if (r.ok) { focusId = null; if (demoOn) stopDemo(); rp = null; if (!inline()) toast('已收單，等待成交。', oid); } render(); return r.ok;
+  if (Object.values(sim.e.s.orders).some((o) => o.acct === ME && o.type === 'open' && !o.rest)) return msg('上一張模擬單還在成交，請稍候。'); // 避免連按兩下變成兩筆
+  const { mkt, side, notional, lev, stop } = v, base = { acct: ME, mkt, side, notional, lev, stop }, lim = v.type === 'lim';
+  let quoteId; if (cover) { quoteId = id(); const q = sim.do({ type: 'quote', id: quoteId, ...base, t }); if (!q.ok) return msg(q.reason, true); }
+  const oid = id(), r = sim.do({ type: 'open', id: oid, ...base, cover, quoteId, sentAt: t, t, ...(lim && { price: v.lim }), ...(v.tp && { tp: v.tp }) }); dirty = true; msg(!r.ok ? r.reason : lim ? '已掛單，等價格到就成交。' : '已收單，等待成交…', !r.ok, r.ok && lim ? 6000 : 0); if (r.ok) { focusId = null; if (demoOn) stopDemo(); rp = null; if (!inline()) toast(lim ? `已掛單，等價格到 ${px(v.lim)}。` : '已收單，等待成交。', oid); } render(); return r.ok;
 }
 
 // ---- K 線 ----
@@ -161,7 +173,7 @@ const kState = (x) => ui()?.state(x);
 /** 圖表另外載入：圖表庫壞掉時，下單與判定照常。 */
 const spare = async (m, f) => (snapData = await mk.snapFile())?.markets[m].klines[f], getChart = () => {
   const d = wide.matches, k = d ? 'd' : 'p', st = (x) => { if (chart === charts[k]) kState(x); };
-  return chartJob[k] ??= import((d ? './desk-chart.js?v=6' : './phone-chart.js?v=6') + (tries ? '&r=' + tries : '')).then((M) => {
+  return chartJob[k] ??= import((d ? './desk-chart.js?v=7' : './phone-chart.js?v=7') + (tries ? '&r=' + tries : '')).then((M) => {
     const u = d ? desk : phone; charts[k] = new (d ? M.DeskChart : M.PhoneChart)(u.plot, { onBar: () => u.bar(), onState: st, fallback: spare, ind: u.ind });
     if (wide.matches === d) { chart = charts[k]; u.setChart(chart); }
   }).catch((e) => { chartJob[k] = null; tries++; console.warn('圖表載入失敗', e.message); if (wide.matches === d) kState('error'); });
@@ -184,10 +196,19 @@ function render() {
 }
 
 /** 倉位操作與確認文字，桌面與手機共用。 */
+/** 止盈價不能用的原因，和引擎的檢查相同。 */
+const tpWhy = (p, z) => { const m = sim.e.px(p.mkt), up = p.side > 0; return !(z > 0) ? '請輸入止盈價' : !m ? '等待價格，請稍候' : p.side * (z - p.entry) <= 0 || p.side * (z - m) <= 0 ? `止盈價須${up ? '高於' : '低於'}入場價與現價` : null; };
+const cancelOrder = (oid) => { const r = sim.do({ type: 'cancelOrder', id: id(), acct: ME, order: oid, t: now() }); dirty = true; if (!r.ok) toast(r.reason, oid, true); render(); };
+async function dropOrder(oid) {
+  const o = sim?.e.s.orders[oid]; if (!o) return render(); const back = o.hold.margin + o.hold.feeMax + o.hold.res;
+  if (await dialog({ title: `取消限價單：${o.mkt} ${SIDE[o.side]} ${usd(o.notional, 0)}`, warn: `還沒成交，取消不收費。退回保證金與預留費用 ${usd(back)}。`, ok: '取消這張單', no: '保留' }) !== null) cancelOrder(oid);
+}
 function ops(pid) {
   const p0 = sim.e.find(pid), name = `${p0.mkt} ${SIDE[p0.side]}`, sure = (o, f) => async () => { if (await dialog(o)) f(); };
   const mv = async () => { const x = await dialog({ title: `移動止損：${name}`, warn: ['active', 'revived'].includes(p0.cover?.status) ? '移動止損後，插針復活立即失效，之後只是一般止損。' : '', label: `新的止損價（目前 ${p0.stop ? px(p0.stop) : '未設定'}，現價 ${sim.e.px(p0.mkt) ? px(sim.e.px(p0.mkt)) : '等待價格'}）`, value: p0.stop ?? '', ok: '移動止損', check: (y) => { const z = +y, m = sim.e.px(p0.mkt); return !(z > 0) ? '請輸入大於 0 的價格' : z === p0.stop ? '和目前的止損價相同' : m && p0.side * (m - z) <= 0 ? `止損價須${p0.side > 0 ? '低於' : '高於'}現價` : null; } }); if (x !== null) act('moveStop', pid, { stop: +x }); };
-  return { close: () => act('close', pid), half: () => act('close', pid, { frac: .5 }), mv, cancel: sure({ title: `取消插針復活：${name}`, warn: '取消後，這個倉位不能再加購，止損變成一般止損。', ok: '取消復活', no: '保留' }, () => act('cancelCover', pid)), giveUp: sure({ title: `放棄等待：${name}`, warn: '會立即以止損價結束，復活費不退。', ok: '放棄並結束', no: '繼續等' }, () => act('giveUp', pid)) };
+  return { close: () => act('close', pid), half: () => act('close', pid, { frac: .5 }), mv, cancel: sure({ title: `取消插針復活：${name}`, warn: '取消後，這個倉位不能再加購，止損變成一般止損。', ok: '取消復活', no: '保留' }, () => act('cancelCover', pid)), giveUp: sure({ title: `放棄等待：${name}`, warn: '會立即以止損價結束，復活費不退。', ok: '放棄並結束', no: '繼續等' }, () => act('giveUp', pid)),
+    tp: async () => { const x = await dialog({ title: `${p0.tp ? '修改' : '設定'}止盈：${name}`, label: `碰到就全部平倉，止損不變。止盈價（目前 ${p0.tp ? px(p0.tp) : '未設定'}，現價 ${sim.e.px(p0.mkt) ? px(sim.e.px(p0.mkt)) : '等待價格'}）`, value: p0.tp ?? cents(p0.entry * (1 + p0.side * .02)), ok: p0.tp ? '修改' : '設定', check: (y) => tpWhy(p0, num(y)) }); if (x !== null) act('setTp', pid, { tp: cents(num(x)) }); },
+    tpx: sure({ title: `取消止盈：${name}`, warn: '倉位和止損不變，價格到止盈價時不會自動平倉。', ok: '取消止盈', no: '保留' }, () => act('setTp', pid, { tp: null })) };
 }
 
 function logView() {
@@ -243,7 +264,7 @@ const pages = { log: $('#v-log'), risk: $('#v-risk'), rules: $('#v-rules'), out:
 /** 沒有顯示的共用區塊放回原位。 */
 const home = (k, el) => $(`[data-home="${k}"]`).append(el);
 const ctx = {
-  form, mk, wide, ME, toasts: $('#toasts'), net, pages, slots, home, now, val, isCover, changed, act, place: () => place(isCover()), ops, lookAt, lookReplay: (k) => { const x = rpData?.rows.find((r) => r.id === k); if (x) lookReplay(x); }, rpEnd: (x) => rpEnd(x), openChart, setTf, pickMkt, notifyOn, tpl: template, checkAddr: runCheck, theme: flip, runDemo, stopDemo,
+  form, mk, wide, ME, toasts: $('#toasts'), net, pages, slots, home, now, val, isCover, changed, act, place: () => place(isCover()), ops, tpWhy, cancelOrder, dropOrder, lookAt, lookReplay: (k) => { const x = rpData?.rows.find((r) => r.id === k); if (x) lookReplay(x); }, rpEnd: (x) => rpEnd(x), openChart, setTf, pickMkt, setType, setTp, notifyOn, tpl: template, checkAddr: runCheck, theme: flip, runDemo, stopDemo,
   get sim() { return live ? sim : null; }, get feed() { return feed; }, get log() { return log; }, get notice() { return notice; }, get focusId() { return focusId; }, get tf() { return tf; }, get rp() { return rp; }, get rpData() { return rpData; }, get rpFail() { return rpFail; }, get snapData() { return snapData; }, get demo() { return demoOn ? demoView : null; },
   get checked() { return !!pages.out.dataset.used; }, get asked() { return !!once.choice || !log.some((l) => l.type === 'opened'); },
   msg: () => ({ text: $('#order-msg').textContent, bad: $('#order-msg').classList.contains('bad') }), clear: () => msg(''), show: (n) => show(n, true, true), leaveReplay, unuse: () => { delete pages.out.dataset.used; pages.out.replaceChildren(); render(); },

@@ -506,3 +506,8 @@ html,body{background:var(--bg);overflow:hidden}body{min-height:0}
 #d ::selection{background:var(--accent);color:var(--on-accent)}
 @media (max-width:1180px){#d .ft1 .w1{display:inline}}
 @media (max-width:1360px){#d .mt .xt{display:none}}
+#d .ty .tyc{display:flex;gap:16px}#d .tpf .sf{margin-top:6px}#d .sub1.down{color:var(--down)}#d .tpb{color:var(--text);font-weight:inherit;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--muted);min-height:24px}#d .ot .sbtn{height:26px}
+#d .mt .xt{white-space:nowrap}
+#d .bt{container:bt/inline-size}@container bt (max-width:625px){#d .ps .l2{flex-wrap:wrap;gap:6px 12px}#d.dk .ot :is(td,th){padding-inline:5px}#d.dk .ot :is(td,th):first-child{padding-left:16px}#d.dk .ot :is(td,th):last-child{padding-right:12px}#d.dk .ot td:nth-child(5){white-space:normal;line-height:17px}}
+#d.dk .ty button.c{background:none;border-radius:0;padding:0;box-shadow:none;min-width:0}#d.dk .ty button.c[aria-checked=true]{box-shadow:inset 0 -2px var(--text)}
+#d .mt{container:mt/inline-size}@container mt (max-width:350px){#d .mt .xt{display:none}}
