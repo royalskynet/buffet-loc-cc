@@ -1,7 +1,7 @@
 // 外部 LP 排隊存提（PRD 6.5、6.3）。只在模擬使用；正式環境預設關閉，任何地區都不放行。
 // 規則：申請後按「下一個每日 NAV」成交；提款等 4 天，現金不足按比例分批；份額不可轉讓；自有資金先承擔虧損。
-import { P } from './params.js?v=7';
-import { r6 } from './pricing.js?v=7';
+import { P } from './params.js?v=8';
+import { r6 } from './pricing.js?v=8';
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
 export const LP = { wait: 4 * P.DAY, protocolCut: .25, one: { netCapAll: .1, netCapMkt: .1, acctCap: .02 }, two: { netCapAll: .2, netCapMkt: .15, acctCap: .02 } };
 

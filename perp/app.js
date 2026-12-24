@@ -1,14 +1,14 @@
-import { P, BACKTEST } from './core/params.js?v=7';
-import { Sim } from './core/sim.js?v=7';
-import { Feed } from './core/feed.js?v=7';
-import { checkAddress, parseCsv, enrich } from './core/checker.js?v=7';
+import { P, BACKTEST } from './core/params.js?v=8';
+import { Sim } from './core/sim.js?v=8';
+import { Feed } from './core/feed.js?v=8';
+import { checkAddress, parseCsv, enrich } from './core/checker.js?v=8';
 import { INTENT_URL, MACRO, MACRO_UNTIL } from './config.js';
-import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf } from './view.js?v=7';
-import { Market } from './market.js?v=7';
-import { load as loadReplay, group, RULE } from './replay.js?v=7';
-import { BRAND } from './brand.js?v=7';
-import { createPhone } from './phone.js?v=7';
-import { createDesk } from './desk.js?v=7';
+import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf } from './view.js?v=8';
+import { Market } from './market.js?v=8';
+import { load as loadReplay, group, RULE } from './replay.js?v=8';
+import { BRAND } from './brand.js?v=8';
+import { createPhone } from './phone.js?v=8';
+import { createDesk } from './desk.js?v=8';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 /** 建立元素；文字一律走 textContent，不插入 HTML。 */
@@ -173,7 +173,7 @@ const kState = (x) => ui()?.state(x);
 /** 圖表另外載入：圖表庫壞掉時，下單與判定照常。 */
 const spare = async (m, f) => (snapData = await mk.snapFile())?.markets[m].klines[f], getChart = () => {
   const d = wide.matches, k = d ? 'd' : 'p', st = (x) => { if (chart === charts[k]) kState(x); };
-  return chartJob[k] ??= import((d ? './desk-chart.js?v=7' : './phone-chart.js?v=7') + (tries ? '&r=' + tries : '')).then((M) => {
+  return chartJob[k] ??= import((d ? './desk-chart.js?v=8' : './phone-chart.js?v=8') + (tries ? '&r=' + tries : '')).then((M) => {
     const u = d ? desk : phone; charts[k] = new (d ? M.DeskChart : M.PhoneChart)(u.plot, { onBar: () => u.bar(), onState: st, fallback: spare, ind: u.ind });
     if (wide.matches === d) { chart = charts[k]; u.setChart(chart); }
   }).catch((e) => { chartJob[k] = null; tries++; console.warn('圖表載入失敗', e.message); if (wide.matches === d) kState('error'); });

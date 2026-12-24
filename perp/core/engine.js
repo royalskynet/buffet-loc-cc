@@ -1,7 +1,7 @@
 // 事件引擎：同一組輸入永遠得到同一結果。沒有 Date.now、沒有亂數、沒有網路，因此可重播與第三方重算。
-import { P, BACKTEST } from './params.js?v=7';
-import { r6, worstCase, checkStop, revived, waitValue, feeRateFromVar } from './pricing.js?v=7';
-import { lpMethods } from './lp.js?v=7';
+import { P, BACKTEST } from './params.js?v=8';
+import { r6, worstCase, checkStop, revived, waitValue, feeRateFromVar } from './pricing.js?v=8';
+import { lpMethods } from './lp.js?v=8';
 
 const EPS = 1e-9;
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
