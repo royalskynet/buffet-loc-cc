@@ -374,7 +374,7 @@ p { margin: 0; }
   margin-top: 12px;
 }
 
-.method-tile {
+.projects-tile {
   grid-column: span 10;
   display: flex;
   flex-direction: column;
@@ -519,8 +519,8 @@ p { margin: 0; }
 
 .project-link svg { transition: transform 170ms ease; }
 
-/* Philosophy */
-.method-list {
+/* Recent projects */
+.project-list {
   list-style: none;
   margin: 10px 0 0;
   padding: 0;
@@ -530,34 +530,47 @@ p { margin: 0; }
   justify-content: space-between;
 }
 
-.method-list li {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  gap: 10px;
-  align-items: center;
+.project-list li {
+  display: flex;
   flex: 1;
-  padding: 8px 0;
   border-top: 1px solid var(--line);
 }
 
-.method-list li:first-child {
-  border-top: 0;
-  padding-top: 2px;
+.project-list li:first-child { border-top: 0; }
+
+.recent-link {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 10px 0;
+  color: inherit;
+  text-decoration: none;
 }
 
-.method-num {
+.project-num {
   color: var(--accent-text);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.78rem;
   font-weight: 700;
 }
 
-.method-list strong {
+.project-copy strong,
+.project-sub {
   display: block;
-  font-size: 1.08rem;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+
+.project-copy strong { font-size: 1.08rem; }
+
+.project-sub {
+  color: var(--secondary);
+  font-size: 0.84rem;
+}
+
+.recent-link:hover strong { color: var(--accent-text); }
 
 /* Focus (understated editorial serif row, not pill buttons) */
 .focus-list {
@@ -882,7 +895,7 @@ footer {
   }
 
   .tulip-tile,
-  .method-tile {
+  .projects-tile {
     grid-column: 1 / -1;
   }
 
