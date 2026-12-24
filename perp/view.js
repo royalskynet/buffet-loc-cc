@@ -1,6 +1,6 @@
 // 介面用的純函式：只讀引擎狀態，不改任何規則。可在 Node 測試。
-import { P, BACKTEST } from './core/params.js?v=7';
-import { worstCase } from './core/pricing.js?v=7';
+import { P, BACKTEST } from './core/params.js?v=8';
+import { worstCase } from './core/pricing.js?v=8';
 
 export const SIDE = { 1: '做多', '-1': '做空' };
 export const WHY = { user: '主動平倉', stop: '一般止損', notRevived: '沒有回來，以止損價結束', gaveUp: '放棄，以止損價結束', secondStop: '復活後再碰止損，以止損價結束', liquidation: '清算', adl: '自動減倉', tp: '止盈' };
