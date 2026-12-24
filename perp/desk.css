@@ -446,3 +446,41 @@ html,body{background:var(--bg);overflow:hidden}body{min-height:0}
 #d .go{height:auto;min-height:44px;padding:6px 10px;line-height:1.25}@media (min-height:761px){#d .go{min-height:46px}}
 @media (min-width:1000px) and (max-width:1180px){#d:lang(en) .mt button{padding-inline:8px}#d:lang(en) .mt .v{font-size:16px}}
 #d:lang(en) .at-desk.plain .rcd{padding-block:7px}#d:lang(en) .at-desk.plain .mini{display:none}#d:lang(en) .at-desk.plain .rcd p{font-size:12px;line-height:15px}#d:lang(en) .at-desk.plain .split{padding-bottom:6px}#d:lang(en) .at-desk.plain li p{line-height:16px}
+/* ==== v16：說明點了才開，圖表、訂單簿、倉位重排 ==== */
+#d.dk{--bot:212px;--bkw:256px;grid-template:"sim sim sim" 28px "top top top" var(--th,40px) "hb hb tkt" 60px "stage bk tkt" minmax(0,1fr) "btm btm tkt" var(--bot) "foot foot foot" 20px/minmax(0,1fr) var(--bkw) var(--tk)}
+#d.dk.book{grid-template:"sim sim sim" 28px "top top top" var(--th,40px) "hb hb tkt" 60px "stage bk tkt" minmax(0,1fr) "btm bk tkt" var(--bot) "foot foot foot" 20px/minmax(0,1fr) 284px var(--tk)}
+#d.dk.page-on{grid-template:"sim" 28px "top" var(--th,40px) "pg" minmax(0,1fr) "foot" 20px/minmax(0,1fr)}
+#d.dk.book :is(.w2,.w3){display:block}
+#d .hb{grid-area:hb;background:var(--panel);border-radius:12px;position:relative;min-width:0;display:flex;align-items:center}#d .hb .mh{flex:1;min-width:0}
+#d .sl{height:100%}#d .stage .pop{top:44px!important}#d .hb .pop{top:58px!important}
+#d .bkd{grid-area:bk}#d .bkd .bt-c,#d .bkp .bt-c{display:flex;flex-direction:column}#d .bkd .bk{flex:1;min-height:0;display:flex;flex-direction:column}#d .bkd .bk .lv{flex:1;min-height:0;height:auto}#d .bkd .bh,#d .bkd .md{flex:none}#d .bkd .bt-h{gap:14px;padding:0 12px}#d .bkd .bk .lv,#d .bkd .bh{font-size:12px}
+#d .dn,#d.dk.book .dn{grid-template-columns:minmax(0,1fr)}
+/* 倉位：寬的時候一筆一列 */
+#d .ps{flex:none;height:auto;min-height:0;display:grid;grid-template:"a p" "k k" "j j" "c c"/minmax(0,1fr) auto;gap:4px 14px;padding:8px 16px;align-items:center}
+#d .ps .pa{grid-area:a;min-width:0;display:flex;flex-wrap:wrap;gap:2px 8px}#d .ps .ph{font-size:14px;line-height:20px;white-space:nowrap}#d .ps .p2{font-size:12px}#d .ps .p2 .ex{margin:0}
+#d .ps .kv{grid-area:k;display:flex;gap:4px 20px;flex-wrap:wrap;margin:0}#d .ps .pnl{grid-area:p;font-size:14px;text-align:right;white-space:nowrap}#d .ps .pnl>span{display:none}#d .ps .pnl i{font-style:normal;font-size:12px}
+#d .ps .acts{grid-area:c;margin:0;display:flex;gap:6px}
+#d .jl{grid-area:j;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;margin:0;padding:5px 12px;border-radius:8px;background:var(--raise);font-size:13px;line-height:20px;color:var(--secondary)}
+#d .jl.wait{background:var(--accent-bg)}#d .jl strong{font-size:16px;color:var(--accent-text);font-variant-numeric:tabular-nums;min-width:46px}#d .jl b{color:var(--text);font-weight:600}
+@container bt (min-width:820px){#d .ps{grid-template:"a k p c" "j j j j"/minmax(190px,1fr) minmax(0,1.9fr) 76px minmax(max-content,262px);gap:6px 16px;padding:7px 16px}#d .ps .pa{flex-direction:column;gap:1px}#d .ps .kv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}#d .ps.end .kv{grid-column:k/p}#d .ps .pnl{display:grid;font-size:14px;line-height:18px}#d .ps .pnl i{line-height:16px}#d .ps .acts{justify-content:flex-end}}
+/* 說明：小視窗 */
+#d .mtw{position:relative}#d .qi{position:absolute;right:3px;top:3px;width:32px;height:32px;display:grid;place-items:center;border-radius:8px;color:var(--accent-text)}@media(hover:hover){#d .qi:hover,#d .hx:hover{background:var(--line);color:var(--text)}}
+#d .pop.how{position:fixed;z-index:40;right:calc(var(--tk) + 20px);bottom:36px;width:360px;max-height:calc(100vh - 100px);overflow-y:auto;padding:0 0 14px}#d .pop.how.of-pos{right:auto;left:16px;bottom:calc(var(--bot) + 40px)}
+#d .how .at-desk{width:auto;margin:0;padding:16px 16px 0;background:none;border:0;max-height:none;overflow:visible}#d .how .sh{padding-right:32px}#d .hx{position:absolute;right:8px;top:8px;z-index:1;width:32px;height:32px;display:grid;place-items:center;border-radius:8px;color:var(--secondary)}#d .how>.kv{display:flex;gap:8px 20px;flex-wrap:wrap;margin:14px 16px 0;padding-top:12px;border-top:1px solid var(--line)}
+#d .fee>p{font-size:12px;line-height:18px;color:var(--muted);margin:4px 0 0}
+@media (max-width:1360px){#d.dk{--tk:344px;--bkw:228px}}
+@media (max-width:1180px){#d.dk{--tk:324px;grid-template:"sim sim" 28px "top top" var(--th,40px) "hb tkt" 60px "stage tkt" minmax(0,1fr) "btm tkt" var(--bot) "foot foot" 20px/minmax(0,1fr) var(--tk)}#d.dk.book{--bot:372px;grid-template:"sim sim" 28px "top top" var(--th,40px) "hb tkt" 60px "stage tkt" minmax(0,1fr) "btm tkt" var(--bot) "foot foot" 20px/minmax(0,1fr) var(--tk)}#d.dk.book :is(.w2,.w3){display:none}}
+@media (max-height:840px){#d.dk:not(.book):not(.page-on):not(.evt){--bot:180px;grid-template-rows:28px var(--th,40px) 60px minmax(0,1fr) var(--bot) 20px}}
+/* 成交提示：放在圖表左上的空白處，不碰倉位、行情數字與下單鈕 */
+@media (min-width:1000px){#toasts{left:20px;bottom:32px;max-width:328px}body:has(#d.dk:not(.page-on)) #toasts{top:232px;bottom:auto}}
+
+#d.dk.book .bkp .bk{flex:none}#d.dk.book .bkp .bk .lv{height:15px;line-height:15px;flex:none}#d.dk.book .bkp .md{height:32px}#d.dk.book .bkp .bh{height:24px}
+#d .pop.how.of-pos{width:420px;max-height:calc(100vh - var(--bot) - 128px)}
+@media (max-width:1180px){#d.dk:not(.book){--bot:200px}}
+@media (max-height:840px){#d.dk:not(.book):not(.page-on):not(.evt){--bot:192px}#d .ps{padding-block:4px}#d .jl{padding-block:3px;line-height:19px}@container bt (min-width:820px){#d .ps{gap:3px 16px;padding-block:4px}}}
+/* 已加插針復活的那列有四顆鈕加有效期限，字最多：欄寬照內容分，任何語言都不疊字 */
+#d .ps .p2 .ex{min-width:0;overflow:hidden;text-overflow:ellipsis}#d .ps .p2 .bd{flex:none}
+@container bt (min-width:820px){#d .ps{grid-template-columns:minmax(206px,1fr) minmax(max-content,1.9fr) 76px minmax(max-content,262px)}#d .ps .pa,#d .ps .p2{min-width:0;max-width:100%}#d .ps .kv{grid-template-columns:repeat(3,minmax(max-content,1fr)) max-content}}
+@container bt (min-width:820px) and (max-width:1000px){#d .ps{grid-template-columns:minmax(170px,206px) minmax(max-content,1fr) minmax(64px,max-content) minmax(max-content,262px);column-gap:12px}#d:lang(en) .ps{grid-template-columns:minmax(170px,190px) minmax(max-content,1fr) minmax(64px,max-content) minmax(max-content,262px)}#d .ps .kv{gap:8px}#d .ps:has(.ex) .acts{gap:4px}#d .ps:has(.ex) .sbtn{padding:0 8px}}
+@container bt (min-width:820px) and (max-width:880px){#d .ps:has(.ex){column-gap:8px}#d .ps:has(.ex) .kv{gap:4px}#d .ps:has(.ex) .sbtn{padding:0 5px}}
+@media (max-width:1360px){#d:lang(en) .bkd .bt-h{gap:6px;padding:0 8px}#d:lang(en) .bkd .bt-h .lnk{font-size:12px}}

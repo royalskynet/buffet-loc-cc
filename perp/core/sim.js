@@ -1,5 +1,5 @@
-import { Pool } from './pool.js?v=15';
-import { Oms, PaperVenue } from './hedge.js?v=15';
+import { Pool } from './pool.js?v=16';
+import { Oms, PaperVenue } from './hedge.js?v=16';
 /** 引擎 + 模擬對沖。網頁、內部風控台、重播與演練共用同一份。 */
 export class Sim {
   constructor(o = {}) {

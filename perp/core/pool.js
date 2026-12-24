@@ -1,10 +1,10 @@
 // SBLP 池：一個池子承接 BTC、ETH 與插針復活。錢只有一份，損益分三本帳記（只供揭露，不是三份錢）。
-import { M } from './msg.js?v=15';
-import { Engine } from './engine.js?v=15';
-import { SRC } from './lp.js?v=15';
-import { stakeMethods, blankStake } from './stake.js?v=15';
-import { P } from './params.js?v=15';
-import { r6 } from './pricing.js?v=15';
+import { M } from './msg.js?v=16';
+import { Engine } from './engine.js?v=16';
+import { SRC } from './lp.js?v=16';
+import { stakeMethods, blankStake } from './stake.js?v=16';
+import { P } from './params.js?v=16';
+import { r6 } from './pricing.js?v=16';
 
 const EPS = 1e-9, sum = (a, f) => a.reduce((s, x) => s + f(x), 0), $ = (x) => '$' + Math.floor(x + 1e-6).toLocaleString('en-US');
 export const POOL = { name: 'SBLP', start: P.poolCash + P.hedgeCash, drop: .10, coverMax: .10 }; // drop：份額自高點跌多少就只准平倉；coverMax：每張復活最多賠名目的比例
