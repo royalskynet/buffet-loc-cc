@@ -157,6 +157,131 @@
     return data;
   }
 
+  // 展示版的免費 AI。儲存被停用時，同意狀態與每日計數退回記憶體。
+  const AI_URL = 'https://yexin-chat.vercel.app/api/chat';
+  const AI_DAILY_LIMIT = 30;
+  const NOTE_DAILY = '（今天的免費 AI 額度用完了，這則是預錄範例。）';
+  const NOTE_BUSY = '（免費 AI 現在忙線，這則是預錄範例，稍等一下再試。）';
+  const NOTE_DEVICE = '（妳今天的 30 則 AI 回覆用完了，這則是預錄範例，明天再來。）';
+  const aiTurns = {};
+  let aiConsent = null;
+  let aiAsking = null;
+  let aiDay = { day: '', count: 0 };
+
+  function askConsent() {
+    const doc = root.document;
+    const dialog = doc && doc.createElement('dialog');
+    if (!dialog || !dialog.showModal) {
+      return Promise.resolve('');
+    }
+    dialog.className = 'ai-consent';
+    dialog.setAttribute('aria-labelledby', 'ai-consent-title');
+    // 焦點放在標題，送出訊息的 Enter 才不會順手按下同意。
+    dialog.innerHTML = '<h2 id="ai-consent-title" tabindex="-1" autofocus>開始聊天之前</h2>' +
+      '<p>回覆由第三方免費 AI 產生。妳輸入的內容會送到對方伺服器，可能被留存或用來訓練模型。請不要填真實姓名、電話、地址等個人資料。</p>' +
+      '<p>角色都是 AI，不是真人。限年滿 18 歲使用。</p>' +
+      '<button type="button" data-ai="yes">我已滿 18 歲，開始聊天</button>' +
+      '<button type="button" data-ai="no">只看預錄範例</button>';
+    dialog.querySelectorAll('[data-ai]').forEach((button) => {
+      button.addEventListener('click', () => dialog.close(button.getAttribute('data-ai')));
+    });
+    return new Promise((resolve) => {
+      // 按 Esc 關閉時 returnValue 是空字串：這次用預錄，不儲存。
+      dialog.addEventListener('close', () => {
+        dialog.remove();
+        resolve(dialog.returnValue);
+      });
+      doc.body.appendChild(dialog);
+      dialog.showModal();
+    });
+  }
+
+  async function consent() {
+    try {
+      const stored = root.localStorage.getItem('yexin:ai');
+      if (stored === 'yes' || stored === 'no') {
+        return stored;
+      }
+    } catch (error) {
+      // 無法讀取儲存空間
+    }
+    if (aiConsent) {
+      return aiConsent;
+    }
+    aiAsking = aiAsking || askConsent();
+    const answer = await aiAsking;
+    aiAsking = null;
+    if (answer === 'yes' || answer === 'no') {
+      aiConsent = answer;
+      try {
+        root.localStorage.setItem('yexin:ai', answer);
+      } catch (error) {
+        // 無法寫入儲存空間
+      }
+    }
+    return answer;
+  }
+
+  // 今天還有額度就先計數再回 true。
+  function takeQuota() {
+    const now = new Date();
+    const day = now.getFullYear() + '-' + (now.getMonth() + 1) + '-' + now.getDate();
+    let count = aiDay.day === day ? aiDay.count : 0;
+    try {
+      const stored = JSON.parse(root.localStorage.getItem('yexin:day'));
+      if (stored && stored.day === day) {
+        count = Math.max(count, Number(stored.count) || 0);
+      }
+    } catch (error) {
+      // 無法讀取儲存空間
+    }
+    if (count >= AI_DAILY_LIMIT) {
+      return false;
+    }
+    aiDay = { day: day, count: count + 1 };
+    try {
+      root.localStorage.setItem('yexin:day', JSON.stringify(aiDay));
+    } catch (error) {
+      // 無法寫入儲存空間
+    }
+    return true;
+  }
+
+  async function demoSend(key, text) {
+    const canned = (note) => respond({ text: replies[key] + (note ? '\n\n' + note : ''), cost: fakeNumbers.textCost }, 120);
+    if (await consent() !== 'yes') {
+      return canned();
+    }
+    if (!takeQuota()) {
+      return canned(NOTE_DEVICE);
+    }
+    const turns = aiTurns[key] || (aiTurns[key] = []);
+    const message = String(text).trim().slice(0, 500);
+    const history = [{ role: 'character', text: byKey[key].opening }, ...turns.slice(-11)]
+      .map((turn) => ({ role: turn.role, text: turn.text.slice(0, 1500) }));
+    const controller = new root.AbortController();
+    const timer = root.setTimeout(() => controller.abort(), 45000);
+    try {
+      const response = await root.fetch(AI_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: key, text: message, history: history }),
+        credentials: 'omit',
+        signal: controller.signal
+      });
+      const data = await response.json();
+      if (response.status === 200 && typeof data.text === 'string' && data.text.trim()) {
+        turns.push({ role: 'player', text: message }, { role: 'character', text: data.text });
+        return { text: data.text, cost: fakeNumbers.textCost };
+      }
+      return canned(response.status === 429 && data.code === 'daily' ? NOTE_DAILY : NOTE_BUSY);
+    } catch (error) {
+      return canned(NOTE_BUSY);
+    } finally {
+      root.clearTimeout(timer);
+    }
+  }
+
   root.api = {
     repair(key, reason) {
       return request(path('repair', key), { request_id: newRequestId(), reason: reason }, true);
@@ -267,7 +392,7 @@
         return request(path('send', key), { request_id: newRequestId(), text: text }, true);
       }
       // 假回覆不引述玩家原文，避免同一段訊息在畫面上出現兩次。
-      return respond({ text: replies[key], cost: fakeNumbers.textCost }, 120);
+      return demoSend(key, text);
     },
 
     suggest(key) {
