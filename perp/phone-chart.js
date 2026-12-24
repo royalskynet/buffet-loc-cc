@@ -1,17 +1,21 @@
 // 手機版 K 線：沿用 chart.js 的資料流程，換成定案稿的顏色、標示、指標與三種大小（一般、全螢幕、下單時的小圖）。
 import { LineSeries, LineStyle } from './vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.mjs';
-import { Chart, Marks, css } from './chart.js?v=5';
+import { Chart, Marks, css } from './chart.js?v=6';
 import { P } from './core/params.js';
-import { sma, boll } from './indicators.js?v=5';
-const FONT = '-apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif', KIND = { 觸發: '碰到', '判定：復活': '復活', '判定：未復活': '沒復活', 再碰止損: '再碰' };
-const num = (x) => { const d = x > 9999 ? 1 : 2; return x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
+import { sma, boll } from './indicators.js?v=6';
+export const FONT = '-apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif', KIND = { 觸發: '碰到', '判定：復活': '復活', '判定：未復活': '沒復活', 再碰止損: '再碰' };
+export const num = (x) => { const d = x > 9999 ? 1 : 2; return x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
 
-class PhoneMarks extends Marks {
+export class PhoneMarks extends Marks {
   constructor(w) { super(w); this.axis = []; const v = (z, k) => { const r = { draw: (t) => t.useMediaCoordinateSpace((s) => this[k](s)) }; return { zOrder: () => z, renderer: () => r }; }; this.v = [v('bottom', 'back'), v('top', 'draw')]; } // 色塊在 K 線下面，標記在上面
   priceAxisViews() { return this.axis; }
   /** 右側價格標籤；超出畫面的線貼在上下緣。 */
   updateAllViews() {
     const w = this.w, H = w.paneH(); this.axis = w.tags.map((l) => { const y = w.series.priceToCoordinate(l.px), c = w.look(l.color); return { coordinate: () => (y === null ? -99 : Math.max(12, Math.min(H - 12, y))), text: () => num(l.px), textColor: () => c.fg, backColor: () => c.bg, visible: () => y !== null, tickVisible: () => false }; });
+    // 最新價：內建標籤的字色對比不夠，自己畫；離止損標籤太近時讓開，不蓋住止損價
+    const b = w.last; if (!b) return; let y = w.series.priceToCoordinate(b.close); if (y === null) return;
+    for (const l of w.tags) { const q = w.series.priceToCoordinate(l.px); if (q !== null && Math.abs(q - y) < 21) y = y > q ? q + 21 : q - 21; }
+    this.axis.push({ coordinate: () => y, text: () => num(b.close), textColor: () => w.c.onSide, backColor: () => (b.close >= b.open ? w.c.up : w.c.down), visible: () => true, tickVisible: () => false });
   }
   autoscaleInfo() { const w = this.w, a = [...w.scalePx], v = w.view(); if (w.ind.bb && w.mode !== 'strip' && v) for (const x of w.band.slice(v[0], v[1] + 1)) if (x) a.push(x[0], x[2]); return a.length ? { priceRange: { minValue: Math.min(...a), maxValue: Math.max(...a) } } : null; }
   back({ context: g, mediaSize: { width: W, height: H } }) {
@@ -44,10 +48,10 @@ class PhoneMarks extends Marks {
 export class PhoneChart extends Chart {
   constructor(el, o) {
     super(el, o); this.tags = []; this.band = []; this.mode = 'normal'; this.legend = 1; this.ind = o.ind; const ln = { lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null }; this.ma = [this.chart.addSeries(LineSeries, ln), this.chart.addSeries(LineSeries, ln)];
-    this.chart.applyOptions({ layout: { attributionLogo: false, fontFamily: FONT, fontSize: 12 } }); this.series.applyOptions({ priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'price', precision: 2, minMove: .01 } }); this.theme(); this.setInd(o.ind);
+    this.chart.applyOptions({ layout: { attributionLogo: false, fontFamily: FONT, fontSize: 12 } }); this.series.applyOptions({ lastValueVisible: false, priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'price', precision: 2, minMove: .01 } }); this.theme(); this.setInd(o.ind);
   }
   makeMarks() { this.tags = []; this.band = []; this.ind = {}; this.mode = 'normal'; return new PhoneMarks(this); }
-  colors() { const c = {}; for (const [k, n] of Object.entries({ bg: 'bg', raise: 'raise', text: 'text', muted: 'muted', line: 'grid', up: 'up', down: 'down', downBg: 'down-bg', accent: 'accent', accentText: 'accent-text', accentBg: 'accent-bg', accentLine: 'accent-line', secondary: 'secondary', ma1: 'ma1', ma2: 'ma2', bb: 'bb' })) c[k] = css('--' + n); return c; }
+  colors() { const c = {}; for (const [k, n] of Object.entries({ bg: 'bg', raise: 'raise', text: 'text', muted: 'muted', line: 'grid', up: 'up', down: 'down', downBg: 'down-bg', accent: 'accent', accentText: 'accent-text', accentBg: 'accent-bg', accentLine: 'accent-line', secondary: 'secondary', ma1: 'ma1', ma2: 'ma2', bb: 'bb', onSide: 'on-side' })) c[k] = css('--' + n); return c; }
   theme() { super.theme(); this.ma?.forEach((s, i) => s.applyOptions({ color: this.c['ma' + (i + 1)] })); this.marks.req?.(); }
   look(k) { const c = this.c; return k === 'accent' ? { fg: c.accentText, bg: c.accentBg } : k === 'down' ? { fg: c.down, bg: c.downBg } : { fg: c.secondary, bg: c.raise }; }
   paneH() { return this.el.clientHeight - (this.mode === 'strip' ? 0 : 26); }

@@ -9,7 +9,7 @@ export function retouchNote(d) {
   if (d?.revived >= 5) return `近期 ${d.revived} 次復活，${d.retouch} 次又碰止損`;
   const low = Math.min(...Object.values(BACKTEST).flatMap((m) => Object.values(m).map((x) => x.retouch))); return `歷史回測中，復活後至少 ${Math.floor(low * 100)}% 會再碰止損`;
 }
-export const usd = (x, d = 2) => (x < 0 ? '-$' : '$') + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+export const usd = (x, d = 2) => (x < 0 ? '−$' : '$') + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 /** 盈虧一律帶正負號，不只靠顏色。 */
 export const signed = (x) => (Math.abs(x) < .005 ? '$0.00' : (x > 0 ? '+' : '') + usd(x));
 export const px = (x) => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

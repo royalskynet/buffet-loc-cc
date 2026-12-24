@@ -47,7 +47,7 @@ export class Market {
     if (n % 3 === 0 || need('oi')) job('oi', `/fapi/v1/openInterest?${q}`); if (n % 12 === 0 || need('ratio')) job('ratio', `/futures/data/globalLongShortAccountRatio?${q}&period=5m&limit=1`); if (n % 60 === 0) job('fund', `/fapi/v1/fundingRate?${q}&limit=21`);
   }
   /** 市場選單：兩個市場的 24 小時走勢與漲跌；一分鐘內不重讀。 */
-  peek() { if (Date.now() - (this.peekAt ?? 0) < 60_000) return; this.peekAt = Date.now(); for (const m of ['BTC', 'ETH']) for (const [k, u] of [['spark', '/fapi/v1/klines?interval=15m&limit=96&'], ['tick', '/fapi/v1/ticker/24hr?']]) if (k === 'spark' || m !== this.mkt) getJson(`${REST}${u}symbol=${m}USDC`, {}, 1).then((x) => this.put(m, k, norm[k](x))).catch(() => { this.peekAt = 0; this.snap(); }); }
+  peek() { if (Date.now() - (this.peekAt ?? 0) < 60_000) return; this.peekAt = Date.now(); for (const m of ['BTC', 'ETH']) for (const [k, u] of [['spark', '/fapi/v1/klines?interval=15m&limit=96&'], ['tick', '/fapi/v1/ticker/24hr?'], ['oi', '/fapi/v1/openInterest?']]) if (k === 'spark' || m !== this.mkt) getJson(`${REST}${u}symbol=${m}USDC`, {}, 1).then((x) => this.put(m, k, norm[k](x))).catch(() => { this.peekAt = 0; this.snap(); }); }
   open(g, path, streams, h, tries = 0) {
     if (g !== this.gen) return; const w = new WebSocket(`${WS}${path}/stream?streams=${streams.join('/')}`); this.ws.push(w); let last = Date.now();
     const dog = setInterval(() => { if (Date.now() - last > 20_000) w.close(); }, 5000); // 連線還在但沒有資料：重連
