@@ -1,5 +1,5 @@
 // 公開行情：Binance USDC 永續 + Coinbase USD 現貨。只讀，不需金鑰。
-import { minuteVar } from './pricing.js?v=9';
+import { minuteVar } from './pricing.js?v=10';
 const FAPI = 'https://fapi.binance.com/fapi/v1/';
 /** 對方要求暫停的主機：到期前不再連過去。被擋時繼續重試，只會讓封鎖變長。 */
 const paused = new Map();

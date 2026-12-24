@@ -11,13 +11,15 @@
   <meta property="og:title" content="Stopback｜插針復活模擬交易"><meta property="og:description" content="被插針掃到止損時，虧損先鎖住；15 分鐘後價格回來，倉位還你，之後仍可能再虧。全站為模擬測試，非真實資金。"><meta property="og:image" content="https://buffet.loc.cc/perp/brand/share.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image"><meta name="apple-mobile-web-app-title" content="Stopback">
   <link rel="icon" href="/perp/brand/favicon.svg" type="image/svg+xml"><link rel="icon" href="/perp/brand/favicon-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/perp/brand/apple-touch-icon-180.png"><link rel="manifest" href="/perp/manifest.webmanifest">
-  <script src="/perp/theme.js?v=9"></script>
+  <script src="/perp/theme.js?v=10"></script>
   <link rel="stylesheet" href="/style.css">
   <!-- v=：改版時一起加號，避免瀏覽器把新頁面配上舊快取 -->
-  <link rel="stylesheet" href="/perp/perp.css?v=9">
-  <link rel="stylesheet" href="/perp/phone.css?v=9">
-  <link rel="stylesheet" href="/perp/desk.css?v=9">
-  <link rel="stylesheet" href="/perp/earn.css?v=9">
+  <link rel="stylesheet" href="/perp/perp.css?v=10">
+  <link rel="stylesheet" href="/perp/phone.css?v=10">
+  <link rel="stylesheet" href="/perp/desk.css?v=10">
+  <link rel="stylesheet" href="/perp/earn.css?v=10">
+  <link rel="stylesheet" href="/perp/unified.css?v=10">
+  <link rel="stylesheet" href="/perp/menu.css?v=10">
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要內容</a>
@@ -28,39 +30,15 @@
   <div id="store" hidden>
     <form id="order" novalidate>
       <input type="radio" name="mkt" value="BTC" checked><input type="radio" name="mkt" value="ETH"><input type="radio" name="side" value="1" checked><input type="radio" name="side" value="-1"><input type="radio" name="method" value="plain" checked><input type="radio" name="method" value="cover">
-      <input name="notional" value="100"><input name="lev" value="3"><input name="dist" value="1.5">
+      <input name="notional" value="500"><input name="lev" value="3"><input name="dist" value="1.5">
       <input type="radio" name="type" value="mkt" checked><input type="radio" name="type" value="lim"><input name="price" value=""><input type="radio" name="tp" value="0" checked><input type="radio" name="tp" value="1"><input type="radio" name="tp" value="2"><input type="radio" name="tp" value="3"><input type="radio" name="tp" value="c"><input name="tpx" value=""><p id="order-msg"></p>
     </form>
     <input type="file" id="csv" accept=".csv,text/csv" aria-label="選擇 CSV 檔"><button id="reset" type="button">重設模擬帳戶</button><button id="notify" type="button">開啟瀏覽器通知</button>
     <div data-home="out"><div id="check-out" aria-live="polite"></div></div>
-    <div data-home="log"><section id="v-log" class="p-page" hidden><h2>判定紀錄</h2><p>每次判定都留下兩個來源的價格、時間與價格編號，可以自行重算：平均價在止損價的有利側才算復活，相等不算。</p><div class="p-row"><button class="p-btn" id="export" type="button">下載完整紀錄（JSON）</button></div><div id="log-out"></div></section></div>
-    <div data-home="risk"><section id="v-risk" class="p-page" hidden><h2>風險儀表</h2><p>標「模擬」的數字由你瀏覽器裡的引擎算出，不是真實資產，也不代表其他使用者。標「真實行情」的來自幣安與 Coinbase。</p><div id="risk-out"></div>
-        <div data-home="lp"><div class="p-card" id="lp-card"><h2><span class="p-badge">模擬</span> SBLP 買賣示範</h2><p class="p-small">以下是編好的情境，走的是同一套程式。不會動到你的模擬帳戶。真實存款沒有開放。</p><button class="p-btn" id="lp-demo" type="button">重跑一次示範</button><div id="lp-out" aria-live="polite"></div></div></div>
-      </section></div>
+    <div data-home="log"><section id="v-log" class="p-page" hidden><p>每次判定都留下兩個來源的價格、時間與價格編號，可以自行重算：平均價在止損價的有利側才算復活，相等不算。</p><div class="p-row"><button class="p-btn" id="export" type="button">下載完整紀錄（JSON）</button></div><div id="log-out"></div></section></div>
     <div data-home="rules"><section id="v-rules" class="p-page" hidden>
-        <h2>規則</h2>
-        <ul class="p-list">
-          <li>適用 BTC、ETH，多空都可以，止損距離 1% 至 2%。只能在開倉時加購，對整個倉位有效 24 小時。</li>
-          <li>費率在下單時鎖定。<b>碰到止損才收費，不論最後有沒有復活。</b></li>
-          <li>觸發後固定等 15 分鐘，採用之後第一個合格價格：做多須高於止損價，做空須低於止損價，相等視為未復活。</li>
-          <li>等待時不能加倉、改止損或提前復活；可以放棄，立即以止損價結束。</li>
-          <li>復活後，原入場價與數量不變。24 小時內再碰止損，按止損價結束，不再復活，也不再收費。</li>
-          <li>自行移動止損，插針復活立即失效。取消後，同一倉位不可重買。</li>
-          <li>合格價格：Binance USDC 永續與 Coinbase 美元現貨的中間價平均；兩者都要在 3 秒內更新，差距不超過 0.1%。系統每 0.25 秒取價一次。</li>
-          <li>收單滿 1 秒後，用第一個合格價格成交；10 秒內沒有就取消，不收費。</li>
-          <li>限價單：第一個達到或優於限價的合格價格成交，24 小時沒成交就取消，不收費。掛著的時候會先扣住保證金與費用上限。</li>
-          <li>限價單加插針復活：復活費率以下單當時的 1.25 倍為上限。成交時重新報價，較低就收較低的，超過上限就取消整張單。</li>
-          <li>止盈：合格價格碰到就全部平倉。等待判定期間不觸發，復活後繼續有效。</li>
-          <li>模擬在你的瀏覽器裡執行，網頁要開著，限價單與止盈才會動作。</li>
-          <li>開平倉手續費：加劇多空失衡 0.08%，降低失衡 0.04%；持倉不滿 3 分鐘，主動平倉收 0.12%。</li>
-          <li>BTC、ETH 各有自己的池子，復活費與復活賠付在 INS 池。<b>一個池虧損，不會動用另外兩池。</b></li>
-          <li>每戶單一市場最多是該池的 4%。有人持有該池 SBLP 後，降為 2%。市場的多空淨額最多是該池的 30%。</li>
-          <li>插針復活總額最多是 INS 池的 60%，每戶 8%。每張<b>最多賠名目的 10%</b>，下單前會顯示；超過也照樣復活，超出的差額由你承擔。</li>
-          <li>市場池停止新倉時，復活改付現金差額，不還你倉位。</li>
-        </ul>
+        <div data-home="lp"><div class="p-card" id="lp-card"><h2><span class="p-badge">模擬</span> SBLP 買賣示範</h2><p class="p-small">以下是編好的情境，走的是同一套程式。不會動到你的模擬帳戶。真實存款沒有開放。</p><button class="p-btn" id="lp-demo" type="button">重跑一次示範</button><div id="lp-out" aria-live="polite"></div></div></div>
         <h2>歷史回測</h2><p>幣安 1 分鐘資料，2025-10 至 2026-11。樣本有重疊、費率參考過同一批資料，結果偏樂觀，不代表未來。</p><div class="p-scroll"><table class="p-table" id="bt"></table></div>
-        <h2>開放範圍</h2>
-        <ul class="p-list"><li>真實交易沒有開放。目前沒有任何地區被放行，美國與台灣明確排除。</li><li>這個模擬不需要地區審核，因為它不收款、不保管資產，也不下真實訂單。</li><li>位於美國、台灣或制裁地區時，我們不收聯絡方式。</li><li>尚未審計，也尚未取得法律意見。本頁不是投資建議。</li></ul>
         <div id="b-demo"><p class="p-small">不想等 15 分鐘？以下用編好的價格播放，走的是同一套判定程式。</p>
           <div class="p-row"><button class="p-btn p-sm" type="button" data-demo="back">價格有回來</button><button class="p-btn p-sm" type="button" data-demo="gone">價格沒回來</button><button class="p-btn p-sm" type="button" data-demo="again">復活後又碰止損</button></div><div data-home="demo"><div id="demo-out" aria-live="polite"></div></div>
           <div data-home="intent"><div class="p-intent" id="intent" tabindex="-1">
@@ -77,6 +55,6 @@
   </div>
   <div id="toasts" aria-live="assertive"></div>
   <dialog id="dlg" aria-labelledby="dlg-t"><form novalidate><h2 id="dlg-t"></h2><p id="dlg-w" class="p-warn"></p><label id="dlg-l"><span></span><input id="dlg-i" type="number" step="any" inputmode="decimal"></label><p id="dlg-e" class="p-why bad" role="alert"></p><div class="p-row"><button class="p-btn" type="button" id="dlg-no">返回</button><button class="p-btn p-main" type="submit" id="dlg-ok"></button></div></form></dialog>
-  <script type="module" src="/perp/app.js?v=9"></script>
+  <script type="module" src="/perp/app.js?v=10"></script>
 </body>
 </html>

@@ -1,10 +1,10 @@
 // 介面用的純函式：只讀引擎狀態，不改任何規則。可在 Node 測試。
-import { P, BACKTEST } from './core/params.js?v=9';
-import { POOL } from './core/pools.js?v=9';
-import { worstCase } from './core/pricing.js?v=9';
+import { P, BACKTEST } from './core/params.js?v=10';
+import { POOL } from './core/pool.js?v=10';
+import { worstCase } from './core/pricing.js?v=10';
 
 export const SIDE = { 1: '做多', '-1': '做空' };
-export const WHY = { user: '主動平倉', stop: '一般止損', notRevived: '沒有回來，以止損價結束', gaveUp: '放棄，以止損價結束', secondStop: '復活後再碰止損，以止損價結束', liquidation: '清算', adl: '自動減倉', tp: '止盈', cashRevive: '復活，但市場池停止新倉，改付現金差額' };
+export const WHY = { user: '主動平倉', stop: '一般止損', notRevived: '沒有回來，以止損價結束', gaveUp: '放棄，以止損價結束', secondStop: '復活後再碰止損，以止損價結束', liquidation: '清算', adl: '自動減倉', tp: '止盈', cashRevive: '復活，改付現金差額' };
 /** 復活後又碰止損的比例：有回放資料就寫實際筆數，資料更新時文字跟著變；沒有資料才用歷史回測的最低值。 */
 export function retouchNote(d) {
   if (d?.revived >= 5) return `近期 ${d.revived} 次復活，${d.retouch} 次又碰止損`;
@@ -46,11 +46,11 @@ export function orderRows(e, acct) {
 /** 不能下單的原因，與引擎的檢查相同；null 代表可以。 */
 export function blockReason(e, acct, v, cover) {
   const rm = e.room?.(acct, v.mkt), cap = rm ? Math.floor(rm.cap + 1e-6) : 1000;
-  if (!(v.notional >= 10 && v.notional <= cap)) return cap < 10 ? '這個池目前不接新倉' : `金額須為 $10 至 ${usd(cap, 0)}`;
+  if (!(v.notional >= 10 && v.notional <= cap)) return cap < 10 ? '池子目前不接新倉' : `金額須為 $10 至 ${usd(cap, 0)}`;
   if (!v.px) return '還沒有合格價格，請稍候';
   const lim = v.type === 'lim'; if (lim && !(v.lim > 0)) return '請輸入限價';
   const bad = tpBad(v); if (bad) return bad;
-  const w = e.whyNoOpen(v.mkt, v.side) ?? (rm && rm.used > 0 && rm.used + v.notional > rm.cap + 1e-6 ? `${v.mkt} 每戶最多 ${usd(cap, 0)}，已用 ${usd(rm.used, 0)}` : null) ?? (cover ? e.whyNoCover(v.mkt) ?? e.whyCoverLimits(acct, v.side, v.notional) : null) ?? e.whyLimits(acct, v.mkt, v.side, v.notional);
+  const w = e.whyNoOpen(v.mkt, v.side) ?? (cover ? e.whyNoCover(v.mkt) ?? e.whyCoverLimits(acct, v.side, v.notional) : null) ?? e.whyLimits(acct, v.mkt, v.side, v.notional);
   if (w) return w;
   const need = v.notional / v.lev + v.notional * P.feeWorse + (cover ? v.notional * coverRate(e, v.mkt) * (lim ? P.cover.capMult : 1) : 0);
   return e.account(acct).free + 1e-9 < need ? `模擬餘額不足，需要 ${usd(need)}` : null;
@@ -100,15 +100,17 @@ export function stateOf(p, seen) {
 /** 等待判定的位置條：價格在止損價哪一邊，0 到 100，中間是止損價；一格是止損價的 0.15%。 */
 export const gauge = (p, cur) => Math.max(3, Math.min(97, 50 + (cur - p.stop) / (p.stop * .0015) * 50));
 
-// ---- 三池 ----
-/** 交易金額快捷鍵與最低上限；預設金額 $100 在持有 SBLP（上限變 2%）時也能下單。 */
-export const AMTS = [50, 100, 200, 400];
+// ---- SBLP 池 ----
+/** 交易金額快捷鍵：最後一格是這個市場的實際上限。 */
+export const amts = (cap) => { const c = Math.floor(cap + 1e-6), l = [100, 250, 500, 1000].filter((x) => x <= c); return l.length ? l : c >= 10 ? [c] : []; };
+/** 預設金額：$500 與上限較小的那個。 */
+export const defAmt = (cap) => Math.min(500, Math.max(10, Math.floor(cap + 1e-6)));
 /** 每張保障的賠付上限，下單前要看得到。 */
-export const maxPay = (notional) => `最多賠名目的 ${POOL.cover.max * 100}%${notional > 0 ? `，這筆是 ${usd(notional * POOL.cover.max)}` : ''}。超過的差額由你承擔`;
-/** 一個池目前的狀態，風險頁與 Earn 頁共用。rows：[名稱, 已用, 上限]。 */
-export function poolStat(e, k, acct) {
-  const p = e.pool(k), s = p.s, f = s.flags, b = p.capBase() * p.half(), nav = p.nav(), hd = p.hedgeEquity(), u = k === 'INS' ? e.coverUsage() : null, r = k === 'INS' ? null : e.room(acct, k), nt = (d) => p.open((x) => x.side === d).reduce((a, x) => a + x.qty * (e.px(x.mkt) ?? x.entry), 0);
-  return { key: k, name: POOL.name[k], nav, day: s.dayStart > 0 ? nav / s.dayStart - 1 : 0, cash: s.pool.cash, hedge: hd, half: p.half() < 1, stopped: !!p.stopped, state: f.pause ? '暫停' : f.frozen ? '全面暫停' : f.reduceOnly ? '只能平倉' : f.stopOpen ? '停止新倉' : p.half() < 1 ? '上限減半' : '正常',
-    rows: k === 'INS' ? [['已售保障', u.total, u.totalCap], ['已鎖賠付款', u.reserve, u.reserveCap]] : [['你的倉位', r.used, r.cap], ['做多總額', nt(1), b * P.sideCap], ['做空總額', nt(-1), b * P.sideCap], ['多空淨額', Math.abs(p.userNet(k) * (e.px(k) ?? 0)), b * POOL.netCap]],
-    pos: (k === 'INS' ? P.MARKETS : [k]).map((m) => { const h = s.hedge.pos[m]?.qty ?? 0; return [`${m} 對沖部位`, h ? `${h > 0 ? '多' : '空'} ${usd(Math.abs(h * (e.px(m) ?? 0)))}` : '無']; }) };
+export const maxPay = (notional) => `最多賠名目的 ${POOL.coverMax * 100}%${notional > 0 ? `，這筆是 ${usd(notional * POOL.coverMax)}` : ''}。超過的差額由你承擔`;
+/** 池子目前的狀態，風險頁與數據頁共用。rows：[名稱, 已用, 上限]。 */
+export function poolStat(e, acct) {
+  const s = e.s, f = s.flags, b = e.capBase() * e.half(), nav = e.nav(), u = e.coverUsage(), net = (m) => e.userNet(m) * (e.px(m) ?? 0), nt = (d) => e.open((x) => x.side === d).reduce((a, x) => a + x.qty * (e.px(x.mkt) ?? x.entry), 0);
+  return { name: POOL.name, nav, day: s.dayStart > 0 ? nav / s.dayStart - 1 : 0, cash: s.pool.cash, hedge: e.hedgeEquity(), half: e.half() < 1, stopped: !!e.stopped, state: f.pause ? '暫停' : f.frozen ? '全面暫停' : f.reduceOnly ? '只能平倉' : f.stopOpen ? '停止新倉' : e.half() < 1 ? '上限減半' : '正常',
+    rows: [...P.MARKETS.map((m) => { const r = e.room(acct, m); return [`你的 ${m} 倉位`, r.used, r.cap]; }), ['做多總額', nt(1), b * P.sideCap], ['做空總額', nt(-1), b * P.sideCap], ...P.MARKETS.map((m) => [`${m} 多空淨額`, Math.abs(net(m)), b * P.netCapMkt]), ['兩市場淨額合計', P.MARKETS.reduce((a, m) => a + Math.abs(net(m)), 0), b * P.netCapAll], ['已售插針復活', u.total, u.totalCap * e.half()], ['已鎖賠付款', u.reserve, u.reserveCap]],
+    pos: P.MARKETS.map((m) => { const h = s.hedge.pos[m]?.qty ?? 0; return [`${m} 對沖部位`, h ? `${h > 0 ? '多' : '空'} ${usd(Math.abs(h * (e.px(m) ?? 0)))}` : '無']; }) };
 }
