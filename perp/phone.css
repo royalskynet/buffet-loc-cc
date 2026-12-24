@@ -261,3 +261,21 @@ body{margin:0}
 #m:lang(en) .stp .mini{display:none}
 #m .page .one .pos.stt{margin-inline:0}
 #m:lang(en) .at-sheet{padding-bottom:10px}
+/* ==== v16：圖表加高，倉位緊接圖下，說明收進抽屜 ==== */
+@media (max-width:999px){
+#m .evc .jl{display:flex;align-items:flex-start;gap:12px;margin-top:6px}#m .evc .jl>div{flex:1;min-width:0}#m .evc .jt0{display:flex;align-items:center;gap:8px;line-height:22px}#m .evc strong{font-size:18px;color:var(--accent-text);font-variant-numeric:tabular-nums}#m .evc .jh{font-size:14px;line-height:20px;font-weight:600;margin-top:2px;text-wrap:pretty}
+#m .evc .how{flex:none;font-size:13px;padding:0 12px}#m .js{font-size:12.5px;line-height:18px;color:var(--secondary);margin-top:4px;display:block}#m .js span{margin-right:14px;white-space:nowrap}#m .js b{color:var(--text);font-weight:500}#m .evc .btns{margin-top:8px}
+#m .sheet .stp{margin:0;padding:0 0 10px;background:none;border:0}#m .sheet .stp .sh h2{font-size:15px}#m .sheet .stp .sh{height:auto}
+#m .mtw{position:relative}#m .qi{position:absolute;right:0;top:0;width:44px;height:44px;display:grid;place-items:center;color:var(--accent-text)}
+#m.sheet-on>.cv{flex:1 1 0;min-height:120px}#m section.ord{flex:0 1 auto;box-shadow:0 -8px 24px rgba(0,0,0,.28);position:relative;z-index:3}#m .ot{height:56px;gap:10px}
+#m .ob{gap:9px;padding-top:12px}
+#m.kb.sheet-on>.cv{display:none}#m.kb section.ord{flex:1}
+}
+@media (max-width:599px) and (max-height:760px) and (min-height:501px){#m.home .cv{height:auto;flex:1 0 176px}#m.home .act{margin-top:0}}
+@media (max-width:999px) and (max-height:500px){#m.home>.pos{grid-column:2;grid-row:4/span 2;align-self:start;border-top:0}#m.sheet-on>.cv{flex:none;height:120px}}
+
+/* 矮手機：下單時收起圖表，讓最壞虧損與復活費不必捲就看得到 */
+@media (max-width:599px) and (max-height:760px) and (min-height:501px){#m.sheet-on>.cv{display:none}#m section.ord{flex:1}}
+@media (max-width:374px){#m .js span{display:block;margin:0;white-space:normal}#m .evc .how{padding:0 10px}}
+@media (max-width:359px){#m .ord .typ{padding-inline:8px;font-size:12.5px;gap:2px}#m .ord .r1{gap:6px}#m .ord .seg button{font-size:14px;padding-inline:4px}#m .ord .amt>span{visibility:hidden;width:0;overflow:hidden;white-space:nowrap}#m .ord .ob{gap:6px;padding-top:8px}#m .ord .meth .d{line-height:15px}#m .ord .meth{grid-template-columns:repeat(2,minmax(0,1fr))}#m .meth .v small:first-child{display:block;line-height:16px}#m .meth .v{line-height:24px}}
+@media (max-width:359px){#m .card .ph{gap:6px}#m .card .ph>*{flex:none}#m .card .ph>.sp{flex:1;margin:0 -6px 0 0}#m .card .ph>.bd{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}}

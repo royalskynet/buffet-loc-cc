@@ -1,9 +1,9 @@
 // 手機版 K 線：沿用 chart.js 的資料流程，換成定案稿的顏色、標示、指標與三種大小（一般、全螢幕、下單時的小圖）。
 import { LineSeries, LineStyle } from './vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.mjs';
-import { Chart, Marks, css } from './chart.js?v=15';
-import { P } from './core/params.js?v=15';
-import { sma, boll } from './indicators.js?v=15';
-import { $t, tr, M } from './i18n.js?v=15';
+import { Chart, Marks, css } from './chart.js?v=16';
+import { P } from './core/params.js?v=16';
+import { sma, boll } from './indicators.js?v=16';
+import { $t, tr, M } from './i18n.js?v=16';
 export const FONT = '-apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif', KIND = { 觸發: M('碰到'), '判定：復活': M('復活'), '判定：未復活': M('沒復活'), 再碰止損: M('再碰') };
 export const num = (x) => { const d = x > 9999 ? 1 : 2; return x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
 

@@ -1,12 +1,12 @@
 /* 完整選單、安全、文檔、數據與其他頁，手機與桌面共用。由 Designer 定案稿改接真的引擎與行情。
    狀態：r＝已有功能，s＝範例資料，p＝計畫中的規則，n＝尚未開放，d＝草稿。data-g 是這個檔案的動作。 */
-import { P as P0 } from './core/params.js?v=15';
-import { SAMPLE } from './samples.js?v=15';
-import { DOCS as ZH } from './docs.js?v=15';
-import { SIDE, WHY, poolStat, wan, signed } from './view.js?v=15';
-import { big } from './market.js?v=15';
-import { dt, hms } from './time.js?v=15';
-import { $t, tr, live, text, lang, LANGS, docsOf } from './i18n.js?v=15';
+import { P as P0 } from './core/params.js?v=16';
+import { SAMPLE } from './samples.js?v=16';
+import { DOCS as ZH } from './docs.js?v=16';
+import { SIDE, WHY, poolStat, wan, signed } from './view.js?v=16';
+import { big } from './market.js?v=16';
+import { dt, hms } from './time.js?v=16';
+import { $t, tr, live, text, lang, LANGS, docsOf } from './i18n.js?v=16';
 const fx=(x,d=2)=>x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 /** 說明文檔跟著語言換；三份章節與段落編號相同。 */
 const DOCS=live(() => docsOf()??ZH);

@@ -1,19 +1,19 @@
-import { M, tr, $t, lang, setLang, first, onLang, LANGS } from './i18n.js?v=15';
-import { P, BACKTEST } from './core/params.js?v=15';
-import { Sim } from './core/sim.js?v=15';
-import { KEY, readSave, saveNote } from './save.js?v=15';
-import { Feed } from './core/feed.js?v=15';
-import { checkAddress, parseCsv, enrich } from './core/checker.js?v=15';
+import { M, tr, $t, lang, setLang, first, onLang, LANGS } from './i18n.js?v=16';
+import { P, BACKTEST } from './core/params.js?v=16';
+import { Sim } from './core/sim.js?v=16';
+import { KEY, readSave, saveNote } from './save.js?v=16';
+import { Feed } from './core/feed.js?v=16';
+import { checkAddress, parseCsv, enrich } from './core/checker.js?v=16';
 import { INTENT_URL, MACRO, MACRO_UNTIL } from './config.js';
-import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf, defAmt, closeInfo, closedPnl, ledger, focusOf } from './view.js?v=15';
-import { Market } from './market.js?v=15';
-import { load as loadReplay, group, RULE } from './replay.js?v=15';
-import { BRAND } from './brand.js?v=15';
-import { createPhone } from './phone.js?v=15';
-import { createDesk } from './desk.js?v=15';
-import { createEarn, lpToast } from './earn.js?v=15';
-import { createModel } from './model.js?v=15';
-import { createMenu } from './menu.js?v=15';
+import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf, defAmt, closeInfo, closedPnl, ledger, focusOf } from './view.js?v=16';
+import { Market } from './market.js?v=16';
+import { load as loadReplay, group, RULE } from './replay.js?v=16';
+import { BRAND } from './brand.js?v=16';
+import { createPhone } from './phone.js?v=16';
+import { createDesk } from './desk.js?v=16';
+import { createEarn, lpToast } from './earn.js?v=16';
+import { createModel } from './model.js?v=16';
+import { createMenu } from './menu.js?v=16';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 /** 會一直留在畫面上的文字：記住代碼，換語言時原地重寫。 */
@@ -178,7 +178,7 @@ const kState = (x) => ui()?.state(x);
 /** 圖表另外載入：圖表庫壞掉時，下單與判定照常。 */
 const spare = async (m, f) => (snapData = await mk.snapFile())?.markets[m].klines[f], getChart = () => {
   const d = wide.matches, k = d ? 'd' : 'p', st = (x) => { if (chart === charts[k]) kState(x); };
-  return chartJob[k] ??= import((d ? './desk-chart.js?v=15' : './phone-chart.js?v=15') + (tries ? '&r=' + tries : '')).then((X) => {
+  return chartJob[k] ??= import((d ? './desk-chart.js?v=16' : './phone-chart.js?v=16') + (tries ? '&r=' + tries : '')).then((X) => {
     const u = d ? desk : phone; charts[k] = new (d ? X.DeskChart : X.PhoneChart)(u.plot, { onBar: () => u.bar(), onState: st, fallback: spare, ind: u.ind });
     if (wide.matches === d) { chart = charts[k]; u.setChart(chart); }
   }).catch((e) => { chartJob[k] = null; tries++; console.warn('圖表載入失敗', e.message); if (wide.matches === d) kState('error'); });
