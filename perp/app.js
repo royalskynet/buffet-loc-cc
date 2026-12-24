@@ -253,16 +253,16 @@ async function runDemo(kind) {
 }
 $$('[data-demo]').forEach((b) => { b.onclick = () => runDemo(b.dataset.demo); });
 
-// ---- SBLP 示範：立即買賣、超額排隊、緩衝層先付虧損 ----
+// ---- SBLP 示範：立即買賣、超額排隊、虧損緩衝金先付虧損 ----
 $('#lp-demo').onclick = () => {
   const D = P.DAY; let t = Date.UTC(2026, 0, 5, 1); const T0 = t, rows = [], day = () => Math.floor((t - T0) / D) + 1, say = (m) => rows.push([day(), m]);
   const d = new Sim({ t, on: (e) => { const m = { lpIssued: () => M('用送出後第一個合格價格成交，拿到 {0} 份，每份 {1}。0.20% 費用 {2} 留在池內。', e.shares.toFixed(2), usd(e.price, 4), usd(e.fee)), lpPaid: () => (e.queued ? M('排隊到期，自動付款 {0}。', usd(e.amt)) : M('額度內立即付款 {0}，已扣 0.20% 費用。', usd(e.amt))), lpWait: () => M('超過即時額度的 {0} 份開始排隊，等 {1} 小時，付款前可以免費取消。', e.shares.toFixed(2), e.hours) }[e.type]; if (m) say(m()); } });
   const tick = () => { t += 1000; for (const [m, x] of [['BTC', 100000], ['ETH', 4000]]) d.do({ type: 'pair', mkt: m, a: { px: x, ts: t }, b: { px: x, ts: t }, t }); }, c = (type, x) => { d.do({ type, id: 'l' + type, acct: 'lp', t, ...x }); for (let i = 0; i < 3; i++) tick(); }, me = () => d.e.holding('lp');
   for (let i = 0; i < 3; i++) tick(); c('deposit', { amt: 5000 }); say(M('買 $5,000 的 SBLP，不用等 08:00。')); c('lpBuy', { amt: 5000 });
-  const b = d.e.bufferNow().bal; say(M('緩衝層有 {0}，和池子分開。經營虧損先從這裡付，再扣自有資金，最後才是 SBLP 持有人。', usd(b, 0)));
+  const b = d.e.bufferNow().bal; say(M('虧損緩衝金有 {0}，和池子分開。經營虧損先從這裡付，再扣自有資金，最後才是 SBLP 持有人。', usd(b, 0)));
   say(M('全部賣出。即時額度是全池 {0}，每天台北時間 08:00 補回。', usd(P.payMax, 0))); c('lpSell', { shares: me().shares });
   for (let i = 0; i < 4 && me().waits?.length !== 0; i++) { t += D; for (let k = 0; k < 3; k++) tick(); if (rows.at(-1)[0] > 1) break; }
-  $('#lp-out').replaceChildren(h('ol', { class: 'p-list' }, rows.map(([n, m]) => h('li', {}, M('第 {0} 天：{1}', n, m)))), h('p', { class: 'p-small' }, M('示範價格固定，實際上每份價格會隨 BTC、ETH 漲跌。緩衝層和自有資金都用完後，SBLP 持有人就會虧損，不保本。')));
+  $('#lp-out').replaceChildren(h('ol', { class: 'p-list' }, rows.map(([n, m]) => h('li', {}, M('第 {0} 天：{1}', n, m)))), h('p', { class: 'p-small' }, M('示範價格固定，實際上每份價格會隨 BTC、ETH 漲跌。虧損緩衝金和自有資金都用完後，SBLP 持有人就會虧損，不保本。')));
 };
 
 $('#bt').append(h('thead', {}, h('tr', {}, ...[M('組別'), M('24 小時觸發'), M('首次復活'), M('復活後又碰止損'), M('平均收費')].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, ...P.MARKETS.flatMap((m) => [1, 2].map((d) => { const b = BACKTEST[m][d]; return h('tr', {}, h('td', {}, `${m} ${d}%`), ...[b.trig, b.revive, b.retouch].map((x) => h('td', {}, pct(x, 1))), h('td', {}, pct(b.fee))); }))));
