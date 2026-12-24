@@ -90,3 +90,57 @@ dialog{color:var(--text);background:var(--surface);border:1px solid var(--line);
 @media(prefers-reduced-motion:reduce){*,::backdrop{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 .p-bbody,.p-scroll{position:relative}
 .p-app:not(.on) .p-acct>span{visibility:hidden}
+
+/* 三步說明：桌面、手機首頁、手機下單面板共用（web/steps.js） */
+html:root{--track:#443e38}html:root[data-theme="light"]{--track:#cfcac4}
+:is(#d,#m) .stp{background:var(--raise);border-radius:12px;padding:14px 16px;min-width:0;font-size:13px;line-height:19px;color:var(--secondary)}
+:is(#d,#m) .stp :is(ol,p,h2){margin:0;padding:0;list-style:none}
+:is(#d,#m) .stp .sh{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;align-items:center;height:auto}
+:is(#d,#m) .stp .sh h2{font-size:16px;line-height:24px;font-weight:650;color:var(--text)}
+:is(#d,#m) .stp .bdg{height:24px;line-height:24px;padding:0 9px;border-radius:6px;background:var(--text);color:var(--bg);font-size:12.5px;font-weight:650;white-space:nowrap}
+:is(#d,#m) .stp .sub{grid-column:1/-1;font-size:13px;line-height:19px;color:var(--secondary)}
+:is(#d,#m) .stp li{display:flex;gap:12px;position:relative}
+:is(#d,#m) .stp li>div{min-width:0;flex:1}
+:is(#d,#m) .stp .n{width:26px;height:26px;border-radius:50%;flex:none;display:grid;place-items:center;font:600 13px/1 inherit;font-size:13px;font-style:normal;font-weight:650;border:1.5px solid var(--muted);color:var(--secondary)}
+:is(#d,#m) .stp .on .n{background:var(--text);border-color:var(--text);color:var(--bg)}
+:is(#d,#m) .stp .ok .n{background:var(--track);border-color:var(--track);color:var(--text)}
+:is(#d,#m) .stp .n svg{width:16px;height:16px}
+:is(#d,#m) .stp .t{display:block;font-size:16px;line-height:26px;font-weight:650;color:var(--text)}
+:is(#d,#m) .stp .time{font-size:34px;line-height:38px;font-weight:650;letter-spacing:-.02em;color:var(--accent-text)}
+:is(#d,#m) .stp .res{display:grid;grid-template-columns:1fr 1fr;gap:10px;position:relative}
+:is(#d,#m) .stp .rcd{background:var(--panel);border:1px solid transparent;border-radius:10px;padding:10px;min-width:0;position:relative}
+:is(#d,#m) .stp .cond{display:block;color:var(--text);line-height:18px}
+:is(#d,#m) .stp .nm{display:block;font-size:17px;line-height:25px;font-weight:650;color:var(--text)}
+:is(#d,#m) .stp .a .nm{color:var(--accent-text)}
+:is(#d,#m) .stp .rcd p{line-height:18px;text-wrap:pretty}
+:is(#d,#m) .stp .mini{width:38px;height:26px;fill:var(--secondary);stroke:none}
+:is(#d,#m) .stp .mini path{stroke:var(--muted);stroke-width:1.5}
+:is(#d,#m) .stp .mini .acc{fill:var(--accent)}
+:is(#d,#m) .stp :is(.cur,.b.hit){border-color:var(--text)}
+:is(#d,#m) .stp li.cur{border:0}
+:is(#d,#m) .stp .a.hit{border-color:var(--accent);background:var(--accent-bg)}
+:is(#d,#m) .stp .dim{background:none;border-color:var(--track)}
+:is(#d,#m) .stp .dim :is(.nm,.cond,p){color:var(--muted)}
+/* 桌面：直排，步驟之間有連線，第 3 步分成兩邊 */
+#d .at-desk{width:328px;flex:none;margin:0 12px 12px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--track) transparent}
+#d .at-desk ol{margin-top:12px}
+#d .at-desk li:not(.stp3){padding-bottom:12px}
+#d .at-desk li:is(.stp1,.stp2)::after{content:"";position:absolute;left:12px;top:28px;bottom:2px;width:2px;background:var(--track)}
+#d .at-desk .cur>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px}#d .at-desk .cur .t{width:100%}
+#d .at-desk .split{border-top:1px dashed var(--muted);padding:8px 0 12px;color:var(--accent-text);font-weight:600}
+#d .at-desk .res{margin-top:24px}
+#d .at-desk .res::before{content:"";position:absolute;left:12px;top:-22px;height:22px;width:2px;background:var(--track)}
+#d .at-desk .res::after{content:"";position:absolute;left:12px;right:calc(25% - 3px);top:-12px;height:12px;border:solid var(--track);border-width:2px 2px 0 0;border-radius:0 8px 0 0}
+#d .at-desk .mini{margin-bottom:6px}
+/* 手機：第 1、2 步並排，第 3 步整排，兩張結果卡並排 */
+#m .stp{flex:none;margin:0 10px;padding:10px 12px 12px;font-size:12.5px;line-height:17px}
+#m .stp .sh h2{font-size:15px;line-height:22px}#m .stp .bdg{height:22px;line-height:22px;font-size:12px;padding:0 7px}
+#m .stp .sub{font-size:12.5px;line-height:16px;margin:0}
+#m .stp ol{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin-top:8px}
+#m .stp li{gap:8px}#m .stp .stp3{grid-column:1/-1}
+#m .stp .n{width:22px;height:22px;font-size:12.5px}#m .stp .t{font-size:15px;line-height:22px;white-space:nowrap}
+#m .stp .time{display:block;font-size:26px;line-height:28px}
+#m .stp .res{gap:8px;margin-top:6px}
+#m .stp .rcd{padding:7px 10px}#m .stp .cond{line-height:18px}#m .stp .nm{font-size:16px;line-height:22px}
+#m .stp .mini{position:absolute;right:8px;top:24px;width:27px;height:19px}
+@media (max-width:389px){#m .stp{padding-inline:9px}#m .stp li{gap:6px}#m .stp ol{gap:4px 6px}#m .stp .t{font-size:14.5px}#m .stp .rcd{padding-inline:8px}#m .stp .mini{right:6px;width:23px}#m .stp .rcd p{font-size:12px}}

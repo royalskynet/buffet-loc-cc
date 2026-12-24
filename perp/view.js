@@ -1,14 +1,14 @@
 // 介面用的純函式：只讀引擎狀態，不改任何規則。可在 Node 測試。
-import { P, BACKTEST } from './core/params.js?v=14';
-import { POOL } from './core/pool.js?v=14';
-import { worstCase } from './core/pricing.js?v=14';
-import { $t, tr, M, lang } from './i18n.js?v=14';
+import { P, BACKTEST } from './core/params.js?v=15';
+import { POOL } from './core/pool.js?v=15';
+import { worstCase } from './core/pricing.js?v=15';
+import { $t, tr, M, lang } from './i18n.js?v=15';
 
 export const SIDE = { 1: M('做多'), '-1': M('做空') };
 export const WHY = { user: M('主動平倉'), stop: M('一般止損'), notRevived: M('沒有回來，以止損價結束'), gaveUp: M('放棄，以止損價結束'), secondStop: M('復活後再碰止損，以止損價結束'), liquidation: M('清算'), adl: M('自動減倉'), tp: M('止盈'), cashRevive: M('復活，改付現金差額') };
 /** 復活後又碰止損的比例：有回放資料就寫實際筆數，資料更新時文字跟著變；沒有資料才用歷史回測的最低值。 */
-export function retouchNote(d) {
-  if (d?.revived >= 5) return $t('近期 {0} 次復活，{1} 次又碰止損', d.revived, d.retouch);
+export function retouchNote(d, sheet = false) {
+  if (d?.revived >= 5) return sheet ? $t('近期 {0} 次復活，{1} 次又碰止損##sheet', d.revived, d.retouch) : $t('近期 {0} 次復活，{1} 次又碰止損', d.revived, d.retouch);
   const low = Math.min(...Object.values(BACKTEST).flatMap((m) => Object.values(m).map((x) => x.retouch))); return $t('歷史回測中，復活後至少 {0}% 會再碰止損', Math.floor(low * 100));
 }
 export const usd = (x, d = 2) => (x < 0 ? '−$' : '$') + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -49,7 +49,7 @@ export function orderRows(e, acct) {
 export function blockReason(e, acct, v, cover) {
   const rm = e.room?.(acct, v.mkt), cap = rm ? Math.floor(rm.cap + 1e-6) : 1000;
   if (!(v.notional >= 10 && v.notional <= cap)) return cap < 10 ? $t('池子目前不接新倉') : $t('金額須為 $10 至 {0}', usd(cap, 0));
-  if (!v.px) return $t('還沒有合格價格，請稍候');
+  if (!v.px) return $t('還沒有有效價格，請稍候');
   const lim = v.type === 'lim'; if (lim && !(v.lim > 0)) return $t('請輸入限價');
   const bad = tpBad(v); if (bad) return bad;
   const w = e.whyNoOpen(v.mkt, v.side) ?? (cover ? e.whyNoCover(v.mkt) ?? e.whyCoverLimits(acct, v.side, v.notional) : null) ?? e.whyLimits(acct, v.mkt, v.side, v.notional);
@@ -63,8 +63,8 @@ export function closeInfo(e, p, f, t) {
   const q = e.px(p.mkt), nt = p.qty * p.entry, half = f < 1, early = t - p.openedAt < P.shortHold, sz = p.qty * f * (q ?? p.entry), u = e.upnl(p, q ?? p.entry) * f, name = M('{0} {1} {2}', p.mkt, SIDE[p.side], usd(nt, 0));
   return { title: half ? M('平掉一半：{0}', name) : M('平倉：{0}', name), rows: [[M('平掉'), q ? M('{0}，市價約 {1}', usd(nt * f), px(q)) : M('等待價格')], [M('預估損益，扣費前'), signed(u), u > .005 ? 'up' : u < -.005 ? 'down' : ''], [M('平倉手續費，最多'), usd(sz * (early ? P.feeShort : P.feeWorse))], ...(half ? [[M('剩下'), M('{0}，止損不變', usd(nt * (1 - f)))]] : [])], early: early ? M('開倉不滿 3 分鐘就平倉，手續費是 0.12%。') : '', ok: half ? M('平掉一半') : M('確認平倉') };
 }
-/** 紀錄裡的平倉損益：扣完全部費用後的淨額；舊紀錄沒有淨額，標明是扣費前。 */
-export const closedPnl = (ev) => (ev.net === undefined ? M('{0}（扣費前）', signed(ev.pnl)) : M('淨損益 {0}', signed(ev.net)));
+/** 紀錄裡的平倉損益：扣完全部費用後的淨額；by 是 ledger 的帳，給了就和倉位卡同一個數字。舊紀錄沒有淨額，標明是扣費前。 */
+export const closedPnl = (ev, by) => { const net = by && ev.pos in by ? -by[ev.pos].total : ev.net; return net === undefined ? M('{0}（扣費前）', signed(ev.pnl)) : M('淨損益 {0}', signed(net)); };
 /** 大金額：中文用萬，英文用 K、M。 */
 export const wan = (x, d = x % 1e4 ? 1 : 0) => (lang() !== 'en' ? $t('${0} 萬', (x / 1e4).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })) : x >= 1e6 ? '$' + +(x / 1e6).toFixed(2) + 'M' : x >= 1e3 ? '$' + +(x / 1e3).toFixed(1) + 'K' : '$' + Math.round(x));
 
@@ -73,22 +73,23 @@ export function liqPrice({ side, qty, entry, margin }) { const x = (qty * entry 
 /** 下單前估算用：還沒成交的倉位。 */
 export const draft = ({ side, lev, notional, px, base = px }) => ({ side, qty: notional / base, entry: base, margin: notional / lev });
 const near0 = (x, mkt) => { const d = mkt === 'BTC' ? 0 : 2; return x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
-export function liqQuote(p, mkt) { const x = liqPrice(p), d = x && x / p.entry - 1; return x ? $t('約 {0}（{1}{2}）', near0(x, mkt), d > 0 ? '+' : '', pct(d, 1)) : $t('無'); }
-/** 倉位表的小字；引擎在等待判定中不做強平檢查。 */
-export function liqText(p) { const x = liqPrice(p); return p.status === 'waiting' ? $t('等待中不強平') : x ? $t('強平約 {0}', near0(x, p.mkt)) : $t('強平價：無'); }
+/** 帶正負號的百分比；負號用「−」。 */
+export const signPct = (x, d = 1) => (x > 0 ? '+' : x < 0 ? '−' : '') + pct(Math.abs(x), d);
+/** 下單按鈕上方那一行。 */
+export function liqLine({ side, lev, ...o }, mkt) { const p = draft({ side, lev, ...o }), x = liqPrice(p); return x ? $t('強平價 {0}（{1}）', near0(x, mkt), signPct(x / p.entry - 1)) : side > 0 ? $t('{0} 倍做多沒有強平價', lev) : $t('{0} 倍做空沒有強平價', lev); }
 
-/** 等待判定時離復活還差多少；ok 代表目前在有利側。相等不算。 */
-export function gapOf(p, cur) { const d = p.side * (cur - p.stop); return { ok: d > 0, abs: Math.abs(d), pct: Math.abs(d) / p.stop }; }
 
+/** 到期後，隔了幾個「畫面上的分鐘」才拿到有效價格；同一分鐘內是 0。頁面關著時不收價格，重開後才會判定，所以可能差很久。 */
+export const lateBy = (due, t) => Math.max(0, Math.floor(t / 60_000) - Math.floor(due / 60_000));
 /** 圖上要畫什麼。時間都是毫秒；now 只影響等待區是否仍在倒數。 */
 export function overlayOf(p, now) {
   const c = p.cover, live = p.status !== 'closed', o = { id: p.id, side: p.side, live, entry: p.entry, stop: p.stop, zone: null, marks: [] };
   if (c?.trigAt) {
-    const due = c.trigAt + P.cover.wait, gave = p.why === 'gaveUp', end = gave ? p.closedAt : due, ok = !!c.revivedAt;
-    o.zone = { from: c.trigAt, to: end, waiting: p.status === 'waiting', left: Math.max(0, due - now) };
+    const due = c.trigAt + P.cover.wait, gave = p.why === 'gaveUp', ok = !!c.revivedAt, done = ok || p.why === 'notRevived', end = gave ? p.closedAt : done ? c.judge.t : due; // 判定後畫在實際判定時間，不是到期時間
+    o.zone = { from: c.trigAt, to: end, waiting: p.status === 'waiting', left: Math.max(0, due - now), now, ...(done && lateBy(due, c.judge.t) ? { due } : {}) };
     o.marks.push({ t: c.trigAt, px: c.trigPx, text: M('觸發'), kind: 'trig' });
     if (gave) o.marks.push({ t: end, px: p.stop, text: M('放棄'), kind: 'end' });
-    else if (ok || p.why === 'notRevived') o.marks.push({ t: c.judge.t, px: c.judge.px, text: ok ? M('判定：復活') : M('判定：未復活'), kind: ok ? 'ok' : 'end' });
+    else if (done) o.marks.push({ t: c.judge.t, px: c.judge.px, text: ok ? M('判定：復活') : M('判定：未復活'), kind: ok ? 'ok' : 'end' });
     if (!live && ok) o.marks.push({ t: p.closedAt, px: p.closePx, text: p.why === 'secondStop' ? M('再碰止損') : p.why === 'tp' ? M('止盈出場') : M('出場'), kind: 'end' });
   } else if (!live) o.marks.push({ t: p.closedAt, px: p.closePx, text: p.why === 'stop' ? M('止損出場') : p.why === 'tp' ? M('止盈出場') : M('出場'), kind: 'end' });
   return o;
@@ -102,15 +103,27 @@ export function focusOf(e, acct, mkt, want) {
 /** 任意時間換成 K 線的（可帶小數）位置；中心在整數，所以減 0.5。 */
 export const logicalAt = (t, first, step) => (t - first) / step - .5;
 
-/** 倉位結束後的帳：價差、開平倉費、復活費與合計（都是正數代表損失）。 */
-export function lossOf(p) { const move = -p.pnl, fees = p.fees, revive = p.cover?.feePaid ?? 0; return { move, fees, revive, total: move + fees + revive }; }
+const cents = (x) => Math.round(x * 100);
+/** 每筆結束倉位要顯示的帳，以及可用餘額。引擎記到小數第六位；這裡從目前餘額往回推，
+ *  每筆合計＝結束前後「四捨五入後餘額」的差，所以分項相加＝合計＝餘額變動。log 用來補回先前減倉的損益（引擎不記在倉位上）。 */
+export function ledger(e, acct, log = []) {
+  const a = e.account(acct), reduced = {}, mine = (p) => p.acct === acct; for (const x of log) if (x.type === 'reduced') reduced[x.pos] = (reduced[x.pos] ?? 0) + x.pnl;
+  const cost = (p) => p.fees + (p.funding ?? 0) + (p.cover?.feePaid ?? 0) - (reduced[p.id] ?? 0);
+  const held = [...e.open(mine).map((p) => p.margin + (p.cover?.reserved ?? 0) + cost(p)), ...Object.values(e.s.orders).filter((o) => o.acct === acct && o.hold).map((o) => o.hold.margin + o.hold.feeMax + o.hold.res), ...e.s.payouts.filter(mine).map((x) => x.amt)];
+  let w = a.free + held.reduce((x, y) => x + y, 0); const free = cents(a.free) / 100, by = {};
+  for (const p of Object.values(e.s.done).filter(mine).sort((x, y) => y.closedAt - x.closedAt)) {
+    const t = cost(p) - p.pnl, total = cents(w + t) - cents(w), move = cents(-p.pnl), revive = cents(p.cover?.feePaid ?? 0), cut = cents(-(reduced[p.id] ?? 0)); w += t;
+    by[p.id] = { move: move / 100, revive: revive / 100, cut: cut / 100, fees: (total - move - revive - cut) / 100, total: total / 100, funding: Math.abs(p.funding ?? 0) >= .005 };
+  }
+  return { free, by };
+}
+/** 單一倉位的顯示帳；正數代表損失。 */
+export const lossOf = (e, p, log) => ledger(e, p.acct, log).by[p.id];
 /** 手機首屏下半部要顯示哪一種狀態。seen：使用者按過「知道了」的倉位。 */
 export function stateOf(p, seen) {
   if (!p) return 'empty'; if (p.status === 'waiting') return 'wait'; if (p.status !== 'closed') return p.cover?.status === 'revived' ? 'revived' : 'hold';
   return p.id !== seen && ['secondStop', 'notRevived', 'gaveUp'].includes(p.why) ? 'ended' : 'empty';
 }
-/** 等待判定的位置條：價格在止損價哪一邊，0 到 100，中間是止損價；一格是止損價的 0.15%。 */
-export const gauge = (p, cur) => Math.max(3, Math.min(97, 50 + (cur - p.stop) / (p.stop * .0015) * 50));
 
 // ---- SBLP 池 ----
 /** 交易金額快捷鍵：最後一格是這個市場的實際上限。 */
@@ -118,7 +131,7 @@ export const amts = (cap) => { const c = Math.floor(cap + 1e-6), l = [100, 250, 
 /** 預設金額：$500 與上限較小的那個。 */
 export const defAmt = (cap) => Math.min(500, Math.max(10, Math.floor(cap + 1e-6)));
 /** 每張保障的賠付上限，下單前要看得到。 */
-export const maxPay = (notional) => (notional > 0 ? $t('最多賠名目的 {0}%，這筆是 {1}。超過的差額由你承擔', POOL.coverMax * 100, usd(notional * POOL.coverMax)) : $t('最多賠名目的 {0}%。超過的差額由你承擔', POOL.coverMax * 100));
+export const maxPay = (notional, sheet = false) => (notional > 0 ? sheet ? $t('最多賠名目的 {0}%，這筆是 {1}。超過的差額由你承擔##sheet', POOL.coverMax * 100, usd(notional * POOL.coverMax)) : $t('最多賠名目的 {0}%，這筆是 {1}。超過的差額由你承擔', POOL.coverMax * 100, usd(notional * POOL.coverMax)) : $t('最多賠名目的 {0}%。超過的差額由你承擔', POOL.coverMax * 100));
 /** 池子目前的狀態，風險頁與數據頁共用。rows：[名稱, 已用, 上限]。 */
 export function poolStat(e, acct) {
   const s = e.s, f = s.flags, b = e.capBase() * e.half(), nav = e.nav(), u = e.coverUsage(), net = (m) => e.userNet(m) * (e.px(m) ?? 0), nt = (d) => e.open((x) => x.side === d).reduce((a, x) => a + x.qty * (e.px(x.mkt) ?? x.entry), 0);

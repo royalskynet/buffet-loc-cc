@@ -3,9 +3,9 @@
 // 記帳方式：每份價格 px 直接保存。幣價漲跌、買賣費與盈餘由全部份數按比例分；當日的經營淨虧損依序由
 // 緩衝層 → 自有資金（註銷份數，不動每份價格）→ 外部持有人承擔。當日虧損回補時照相反順序還回去，
 // 所以價格來回跳動不會讓任何一方白拿或白付。每日 08:00 把這一天的結果定案，緩衝層實際撥款。
-import { M } from './msg.js?v=14';
-import { P } from './params.js?v=14';
-import { r6 } from './pricing.js?v=14';
+import { M } from './msg.js?v=15';
+import { P } from './params.js?v=15';
+import { r6 } from './pricing.js?v=15';
 const EPS = 1e-9, sum = (a, f) => a.reduce((s, x) => s + f(x), 0), nextDay = (t) => (Math.floor(t / P.DAY) + 1) * P.DAY;
 export const LP = { protocolCut: .25, acctCap: .02 };
 /** 每份損益的來源；相加等於每份價格的變動。 */
