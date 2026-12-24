@@ -1,4 +1,28 @@
 /* Tulip indicator card */
+.tulip-fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.tulip-fold > summary::-webkit-details-marker { display: none; }
+
+.tulip-fold > summary:focus-visible {
+  outline: 2px solid var(--accent, #d97757);
+  outline-offset: 4px;
+}
+
+.tulip-fold-icon {
+  flex: none;
+  color: var(--accent-text, #a84b2c);
+  transition: transform 170ms ease;
+}
+
+.tulip-fold[open] .tulip-fold-icon { transform: rotate(180deg); }
+
 .tulip-card {
   gap: 10px;
 }
@@ -223,6 +247,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .tulip-needle,
+  .tulip-fold-icon,
   .tulip-bar-fill {
     transition: none;
   }
