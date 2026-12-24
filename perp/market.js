@@ -4,7 +4,7 @@
 import { getJson } from './core/feed.js';
 const REST = 'https://fapi.binance.com', WS = 'wss://fstream.binance.com/';
 /** 多久沒更新就標「已延遲」（毫秒）。 */
-export const LATE = { book: 6000, trades: 12_000, tick: 12_000, prem: 12_000, oi: 45_000, ratio: 300_000 };
+export const LATE = { book: 6000, trades: 12_000, tick: 12_000, prem: 12_000, oi: 45_000, ratio: 300_000, fund: 9 * 3_600_000, spark: 1_200_000 };
 const num = (l) => l.map(([p, q]) => [+p, +q]);
 
 // ---- 純函式：把 REST 與即時訊息轉成同一種格式 ----
@@ -15,6 +15,7 @@ export const norm = {
   tick: (x) => ({ chg: +(x.priceChangePercent ?? x.P) / 100, high: +(x.highPrice ?? x.h), low: +(x.lowPrice ?? x.l), vol: +(x.quoteVolume ?? x.q) }),
   prem: (x) => ({ mark: +(x.markPrice ?? x.p), index: +(x.indexPrice ?? x.i), rate: +(x.lastFundingRate ?? x.r), next: x.nextFundingTime ?? x.T }),
   oi: (x) => ({ qty: +x.openInterest }), ratio: (l) => ({ long: +l[0].longAccount, short: +l[0].shortAccount, ratio: +l[0].longShortRatio }),
+  fund: (l) => l.map((x) => ({ t: x.fundingTime, rate: +x.fundingRate })).sort((a, b) => a.t - b.t), spark: (l) => l.map((x) => +x[4]),
 };
 /** 前 n 檔與累計量；從最靠近成交價的一檔開始。 */
 export const ladder = (levels, n = 10) => { let sum = 0; return levels.slice(0, n).map(([px, q]) => ({ px, q, sum: (sum += q) })); };
@@ -35,7 +36,7 @@ export class Market {
       this.liveAt = Date.now(); if (d.e === 'aggTrade') this.trade(mkt, norm.agg(d)); else if (d.e === '24hrTicker') this.put(mkt, 'tick', norm.tick(d)); else if (d.e === 'markPriceUpdate') this.put(mkt, 'prem', norm.prem(d));
       else if (d.e === 'kline') { const k = d.k; this.onBar(mkt, tf, [k.t, k.o, k.h, k.l, k.c, k.v]); }
     });
-    if (!swap) return; clearInterval(this.poll); let n = 0; const run = () => { if (!document.hidden) this.rest(mkt, n++); }; run(); this.poll = setInterval(run, 5000); setTimeout(() => { if (this.mkt === mkt && Object.keys(norm).some((k) => k !== 'agg' && !this.d[mkt][k])) this.snap(); }, 4000);
+    if (!swap) return; clearInterval(this.poll); let n = 0; const run = () => { if (!document.hidden) this.rest(mkt, n++); }; run(); this.poll = setInterval(run, 5000); setTimeout(() => { if (this.mkt === mkt && Object.keys(norm).some((k) => !['agg', 'spark'].includes(k) && !this.d[mkt][k])) this.snap(); }, 4000);
   }
   trade(m, x) { const c = this.d[m].trades, l = c && !c.snap ? c.v : []; if (!l.length || x.id > l[0].id) this.put(m, 'trades', [x, ...l].slice(0, 40)); }
   /** 首次載入，以及即時連線中斷時的備援；未平倉量與多空比只有這個來源。 */
@@ -43,8 +44,10 @@ export class Market {
     const q = `symbol=${m}USDC`, need = (k) => this.state(m, k) !== 'live', job = (k, url, f = norm[k]) => getJson(REST + url, {}, 1).then((x) => { if (k === 'trades') { const v = f(x), c = this.d[m].trades, top = v[0]?.id ?? 0; this.put(m, k, [...(c && !c.snap ? c.v.filter((y) => y.id > top) : []), ...v].slice(0, 40)); } else this.put(m, k, f(x)); }).catch(() => { if (!this.d[m][k]) this.snap(); });
     if (need('book')) job('book', `/fapi/v1/depth?${q}&limit=20`); if (n === 0 || need('trades')) job('trades', `/fapi/v1/trades?${q}&limit=40`);
     if (need('tick')) job('tick', `/fapi/v1/ticker/24hr?${q}`); if (need('prem')) job('prem', `/fapi/v1/premiumIndex?${q}`);
-    if (n % 3 === 0 || need('oi')) job('oi', `/fapi/v1/openInterest?${q}`); if (n % 12 === 0 || need('ratio')) job('ratio', `/futures/data/globalLongShortAccountRatio?${q}&period=5m&limit=1`);
+    if (n % 3 === 0 || need('oi')) job('oi', `/fapi/v1/openInterest?${q}`); if (n % 12 === 0 || need('ratio')) job('ratio', `/futures/data/globalLongShortAccountRatio?${q}&period=5m&limit=1`); if (n % 60 === 0) job('fund', `/fapi/v1/fundingRate?${q}&limit=21`);
   }
+  /** 市場選單：兩個市場的 24 小時走勢與漲跌；一分鐘內不重讀。 */
+  peek() { if (Date.now() - (this.peekAt ?? 0) < 60_000) return; this.peekAt = Date.now(); for (const m of ['BTC', 'ETH']) for (const [k, u] of [['spark', '/fapi/v1/klines?interval=15m&limit=96&'], ['tick', '/fapi/v1/ticker/24hr?']]) if (k === 'spark' || m !== this.mkt) getJson(`${REST}${u}symbol=${m}USDC`, {}, 1).then((x) => this.put(m, k, norm[k](x))).catch(() => { this.peekAt = 0; this.snap(); }); }
   open(g, path, streams, h, tries = 0) {
     if (g !== this.gen) return; const w = new WebSocket(`${WS}${path}/stream?streams=${streams.join('/')}`); this.ws.push(w); let last = Date.now();
     const dog = setInterval(() => { if (Date.now() - last > 20_000) w.close(); }, 5000); // 連線還在但沒有資料：重連
@@ -53,5 +56,5 @@ export class Market {
   }
   /** 隨站快照：真實歷史資料，標日期；只在沒有即時資料時補上。 */
   snapFile() { return this.sf ??= getJson('/perp/snapshot.json', {}, 2).catch(() => { this.sf = null; return null; }); }
-  async snap() { const s = await this.snapFile(); if (s) for (const m of ['BTC', 'ETH']) for (const [k, v] of Object.entries(s.markets[m].show)) this.put(m, k, v, s.at); return s; }
+  async snap() { const s = await this.snapFile(); if (s) for (const m of ['BTC', 'ETH']) { for (const [k, v] of Object.entries(s.markets[m].show)) this.put(m, k, v, s.at); this.put(m, 'spark', s.markets[m].klines['15m'].slice(-96).map((x) => x[4]), s.at); } return s; }
 }

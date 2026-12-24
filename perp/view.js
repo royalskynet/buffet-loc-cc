@@ -1,9 +1,14 @@
 // 介面用的純函式：只讀引擎狀態，不改任何規則。可在 Node 測試。
-import { P } from './core/params.js';
+import { P, BACKTEST } from './core/params.js';
 import { worstCase } from './core/pricing.js';
 
 export const SIDE = { 1: '做多', '-1': '做空' };
 export const WHY = { user: '主動平倉', stop: '一般止損', notRevived: '沒有回來，以止損價結束', gaveUp: '放棄，以止損價結束', secondStop: '復活後再碰止損，以止損價結束', liquidation: '清算', adl: '自動減倉' };
+/** 復活後又碰止損的比例：有回放資料就寫實際筆數，資料更新時文字跟著變；沒有資料才用歷史回測的最低值。 */
+export function retouchNote(d) {
+  if (d?.revived >= 5) return `近期 ${d.revived} 次復活，${d.retouch} 次又碰止損`;
+  const low = Math.min(...Object.values(BACKTEST).flatMap((m) => Object.values(m).map((x) => x.retouch))); return `歷史回測中，復活後至少 ${Math.floor(low * 100)}% 會再碰止損`;
+}
 export const usd = (x, d = 2) => (x < 0 ? '-$' : '$') + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 /** 盈虧一律帶正負號，不只靠顏色。 */
 export const signed = (x) => (Math.abs(x) < .005 ? '$0.00' : (x > 0 ? '+' : '') + usd(x));
@@ -63,3 +68,13 @@ export function focusOf(e, acct, mkt, want) {
 }
 /** 任意時間換成 K 線的（可帶小數）位置；中心在整數，所以減 0.5。 */
 export const logicalAt = (t, first, step) => (t - first) / step - .5;
+
+/** 倉位結束後的帳：價差、開平倉費、復活費與合計（都是正數代表損失）。 */
+export function lossOf(p) { const move = -p.pnl, fees = p.fees, revive = p.cover?.feePaid ?? 0; return { move, fees, revive, total: move + fees + revive }; }
+/** 手機首屏下半部要顯示哪一種狀態。seen：使用者按過「知道了」的倉位。 */
+export function stateOf(p, seen) {
+  if (!p) return 'empty'; if (p.status === 'waiting') return 'wait'; if (p.status !== 'closed') return p.cover?.status === 'revived' ? 'revived' : 'hold';
+  return p.id !== seen && ['secondStop', 'notRevived', 'gaveUp'].includes(p.why) ? 'ended' : 'empty';
+}
+/** 等待判定的位置條：價格在止損價哪一邊，0 到 100，中間是止損價；一格是止損價的 0.15%。 */
+export const gauge = (p, cur) => Math.max(3, Math.min(97, 50 + (cur - p.stop) / (p.stop * .0015) * 50));
