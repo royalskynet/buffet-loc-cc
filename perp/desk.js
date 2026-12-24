@@ -1,13 +1,13 @@
 // 桌面版畫面（寬度 1000px 以上），版面照 uiux-desktop-v4。只負責顯示與操作；規則、金額與判定都來自引擎。
 // 做法和 phone.js 相同：用樣板產生整頁 HTML，再只改有變動的節點；所有外來文字都先經過 esc()。
-import { BRAND, logo } from './brand.js?v=12';
-import { P, BACKTEST } from './core/params.js?v=12';
-import { closeInfo, closedPnl, SIDE, WHY, usd, signed, px, pct, dur, ctaText, coverRate, compare, blockReason, gapOf, overlayOf, focusOf, draft, liqPrice, retouchNote, lossOf, stateOf, feeCap, tpBad, tpGain, orderRows, amts, maxPay } from './view.js?v=12';
-import { ladder, spreadOf, big } from './market.js?v=12';
-import { overlay as replayOverlay, group } from './replay.js?v=12';
-import { clean, restore } from './indicators.js?v=12';
-import { morph, esc, i, fx, hm, hms, mdhm, tone, chgOf } from './phone.js?v=12';
-import { $t, tr, live, text } from './i18n.js?v=12';
+import { BRAND, logo } from './brand.js?v=13';
+import { P, BACKTEST } from './core/params.js?v=13';
+import { closeInfo, closedPnl, SIDE, WHY, usd, signed, px, pct, dur, ctaText, coverRate, compare, blockReason, gapOf, overlayOf, focusOf, draft, liqPrice, retouchNote, lossOf, stateOf, feeCap, tpBad, tpGain, orderRows, amts, maxPay } from './view.js?v=13';
+import { ladder, spreadOf, big } from './market.js?v=13';
+import { overlay as replayOverlay, group } from './replay.js?v=13';
+import { clean, restore } from './indicators.js?v=13';
+import { morph, esc, i, fx, hm, hms, mdhm, tone, chgOf } from './phone.js?v=13';
+import { $t, tr, live, text } from './i18n.js?v=13';
 
 const TFS = live(() => ([['1m', $t('1 分')], ['5m', $t('5 分')], ['15m', $t('15 分')], ['1h', $t('1 時')]]));
 const NOTICE = '/perp/vendor/lightweight-charts-5.4.0/NOTICE.txt', TV = 'https://www.tradingview.com/', M = 60_000;

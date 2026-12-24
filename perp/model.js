@@ -1,6 +1,6 @@
 // 把真引擎的狀態整理成畫面要用的一份資料 L。這裡只讀，不改帳；沒有紀錄就是 0 或空，不補示意數字。
-import { P } from './core/params.js?v=12';
-import { $t, live } from './i18n.js?v=12';
+import { P } from './core/params.js?v=13';
+import { $t, live } from './i18n.js?v=13';
 
 const DAY = P.DAY, FEE = .0006, WAIT = 30 * DAY, BK = ['btc', 'eth', 'rev'], sum = (a, k = 'sh') => a.reduce((x, y) => x + y[k], 0);
 export const c2 = (x) => Math.round((x + Math.sign(x) * 1e-9) * 100) / 100;

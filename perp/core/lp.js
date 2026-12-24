@@ -1,8 +1,8 @@
 // 外部 LP 排隊存提（PRD 6.5、6.3）。只在模擬使用；正式環境預設關閉，任何地區都不放行。
 // 規則：買入與賣出都按「下一個每日 NAV」成交；現金不足按比例分批；自有資金先承擔虧損。
-import { M } from './msg.js?v=12';
-import { P } from './params.js?v=12';
-import { r6 } from './pricing.js?v=12';
+import { M } from './msg.js?v=13';
+import { P } from './params.js?v=13';
+import { r6 } from './pricing.js?v=13';
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
 export const LP = { protocolCut: .25, acctCap: .02 };
 
