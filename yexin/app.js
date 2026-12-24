@@ -1,0 +1,3575 @@
+(function (root) {
+  'use strict';
+
+  function splitNovel(text) {
+    const source = String(text || '');
+    const parts = [];
+    let cursor = 0;
+
+    function push(type, value) {
+      if (value) {
+        parts.push({ type: type, text: value });
+      }
+    }
+
+    while (cursor < source.length) {
+      const open = source.indexOf('「', cursor);
+      if (open === -1) {
+        push('narration', source.slice(cursor));
+        break;
+      }
+
+      const close = source.indexOf('」', open + 1);
+      if (close === -1) {
+        push('narration', source.slice(cursor));
+        break;
+      }
+
+      push('narration', source.slice(cursor, open));
+      push('dialogue', source.slice(open, close + 1));
+      cursor = close + 1;
+    }
+
+    return parts;
+  }
+
+  // delta < 0 是往上滑（往下捲），delta > 0 是往下滑（往上捲）。
+  function canScrollStory(scrollTop, clientHeight, scrollHeight, delta) {
+    return delta < 0 ? scrollTop + clientHeight < scrollHeight - 1 : scrollTop >= 1;
+  }
+
+  // 把『』手寫字切出來，其餘文字照原順序保留。
+  // 單行照舊配對；跨行時中間不可再有『，免得沒收尾的『吃掉後面的紙條。
+  function splitNotes(source) {
+    return String(source || '').split(/(『[^』\n]*』|『[^『』]*』)/).filter(Boolean)
+      .map((text) => ({ note: text.charAt(0) === '『' && text.charAt(text.length - 1) === '』', text: text }));
+  }
+
+  // 已開的信紙排在前面，上鎖的信封排在後面。
+  function lettersFirst(entries) {
+    return entries.slice().sort((a, b) => Number(Boolean(a.locked)) - Number(Boolean(b.locked)));
+  }
+
+  root.splitNovel = splitNovel;
+  root.splitNotes = splitNotes;
+  root.lettersFirst = lettersFirst;
+  root.canScrollStory = canScrollStory;
+
+  if (!root.document) {
+    return;
+  }
+
+  const doc = root.document;
+  const live = Boolean(root.COMPANION_LIVE);
+  const closedText = '內測版尚未開放';
+  const app = doc.getElementById('app');
+  const announcer = doc.getElementById('announcer');
+  const svgNs = 'http:' + '//www.w3.org/2000/svg';
+  const draftKey = 'aic-web-ui.create-draft.v1';
+  const settingsKey = 'aic-web-ui.settings.v1';
+  const settings = readSettings();
+  const personaKey = 'aic-web-ui.persona.v1';
+  const savedKey = 'aic-web-ui.saved-replies.v1';
+  const pinnedKey = 'aic-web-ui.pinned-chats.v1';
+  const hiddenKey = 'aic-web-ui.hidden-chats.v1';
+  const memoryStore = {};
+  const menuSync = new Map();
+  let openedMenu = null;
+  let openedDialog = null;
+
+  const state = {
+    renderToken: 0,
+    cast: null,
+    castPromise: null,
+    collections: null,
+    collectionsPromise: null,
+    homeTab: 'recommend',
+    homeSegment: 'latest',
+    homeQuery: '',
+    homeTag: '',
+    menuOpen: false,
+    searchOpen: false,
+    feedTab: 'recommend',
+    feedIndex: 0,
+    feedSuggestionOpen: false,
+    feedDrafts: {},
+    diaryRead: {},
+    artStatus: {},
+    shownRoute: null,
+    refocus: false,
+    chatStick: false,
+    chatJump: false,
+    chatReading: {},
+    chatSuggestionOpen: {},
+    suggestions: {},
+    suggestionPromises: {},
+    chatThreads: {},
+    chatThreadPromises: {},
+    chatDrafts: {},
+    repairOpen: {},
+    affinityData: {},
+    affinityPromises: {},
+    diaryData: {},
+    diaryPromises: {},
+    memoryData: {},
+    memoryPromises: {},
+    memoryTab: 'facts',
+    memorySearchOpen: false,
+    memoryQuery: '',
+    memoryEditing: null,
+    memoryDeleteId: null,
+    meTab: 'public',
+    favorites: {},
+    rankTab: 'heat',
+    walletTab: 'spent',
+    rewardTab: 'daily',
+    createStep: 0,
+    draftClearAsk: false,
+    draftCleared: false,
+    wallet: null
+  };
+
+  function readSettings() {
+    let stored = {};
+    try {
+      stored = JSON.parse(root.localStorage.getItem(settingsKey) || '{}') || {};
+    } catch (error) {
+      // 讀不到時用預設值。
+    }
+    return {
+      textSize: stored.textSize === 'small' || stored.textSize === 'large' ? stored.textSize : 'medium',
+      reduceMotion: stored.reduceMotion === true
+    };
+  }
+
+  function applySettings() {
+    doc.documentElement.dataset.reduceMotion = String(settings.reduceMotion);
+  }
+
+  function saveSettings() {
+    applySettings();
+    try {
+      root.localStorage.setItem(settingsKey, JSON.stringify(settings));
+    } catch (error) {
+      // 無法寫入時只在這次瀏覽有效。
+    }
+  }
+
+  // 讀不到或內容壞掉時回傳 null；寫入失敗時退回記憶體。
+  function readStore(name) {
+    try {
+      return JSON.parse(name in memoryStore ? memoryStore[name] : root.localStorage.getItem(name));
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function writeStore(name, value) {
+    const text = JSON.stringify(value);
+    try {
+      root.localStorage.setItem(name, text);
+      delete memoryStore[name];
+      return true;
+    } catch (error) {
+      memoryStore[name] = text;
+      return false;
+    }
+  }
+
+  function asObject(value) {
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  }
+
+  function stringList(value) {
+    return Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [];
+  }
+
+  function toggleInList(name, item, on) {
+    const list = stringList(readStore(name)).filter((other) => other !== item);
+    if (on) {
+      list.push(item);
+    }
+    writeStore(name, list);
+  }
+
+  function savedReplies(key) {
+    return stringList(asObject(readStore(savedKey))[key]);
+  }
+
+  function setReplySaved(key, text, saved) {
+    const all = asObject(readStore(savedKey));
+    const list = stringList(all[key]).filter((item) => item !== text);
+    if (saved) {
+      list.push(text);
+    }
+    all[key] = list;
+    writeStore(savedKey, all);
+    app.querySelectorAll('.save-button').forEach((button) => {
+      if (button.replyText === text) {
+        markSaveButton(button, saved);
+      }
+    });
+  }
+
+  function markSaveButton(button, saved) {
+    button.textContent = saved ? '已收藏' : '收藏';
+    button.setAttribute('aria-pressed', String(saved));
+  }
+
+  function saveButton(key, text) {
+    const button = el('button', 'copy-button save-button');
+    button.type = 'button';
+    button.replyText = text;
+    markSaveButton(button, savedReplies(key).indexOf(text) !== -1);
+    button.addEventListener('click', () => {
+      setReplySaved(key, text, button.getAttribute('aria-pressed') !== 'true');
+    });
+    return button;
+  }
+
+  function el(tagName, className, text) {
+    const node = doc.createElement(tagName);
+    if (className) {
+      node.className = className;
+    }
+    if (text !== undefined && text !== null) {
+      node.textContent = String(text);
+    }
+    return node;
+  }
+
+  function icon(name) {
+    const svg = doc.createElementNS(svgNs, 'svg');
+    svg.setAttribute('class', 'icon');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+
+    const paths = {
+      menu: ['M4 7h16', 'M4 12h16', 'M4 17h16'],
+      search: ['M10.7 5a5.7 5.7 0 1 0 0 11.4 5.7 5.7 0 0 0 0-11.4z', 'M15 15l4.7 4.7'],
+      heart: ['M12 20s-7.2-4.5-9.1-9C1.7 8.2 3.5 5 6.6 5c2 0 3.7 1 4.9 2.8C12.6 6 14.3 5 16.3 5c3.1 0 4.9 3.2 3.7 6-1.9 4.5-8 9-8 9z'],
+      comment: ['M5 6.5A3.5 3.5 0 0 1 8.5 3h7A3.5 3.5 0 0 1 19 6.5v5a3.5 3.5 0 0 1-3.5 3.5H12l-4.8 4v-4H8.5A3.5 3.5 0 0 1 5 11.5z'],
+      clock: ['M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z', 'M12 8v4.4l3 1.8'],
+      rank: ['M5 20v-7h4v7', 'M10 20V5h4v15', 'M15 20v-9.5h4V20', 'M4 20h16'],
+      flame: ['M12 3.5c.6 3.2 5.5 5 5.5 10a5.5 5.5 0 0 1-11 0c0-2.2 1.2-3.6 2.3-4.9.4 1.4 1 2 1.7 2.2C10.2 8.2 10.6 5.5 12 3.5z'],
+      next: ['M9 5l7 7-7 7'],
+      send: ['M12 19V5', 'M6 11l6-6 6 6'],
+      sparkle: ['M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z', 'M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z'],
+      plus: ['M12 5v14', 'M5 12h14'],
+      back: ['M15 5l-7 7 7 7'],
+      close: ['M6 6l12 12', 'M18 6L6 18'],
+      lock: ['M8 10V8a4 4 0 0 1 8 0v2', 'M6.5 10h11v10h-11z'],
+      gift: ['M4 9h16v11H4z', 'M12 9v11', 'M3 6h18v3H3z', 'M12 6c-2.5 0-4-1.2-4-2.5C8 2 9.5 1.5 10.5 2.2c1 .7 1.5 2.2 1.5 3.8 0-1.6.5-3.1 1.5-3.8C14.5 1.5 16 2 16 3.5 16 4.8 14.5 6 12 6z'],
+      compass: ['M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z', 'M15.5 8.5l-2 5-5 2 2-5z'],
+      user: ['M12 11a3.7 3.7 0 1 0 0-7.4A3.7 3.7 0 0 0 12 11z', 'M5 20a7 7 0 0 1 14 0'],
+      image: ['M4 5h16v14H4z', 'M8 10a1.6 1.6 0 1 0 0-3.2A1.6 1.6 0 0 0 8 10z', 'M4 17l4.5-4.5 3 3L16 11l4 4'],
+      pen: ['M5 19l.8-3.8L15.5 5.5l3 3L8.8 18.2z', 'M14 7l3 3'],
+      refresh: ['M19 12a7 7 0 1 1-2.1-5', 'M19 4v5h-5'],
+      trophy: ['M8 4h8v5a4 4 0 0 1-8 0z', 'M8 6H5a3 3 0 0 0 3.5 4', 'M16 6h3a3 3 0 0 1-3.5 4', 'M12 13v4', 'M8 20h8'],
+      wallet: ['M4 7h16v12H4z', 'M4 7l12-3v3', 'M15 13h2'],
+      gear: ['M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M12 3v3', 'M12 18v3', 'M3 12h3', 'M18 12h3', 'M5.6 5.6l2.2 2.2', 'M16.2 16.2l2.2 2.2', 'M18.4 5.6l-2.2 2.2', 'M7.8 16.2l-2.2 2.2']
+    };
+
+    (paths[name] || paths.sparkle).forEach((d) => {
+      const path = doc.createElementNS(svgNs, 'path');
+      path.setAttribute('d', d);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', 'currentColor');
+      path.setAttribute('stroke-width', '1.8');
+      path.setAttribute('stroke-linecap', 'round');
+      path.setAttribute('stroke-linejoin', 'round');
+      svg.appendChild(path);
+    });
+
+    return svg;
+  }
+
+  function iconButton(label, iconName, className) {
+    const button = el('button', className || 'icon-button');
+    button.type = 'button';
+    button.setAttribute('aria-label', label);
+    button.appendChild(icon(iconName));
+    return button;
+  }
+
+  function portrait(character, half) {
+    const key = character.key;
+    const slot = half ? key + '-stage' : key;
+    const wrapper = el('div', 'portrait portrait--' + key);
+    wrapper.appendChild(el('span', 'portrait-initial', character.name.slice(0, 1)));
+    if (state.artStatus[slot] === 'missing') {
+      wrapper.classList.add('portrait--missing');
+      return wrapper;
+    }
+    // 圖片載入成功才放進畫面，缺檔時不會出現破圖圖示。
+    const image = doc.createElement('img');
+    image.className = 'portrait-image';
+    image.alt = character.name + '立繪';
+    const show = () => {
+      wrapper.classList.add('portrait--loaded');
+      wrapper.appendChild(image);
+    };
+    image.addEventListener('load', () => {
+      state.artStatus[slot] = 'ready';
+      show();
+    });
+    image.addEventListener('error', () => {
+      state.artStatus[slot] = 'missing';
+      wrapper.classList.add('portrait--missing');
+    });
+    image.src = half ? 'assets/' + key + '-stage.jpg' : 'assets/' + key + '-base.jpg';
+    if (state.artStatus[slot] === 'ready') {
+      show();
+    }
+    return wrapper;
+  }
+
+  // 眼線對齊裁切：五個數字跟著角色資料走，版位的值留在 CSS。
+  function r2Art(character, lazy, half) {
+    const art = el('div', 'r2-art');
+    const crop = half ? character.stage : character.art;
+    const names = { eyeX: '--eye-x', eyeY: '--eye-y', crown: '--crown', chin: '--chin', ar: '--ar' };
+    Object.keys(names).forEach((name) => art.style.setProperty(names[name], String(crop[name])));
+    const key = character.key;
+    const image = el('img');
+    image.alt = '';
+    if (lazy) {
+      image.loading = 'lazy';
+    }
+    image.addEventListener('error', () => image.remove());
+    image.src = 'assets/' + key + (half ? '-stage.jpg' : '-base.jpg');
+    art.appendChild(image);
+    return art;
+  }
+
+  function announce(text) {
+    if (announcer) {
+      announcer.textContent = '';
+      root.setTimeout(() => {
+        announcer.textContent = text;
+      }, 20);
+    }
+  }
+
+  let waitTimer = null;
+  let toastTimer = null;
+  let toast = null;
+
+  function showToast(text) {
+    if (!toast) {
+      toast = el('div', 'toast');
+      doc.body.appendChild(toast);
+    }
+    toast.textContent = text;
+    toast.hidden = false;
+    announce(text);
+    root.clearTimeout(toastTimer);
+    toastTimer = root.setTimeout(() => {
+      toast.hidden = true;
+    }, 2500);
+  }
+
+  function closeMenu(restore) {
+    if (!openedMenu) {
+      return;
+    }
+    const menu = openedMenu;
+    openedMenu = null;
+    menuSync.clear();
+    menu.node.remove();
+    const trigger = menu.findTrigger();
+    if (trigger) {
+      trigger.setAttribute('aria-expanded', 'false');
+      if (restore) {
+        trigger.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  // 聊天頁重繪後，仍開著的選單要跟上新的按鈕與回覆狀態。
+  function syncMenu() {
+    if (!openedMenu) {
+      return;
+    }
+    const trigger = openedMenu.findTrigger();
+    if (trigger) {
+      trigger.setAttribute('aria-expanded', 'true');
+    }
+    menuSync.forEach((disabled, entry) => {
+      entry.setAttribute('aria-disabled', String(disabled()));
+    });
+  }
+
+  // 選單掛在 body 上，聊天頁重繪時不會被清掉。
+  function openMenu(label, findTrigger, items) {
+    closeMenu(false);
+    const trigger = findTrigger();
+    const node = el('div', 'popup-menu');
+    node.setAttribute('role', 'menu');
+    node.setAttribute('aria-label', label);
+    items.forEach((item) => {
+      const entry = el(item.href ? 'a' : 'button', 'popup-item', item.text);
+      if (item.href) {
+        entry.href = item.href;
+      } else {
+        entry.type = 'button';
+      }
+      entry.setAttribute('role', 'menuitem');
+      entry.tabIndex = -1;
+      if (item.disabled) {
+        entry.setAttribute('aria-disabled', String(item.disabled()));
+        menuSync.set(entry, item.disabled);
+      }
+      entry.addEventListener('click', (event) => {
+        event.preventDefault();
+        if (item.disabled && item.disabled()) {
+          return;
+        }
+        closeMenu(true);
+        if (item.href) {
+          root.location.hash = item.href;
+        } else {
+          item.run();
+        }
+      });
+      node.appendChild(entry);
+    });
+    node.addEventListener('keydown', (event) => {
+      const entries = Array.from(node.children);
+      const index = entries.indexOf(doc.activeElement);
+      const next = {
+        ArrowDown: (index + 1) % entries.length,
+        ArrowUp: (index + entries.length - 1) % entries.length,
+        Home: 0,
+        End: entries.length - 1
+      }[event.key];
+      if (next !== undefined) {
+        event.preventDefault();
+        entries[next].focus();
+      } else if (event.key === ' ') {
+        event.preventDefault();
+        doc.activeElement.click();
+      } else if (event.key === 'Tab') {
+        closeMenu(true);
+      }
+    });
+    doc.body.appendChild(node);
+    openedMenu = { node: node, findTrigger: findTrigger };
+    trigger.setAttribute('aria-expanded', 'true');
+
+    const rect = trigger.getBoundingClientRect();
+    const width = node.offsetWidth;
+    const height = node.offsetHeight;
+    const clamp = (value, max) => Math.max(8, Math.min(value, max));
+    const top = rect.bottom + 6 + height <= root.innerHeight - 8 ? rect.bottom + 6 : rect.top - 6 - height;
+    node.style.left = clamp(rect.right - width, root.innerWidth - width - 8) + 'px';
+    node.style.top = clamp(top, root.innerHeight - height - 8) + 'px';
+    node.firstElementChild.focus({ preventScroll: true });
+  }
+
+  function menuButton(className, text, findTrigger, open) {
+    const button = el('button', className, text);
+    button.type = 'button';
+    button.setAttribute('aria-haspopup', 'menu');
+    button.setAttribute('aria-expanded', 'false');
+    button.addEventListener('click', () => {
+      if (openedMenu && openedMenu.findTrigger() === button) {
+        closeMenu(true);
+      } else {
+        open();
+      }
+    });
+    return button;
+  }
+
+  function closeDialog(restore) {
+    if (!openedDialog) {
+      return;
+    }
+    openedDialog.remove();
+    openedDialog = null;
+    app.inert = false;
+    sideNav.inert = false;
+    const more = app.querySelector('.more-button');
+    if (restore && more) {
+      more.focus({ preventScroll: true });
+    }
+  }
+
+  function openDialog(title, build) {
+    closeDialog(false);
+    const overlay = el('div', 'dialog-overlay');
+    const box = el('div', 'dialog');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', 'dialog-title');
+    box.tabIndex = -1;
+    const heading = el('h2', 'dialog-title', title);
+    heading.id = 'dialog-title';
+    box.appendChild(heading);
+    const body = el('div', 'dialog-body');
+    box.appendChild(body);
+    overlay.appendChild(box);
+    doc.body.appendChild(overlay);
+    openedDialog = overlay;
+    app.inert = true;
+    sideNav.inert = true;
+    build(body);
+    focusDialog();
+  }
+
+  function dialogFocusables() {
+    return Array.from(openedDialog.querySelectorAll(focusSelector)).filter((node) => !node.disabled);
+  }
+
+  function focusDialog() {
+    (dialogFocusables()[0] || openedDialog.firstElementChild).focus();
+  }
+
+  function dialogActions(parent, buttons) {
+    const actions = el('div', 'dialog-actions');
+    buttons.forEach(([text, className, run]) => {
+      const button = el('button', className, text);
+      button.type = 'button';
+      button.addEventListener('click', run);
+      actions.appendChild(button);
+    });
+    parent.appendChild(actions);
+  }
+
+  function openPersona(key) {
+    const stored = asObject(readStore(personaKey));
+    const own = asObject(stored.byCharacter)[key];
+    const current = asObject(own || stored.shared);
+    openDialog('主控設定', (body) => {
+      body.appendChild(el('p', 'form-note', live ? '他會參考這份設定。所有角色共用。'
+        : '內測版先存在這台裝置。接上真的 AI 後，他才會照這份設定認識妳。'));
+      const field = (label, id, input, max, value) => {
+        const wrap = el('div', 'field');
+        const labelRow = el('label', 'field-label', label);
+        labelRow.setAttribute('for', id);
+        input.id = id;
+        input.maxLength = max;
+        input.value = typeof value === 'string' ? value.slice(0, max) : '';
+        wrap.appendChild(labelRow);
+        wrap.appendChild(input);
+        body.appendChild(wrap);
+        return input;
+      };
+      const name = field('妳的稱呼', 'persona-name', el('input', 'text-input'), live ? 20 : 15, live ? '' : current.name);
+      const about = field('關於妳', 'persona-about', el('textarea', 'textarea'), 500, live ? '' : current.about);
+      if (live) {
+        let loaded = false;
+        dialogActions(body, [
+          ['取消', 'secondary-button', () => closeDialog(true)],
+          ['儲存', 'primary-button', () => {
+            // 舊設定還沒讀到前不存，免得用空白蓋掉。
+            if (!loaded) {
+              return;
+            }
+            root.api.saveProfile({ name: name.value.trim(), bio: about.value.trim() }).then(() => {
+              closeDialog(true);
+              showToast('已儲存');
+            }, (error) => showToast(error.message));
+          }]
+        ]);
+        root.api.profile().then((profile) => {
+          name.value = profile.name;
+          about.value = profile.bio;
+          loaded = true;
+        }, (error) => showToast(error.message));
+        return;
+      }
+      const scope = el('fieldset', 'dialog-scope');
+      scope.appendChild(el('legend', 'visually-hidden', '套用範圍'));
+      const radios = [['shared', '所有角色共用'], ['own', '只給這個角色']].map(([value, text]) => {
+        const label = el('label', 'settings-option');
+        const radio = doc.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'persona-scope';
+        radio.value = value;
+        radio.checked = value === (own ? 'own' : 'shared');
+        label.appendChild(radio);
+        label.appendChild(doc.createTextNode(text));
+        scope.appendChild(label);
+        return radio;
+      });
+      body.appendChild(scope);
+      dialogActions(body, [
+        ['取消', 'secondary-button', () => closeDialog(true)],
+        ['儲存', 'primary-button', () => {
+          const data = asObject(readStore(personaKey));
+          const byCharacter = asObject(data.byCharacter);
+          const value = { name: name.value.trim(), about: about.value.trim() };
+          if (radios[1].checked) {
+            byCharacter[key] = value;
+          } else {
+            data.shared = value;
+            delete byCharacter[key];
+          }
+          data.byCharacter = byCharacter;
+          const ok = writeStore(personaKey, data);
+          closeDialog(true);
+          showToast(ok ? '已儲存' : '無法寫入這台裝置，只在這次瀏覽有效');
+        }]
+      ]);
+    });
+  }
+
+  function openSavedReplies(key) {
+    openDialog('收藏夾', (body) => {
+      const draw = () => {
+        body.replaceChildren();
+        const items = savedReplies(key);
+        if (!items.length) {
+          body.appendChild(el('p', 'empty-text', '還沒有收藏'));
+        }
+        items.forEach((text) => {
+          const card = el('article', 'memory-card');
+          card.appendChild(el('p', 'saved-text', text));
+          dialogActions(card, [['移除', 'small-action', () => {
+            setReplySaved(key, text, false);
+            draw();
+            focusDialog();
+          }]]);
+          body.appendChild(card);
+        });
+        dialogActions(body, [['關閉', 'secondary-button', () => closeDialog(true)]]);
+      };
+      draw();
+    });
+  }
+
+  function openRewind(key) {
+    const thread = state.chatThreads[key];
+    openDialog('回溯', (body) => {
+      const list = () => {
+        body.replaceChildren();
+        const sent = thread.messages.filter((message) => message.role === 'user');
+        if (!sent.length) {
+          body.appendChild(el('p', 'empty-text', '還沒有可以回溯的訊息'));
+        }
+        sent.forEach((message) => {
+          const button = el('button', 'rewind-item', message.text);
+          button.type = 'button';
+          button.addEventListener('click', () => confirmRewind(message));
+          body.appendChild(button);
+        });
+        dialogActions(body, [['關閉', 'secondary-button', () => closeDialog(true)]]);
+      };
+      const confirmRewind = (message) => {
+        body.replaceChildren();
+        body.appendChild(el('p', 'saved-text', message.text));
+        body.appendChild(el('p', '', '這則之後的對話會移除，無法復原。'));
+        dialogActions(body, [
+          ['取消', 'secondary-button', () => {
+            list();
+            focusDialog();
+          }],
+          ['確認回溯', 'primary-button', () => {
+            const index = thread.messages.indexOf(message);
+            if (thread.pending || index === -1) {
+              return;
+            }
+            const apply = () => {
+              thread.messages.splice(index);
+              state.chatDrafts[key] = message.text;
+              state.repairOpen[key] = false;
+              thread.lastCost = '';
+            };
+            if (!live) {
+              apply();
+              closeDialog(true);
+              render();
+              return;
+            }
+            // 後端刪除指定訊息「之後」的內容，所以傳前一則的編號。
+            const previous = thread.messages.slice(0, index).filter((item) => item.id !== undefined).pop();
+            thread.pending = true;
+            closeDialog(true);
+            render();
+            root.api.rewind(key, previous.id).then(() => {
+              apply();
+              settleThread(key, thread);
+            }, (error) => {
+              showToast(error.message);
+              settleThread(key, thread);
+            });
+          }]
+        ]);
+        focusDialog();
+      };
+      list();
+    });
+  }
+
+  function moreButton(key) {
+    const find = () => app.querySelector('.more-button');
+    return menuButton('quick-key more-button', '更多', find, () => {
+      openMenu('更多', find, [
+        { text: '回溯', disabled: () => state.chatThreads[key].pending, run: () => openRewind(key) },
+        { text: '主控設定', run: () => openPersona(key) },
+        { text: '收藏夾', run: () => openSavedReplies(key) },
+        { text: '角色書', href: '#/character/' + key },
+        { text: '記憶', href: '#/memory/' + key },
+        { text: '心動日記', href: '#/diary/' + key }
+      ]);
+    });
+  }
+
+  doc.addEventListener('pointerdown', (event) => {
+    if (!openedMenu) {
+      return;
+    }
+    const trigger = openedMenu.findTrigger();
+    if (!openedMenu.node.contains(event.target) && !(trigger && trigger.contains(event.target))) {
+      closeMenu(false);
+    }
+  });
+
+  doc.addEventListener('keydown', (event) => {
+    if (event.isComposing) {
+      return;
+    }
+    if (event.key === 'Escape' && (openedMenu || openedDialog)) {
+      event.preventDefault();
+      if (openedMenu) {
+        closeMenu(true);
+      } else {
+        closeDialog(true);
+      }
+    } else if (event.key === 'Tab' && openedDialog) {
+      const nodes = dialogFocusables();
+      const index = nodes.indexOf(doc.activeElement);
+      const edge = event.shiftKey ? index <= 0 : index === -1 || index === nodes.length - 1;
+      if (edge && nodes.length) {
+        event.preventDefault();
+        nodes[event.shiftKey ? nodes.length - 1 : 0].focus();
+      }
+    }
+  });
+  root.addEventListener('resize', () => {
+    closeMenu(false);
+    setLift(app.querySelector('.chat-page'));
+  });
+  root.addEventListener('scroll', () => {
+    closeMenu(false);
+    markPast();
+  });
+
+  // 角色頁名字捲出畫面後，頁首改實色並顯示名字。
+  function markPast() {
+    const page = app.querySelector('.r2-profile-page');
+    if (page) {
+      page.classList.toggle('r2-past', page.querySelector('h1').getBoundingClientRect().bottom < 60);
+    }
+  }
+
+  // 手機閱讀狀態：舞台上移到眼睛停在頁首下方約 112px。
+  function setLift(page) {
+    const image = page && page.querySelector('.r2-stage img');
+    if (!image) {
+      return;
+    }
+    const eye = image.offsetTop + image.offsetHeight * Number(image.parentNode.style.getPropertyValue('--eye-y'));
+    page.style.setProperty('--lift', Math.min(0, 112 - eye) + 'px');
+  }
+
+  function setReading(key, scroll, on) {
+    const page = scroll.closest('.chat-page');
+    if (!page || root.matchMedia('(min-width: 1024px)').matches || page.classList.contains('r2-reading') === on) {
+      return;
+    }
+    const keep = scroll.scrollTop;
+    const before = parseFloat(root.getComputedStyle(scroll).paddingTop);
+    page.classList.toggle('r2-reading', on);
+    state.chatReading[key] = on;
+    scroll.scrollTop = on ? Math.max(1, keep + parseFloat(root.getComputedStyle(scroll).paddingTop) - before) : 0;
+  }
+
+  function placeChat(key, scroll, before) {
+    const page = scroll.closest('.chat-page');
+    setLift(page);
+    if (page.classList.contains('r2-waiting')) {
+      scroll.scrollTop = 0;
+      state.chatStick = false;
+      return;
+    }
+    const narrow = !root.matchMedia('(min-width: 1024px)').matches;
+    page.classList.toggle('r2-reading', narrow && Boolean(state.chatReading[key]));
+    // 只有開場白時停在開頭，讓玩家從第一行讀起。
+    const openingOnly = scroll.dataset.openingOnly === 'true';
+    const toBottom = !openingOnly && (!before || before.atBottom || state.chatStick);
+    scroll.scrollTop = toBottom ? scroll.scrollHeight : (before ? before.top : 0);
+    state.chatStick = false;
+    if (state.chatJump) {
+      // 新回覆到達：捲到使用者那則訊息，從回覆開頭讀起。
+      state.chatJump = false;
+      setReading(key, scroll, true);
+      const own = Array.from(scroll.querySelectorAll('.message--user')).pop();
+      if (own) {
+        scroll.scrollTop += own.getBoundingClientRect().top - scroll.getBoundingClientRect().top
+          - parseFloat(root.getComputedStyle(scroll).paddingTop) - 14;
+      }
+    } else if (scroll.scrollTop > 24) {
+      setReading(key, scroll, true);
+    }
+  }
+
+  function findCharacter(key) {
+    return (state.cast || []).find((character) => character.key === key) || null;
+  }
+
+  function ensureCast() {
+    if (!state.castPromise) {
+      state.castPromise = root.api.cast().then((cast) => {
+        state.cast = cast;
+        return cast;
+      }, (error) => {
+        state.castPromise = null;
+        throw error;
+      });
+    }
+    return state.castPromise;
+  }
+
+  function ensureCollections() {
+    if (!state.collectionsPromise) {
+      state.collectionsPromise = root.api.collections().then((collections) => {
+        state.collections = collections;
+        return collections;
+      }, (error) => {
+        state.collectionsPromise = null;
+        throw error;
+      });
+    }
+    return state.collectionsPromise;
+  }
+
+  function ensureWallet() {
+    if (state.wallet) {
+      return Promise.resolve(state.wallet);
+    }
+    return root.api.wallet().then((wallet) => {
+      state.wallet = wallet;
+      return wallet;
+    });
+  }
+
+  function ensureSuggestions(key) {
+    if (state.suggestions[key]) {
+      return Promise.resolve(state.suggestions[key]);
+    }
+    if (!state.suggestionPromises[key]) {
+      state.suggestionPromises[key] = root.api.suggest(key).then((items) => {
+        state.suggestions[key] = items;
+        return items;
+      }, (error) => {
+        delete state.suggestionPromises[key];
+        throw error;
+      });
+    }
+    return state.suggestionPromises[key];
+  }
+
+  function ensureThread(key) {
+    if (state.chatThreads[key]) {
+      return Promise.resolve(state.chatThreads[key]);
+    }
+    if (!state.chatThreadPromises[key]) {
+      state.chatThreadPromises[key] = root.api.history(key).then((messages) => {
+        state.chatThreads[key] = {
+          messages: messages.map((message) => ({
+            id: message.id,
+            role: message.role === 'player' ? 'user' : message.role,
+            text: message.text,
+            kind: message.kind || 'normal'
+          })),
+          pending: false,
+          error: ''
+        };
+        return state.chatThreads[key];
+      }, (error) => {
+        delete state.chatThreadPromises[key];
+        throw error;
+      });
+    }
+    return state.chatThreadPromises[key];
+  }
+
+  function ensureKeyedData(kind, key) {
+    const dataMap = state[kind + 'Data'];
+    const promiseMap = state[kind + 'Promises'];
+    if (dataMap[key]) {
+      return Promise.resolve(dataMap[key]);
+    }
+    if (!promiseMap[key]) {
+      promiseMap[key] = root.api[kind](key).then((data) => {
+        dataMap[key] = data;
+        return data;
+      }, (error) => {
+        delete promiseMap[key];
+        throw error;
+      });
+    }
+    return promiseMap[key];
+  }
+
+  // 記憶、好感與錢包會在後端變動，下次用到時重抓。
+  function forgetCached() {
+    state.memoryData = {};
+    state.memoryPromises = {};
+    state.affinityData = {};
+    state.affinityPromises = {};
+    state.wallet = null;
+    refreshSideBalance();
+  }
+
+  function routeInfo() {
+    const hash = root.location.hash || '#/';
+    const clean = hash.replace(/^#\/?/, '');
+    const parts = clean.split('/').filter(Boolean).map((part) => {
+      try {
+        return decodeURIComponent(part);
+      } catch (error) {
+        return part;
+      }
+    });
+
+    if (!parts.length) {
+      return { name: 'home' };
+    }
+    if (parts[0] === 'feed') {
+      return { name: 'feed' };
+    }
+    if (parts[0] === 'collections') {
+      return { name: 'collections' };
+    }
+    if (parts[0] === 'create') {
+      return { name: 'create' };
+    }
+    if (parts[0] === 'me') {
+      return { name: 'me' };
+    }
+    if (parts[0] === 'ranking') {
+      return { name: 'ranking' };
+    }
+    if (parts[0] === 'wallet') {
+      return { name: 'wallet' };
+    }
+    if (parts[0] === 'rewards') {
+      return { name: 'rewards' };
+    }
+    if (parts[0] === 'settings') {
+      return { name: 'settings' };
+    }
+    if (parts[0] === 'character' && parts[1]) {
+      return { name: 'character', key: parts[1] };
+    }
+    if (parts[0] === 'chats') {
+      return { name: 'chats' };
+    }
+    if (parts[0] === 'chat' && parts[1]) {
+      return { name: 'chat', key: parts[1] };
+    }
+    if (parts[0] === 'affinity' && parts[1]) {
+      return { name: 'affinity', key: parts[1] };
+    }
+    if (parts[0] === 'diary' && parts[1]) {
+      return { name: 'diary', key: parts[1] };
+    }
+    if (parts[0] === 'memory' && parts[1]) {
+      return { name: 'memory', key: parts[1] };
+    }
+    return { name: 'home' };
+  }
+
+  function routePageName(route) {
+    return route.name;
+  }
+
+  function loadingPage(route) {
+    const page = el('section', 'page loading-page');
+    page.dataset.page = routePageName(route);
+    const box = el('div', 'loading-box');
+    const spinner = el('span', 'loading-spinner');
+    spinner.setAttribute('aria-hidden', 'true');
+    box.appendChild(spinner);
+    box.appendChild(el('p', '', '載入中…'));
+    page.appendChild(box);
+    return page;
+  }
+
+  function prepareRoute(route) {
+    return ensureCast().then(() => {
+      const tasks = [];
+      if (route.key && !findCharacter(route.key)) {
+        throw new Error('找不到角色：' + route.key);
+      }
+      if (route.name === 'collections') {
+        tasks.push(ensureCollections());
+      }
+      if (route.name === 'wallet' || route.name === 'rewards') {
+        tasks.push(ensureWallet());
+      }
+      if (route.name === 'chat') {
+        tasks.push(ensureThread(route.key));
+        // 日記提示卡載入失敗不可擋住聊天。
+        tasks.push(ensureKeyedData('diary', route.key).catch(() => null));
+        if (live) {
+          tasks.push(ensureKeyedData('affinity', route.key).catch(() => null));
+        }
+      }
+      if (live && route.name === 'feed') {
+        const order = feedOrder();
+        tasks.push(ensureThread(order[state.feedIndex % order.length].key));
+      }
+      if (route.name === 'affinity') {
+        tasks.push(ensureKeyedData('affinity', route.key));
+      }
+      if (route.name === 'diary') {
+        tasks.push(ensureKeyedData('diary', route.key));
+      }
+      if (route.name === 'memory') {
+        tasks.push(ensureKeyedData('memory', route.key));
+      }
+      return Promise.all(tasks);
+    });
+  }
+
+  const focusSelector = 'a[href], button, input, textarea, select';
+
+  function focusables() {
+    return Array.from(app.querySelectorAll(focusSelector));
+  }
+
+  function focusId(node) {
+    return [
+      node.tagName,
+      node.classList[0],
+      // 同名角色的按鈕靠 key 區分，置頂換位後焦點才跟得上。
+      (node.dataset && node.dataset.key) || node.getAttribute('aria-label') || node.getAttribute('href') || (node.tagName === 'BUTTON' ? node.textContent : ''),
+      node.type === 'radio' ? node.value : node.name
+    ].join('|');
+  }
+
+  function captureFocus() {
+    const active = doc.activeElement;
+    if (!active || active === app || !app.contains(active)) {
+      return null;
+    }
+    const nodes = focusables();
+    const id = focusId(active);
+    return {
+      id: id,
+      index: Math.max(0, nodes.indexOf(active)),
+      nth: nodes.filter((node) => focusId(node) === id).indexOf(active),
+      start: active.selectionStart,
+      end: active.selectionEnd
+    };
+  }
+
+  function focusPage() {
+    const page = app.firstElementChild;
+    if (page) {
+      page.tabIndex = -1;
+      page.focus({ preventScroll: true });
+    }
+  }
+
+  function restoreFocus(saved) {
+    const nodes = focusables();
+    let target = nodes.filter((node) => focusId(node) === saved.id)[saved.nth];
+    if (!target || target.disabled) {
+      const distance = (node) => Math.abs(nodes.indexOf(node) - saved.index);
+      target = nodes.filter((node) => !node.disabled).sort((a, b) => distance(a) - distance(b))[0];
+    }
+    if (!target) {
+      focusPage();
+      return;
+    }
+    target.focus({ preventScroll: true });
+    if (typeof saved.start === 'number' && focusId(target) === saved.id && target.setSelectionRange) {
+      target.setSelectionRange(saved.start, saved.end);
+    }
+  }
+
+  function render() {
+    const token = ++state.renderToken;
+    const route = routeInfo();
+    const routeId = route.name + '/' + (route.key || '');
+    if (route.name !== 'settings') {
+      state.draftClearAsk = false;
+      state.draftCleared = false;
+    }
+    markSideNav(route);
+    root.clearTimeout(waitTimer);
+    app.classList.toggle('r2-wide', ['home', 'ranking', 'character', 'chat'].indexOf(route.name) !== -1);
+    // 同一頁重繪時保留舊畫面，不換成載入頁，捲動與焦點才留得住。
+    if (state.shownRoute !== routeId) {
+      state.refocus = state.refocus || Boolean(captureFocus());
+      state.shownRoute = null;
+      app.replaceChildren(loadingPage(route));
+      syncBackdrop();
+    }
+    prepareRoute(route).then(() => {
+      if (token !== state.renderToken) {
+        return;
+      }
+      const sameRoute = state.shownRoute === routeId;
+      const saved = sameRoute ? captureFocus() : null;
+      const oldScroll = sameRoute ? app.querySelector('.message-scroll') : null;
+      const scrollState = oldScroll ? {
+        top: oldScroll.scrollTop,
+        atBottom: oldScroll.scrollHeight - oldScroll.scrollTop - oldScroll.clientHeight < 48
+      } : null;
+      app.replaceChildren();
+      renderRoute(route);
+      const view = app.firstElementChild;
+      if (view && route.key) {
+        view.dataset.tone = route.key;
+      }
+      // 只有換頁才播進場動畫，同頁重繪不閃動。
+      if (view && !sameRoute) {
+        view.classList.add('page-enter');
+      }
+      state.shownRoute = routeId;
+      syncBackdrop();
+      syncMenu();
+
+      const scroll = app.querySelector('.message-scroll');
+      if (scroll) {
+        placeChat(route.key, scroll, scrollState);
+      }
+      markPast();
+      if (saved) {
+        restoreFocus(saved);
+      } else if (state.refocus) {
+        focusPage();
+      }
+      state.refocus = false;
+    }, (error) => {
+      if (token !== state.renderToken) {
+        return;
+      }
+      state.shownRoute = null;
+      app.replaceChildren(errorPage(route, error));
+      syncBackdrop();
+    });
+  }
+
+  function renderRoute(route) {
+    if (route.name === 'feed') {
+      renderFeed();
+    } else if (route.name === 'collections') {
+      renderCollections();
+    } else if (route.name === 'create') {
+      renderCreate();
+    } else if (route.name === 'me') {
+      renderMe();
+    } else if (route.name === 'character') {
+      renderCharacter(route.key);
+    } else if (route.name === 'ranking') {
+      renderRanking();
+    } else if (route.name === 'wallet') {
+      renderWallet();
+    } else if (route.name === 'rewards') {
+      renderRewards();
+    } else if (route.name === 'settings') {
+      renderSettings();
+    } else if (route.name === 'chats') {
+      renderChats();
+    } else if (route.name === 'chat') {
+      renderChat(route.key);
+    } else if (route.name === 'affinity') {
+      renderAffinity(route.key);
+    } else if (route.name === 'diary') {
+      renderDiary(route.key);
+    } else if (route.name === 'memory') {
+      renderMemory(route.key);
+    } else {
+      renderHome();
+    }
+  }
+
+  function errorPage(route, error) {
+    const page = el('section', 'page simple-page');
+    page.dataset.page = routePageName(route);
+    const top = lightHeader('載入失敗', '#/');
+    page.appendChild(top);
+    const box = el('div', 'memory-card');
+    box.appendChild(el('h3', '', '暫時載入失敗'));
+    box.appendChild(el('p', '', error && error.message ? error.message : '請稍後再試。'));
+    const retry = el('button', 'primary-button', '重試');
+    retry.type = 'button';
+    retry.addEventListener('click', render);
+    box.appendChild(retry);
+    page.appendChild(box);
+    return page;
+  }
+
+  function bottomNav(active) {
+    const nav = el('nav', 'bottom-nav');
+    nav.setAttribute('aria-label', '主要導覽');
+    const items = [
+      ['home', '#/', '探索', 'compass'],
+      ['feed', '#/feed', '沉浸', 'heart'],
+      ['create', '#/create', '創角', 'pen'],
+      ['chats', '#/chats', '聊天室', 'comment'],
+      ['me', '#/me', '我的', 'user']
+    ];
+    items.forEach((item) => {
+      const link = el('a', 'nav-item');
+      link.href = item[1];
+      if (item[0] === active) {
+        link.setAttribute('aria-current', 'page');
+      }
+      link.appendChild(icon(item[3]));
+      link.appendChild(el('span', '', item[2]));
+      nav.appendChild(link);
+    });
+    return nav;
+  }
+
+  // 桌面版直欄只建立一次，放在 #app 外面；顯示與否交給 CSS。
+  const sideNav = el('nav', 'side-nav');
+  sideNav.setAttribute('aria-label', '側邊導覽');
+  sideNav.appendChild(el('p', 'side-nav-label', '內測版'));
+  const sideLinks = [
+    ['home', '#/', '探索', 'compass'],
+    ['create', '#/create', '創角', 'pen'],
+    ['chats', '#/chats', '聊天室', 'comment'],
+    ['ranking', '#/ranking', '榜單', 'trophy'],
+    ['me', '#/me', '我的', 'user'],
+    ['wallet', '#/wallet', '錢包', 'wallet']
+  ].map((item) => {
+    const link = el('a', 'side-nav-item');
+    link.href = item[1];
+    link.appendChild(icon(item[3]));
+    link.appendChild(el('span', '', item[2]));
+    sideNav.appendChild(link);
+    return { name: item[0], link: link };
+  });
+  doc.body.insertBefore(sideNav, doc.body.firstChild);
+
+  const walletLink = sideLinks[sideLinks.length - 1].link;
+  walletLink.classList.add('side-nav-wallet');
+  const walletBalance = el('span', 'side-nav-balance');
+  walletLink.appendChild(walletBalance);
+  function refreshSideBalance() {
+    ensureWallet().then((wallet) => {
+      walletBalance.textContent = wallet.balance + ' 點';
+    }, () => {});
+  }
+  refreshSideBalance();
+
+  function markSideNav(route) {
+    const active = { collections: 'home', character: 'home', chat: 'chats' }[route.name] || route.name;
+    sideLinks.forEach((item) => {
+      if (item.name === active) {
+        item.link.setAttribute('aria-current', 'page');
+      } else {
+        item.link.removeAttribute('aria-current');
+      }
+    });
+  }
+
+  // 桌面版兩側的場景氛圍；窄螢幕不建立節點，也就不載圖。
+  const sceneRoutes = ['feed', 'affinity', 'diary'];
+  const wideScreen = root.matchMedia('(min-width: 1024px)');
+  let backdrop = null;
+
+  function syncBackdrop() {
+    const view = app.firstElementChild;
+    const key = view && sceneRoutes.indexOf(routeInfo().name) !== -1 ? view.dataset.tone : '';
+    if (!wideScreen.matches || sceneRoutes.indexOf(routeInfo().name) === -1) {
+      if (backdrop) {
+        backdrop.remove();
+        backdrop = null;
+      }
+      return;
+    }
+    // 載入中的頁面還不知道角色，先沿用上一張。
+    if (!key) {
+      return;
+    }
+    if (!backdrop) {
+      backdrop = el('div', 'scene-backdrop');
+      backdrop.setAttribute('aria-hidden', 'true');
+      backdrop.appendChild(el('div', 'scene-backdrop-image'));
+      doc.body.insertBefore(backdrop, app);
+    }
+    if (backdrop.dataset.key !== key) {
+      backdrop.dataset.key = key;
+      backdrop.firstChild.style.backgroundImage = 'url("assets/' + key + '-scene.jpg")';
+    }
+  }
+  wideScreen.addEventListener('change', syncBackdrop);
+
+  function lightHeader(title, backHref) {
+    const header = el('header', 'light-header');
+    const back = el('a', 'icon-button');
+    back.href = backHref || '#/';
+    back.setAttribute('aria-label', '返回');
+    back.appendChild(icon('back'));
+    header.appendChild(back);
+    header.appendChild(el('h1', 'header-title', title));
+    header.appendChild(el('span', ''));
+    return header;
+  }
+
+  function darkHeader(title, backHref) {
+    const header = el('header', 'dark-header');
+    const back = el('a', 'icon-button icon-button--solid');
+    back.href = backHref || '#/feed';
+    back.setAttribute('aria-label', '返回');
+    back.appendChild(icon('back'));
+    header.appendChild(back);
+    header.appendChild(el('h1', 'header-title', title));
+    header.appendChild(el('span', ''));
+    return header;
+  }
+
+  function sceneImage(key, className) {
+    const image = el('img', className);
+    image.alt = '';
+    image.loading = 'lazy';
+    image.addEventListener('error', () => image.remove());
+    image.src = 'assets/' + key + '-scene.jpg';
+    return image;
+  }
+
+  function sceneBlock(className, key) {
+    const block = el('div', 'scene ' + className);
+    block.dataset.tone = key;
+    block.appendChild(sceneImage(key, 'scene-image'));
+    return block;
+  }
+
+  function appendNovel(container, source, withNotes) {
+    splitNovel(source).forEach((part) => {
+      const pieces = withNotes ? splitNotes(part.text) : [{ note: false, text: part.text }];
+      pieces.forEach((piece) => {
+        const lines = piece.note ? [piece.text] : piece.text.split(/\n+/).filter(Boolean);
+        lines.forEach((line) => {
+          container.appendChild(el('p', piece.note ? 'note-slip' : 'novel-line ' + part.type, line));
+        });
+      });
+    });
+  }
+
+  function renderHome() {
+    const page = el('section', 'r2-page r2-home');
+    page.dataset.page = 'home';
+
+    const topbar = el('header', 'r2-top');
+    const menu = iconButton('開啟選單', 'menu');
+    menu.setAttribute('aria-expanded', String(state.menuOpen));
+    menu.addEventListener('click', () => {
+      state.menuOpen = !state.menuOpen;
+      render();
+    });
+    topbar.appendChild(menu);
+
+    const tabs = el('div', 'r2-tabs');
+    tabs.setAttribute('role', 'tablist');
+    [
+      ['explore', '探索'],
+      ['recommend', '推薦'],
+      ['collections', '合輯']
+    ].forEach((tab) => {
+      const button = el('button', 'r2-tab', tab[1]);
+      button.type = 'button';
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', String(state.homeTab === tab[0]));
+      button.addEventListener('click', () => {
+        if (tab[0] === 'collections') {
+          root.location.hash = '#/collections';
+          return;
+        }
+        state.homeTab = tab[0];
+        render();
+      });
+      tabs.appendChild(button);
+    });
+    topbar.appendChild(tabs);
+
+    const rank = el('a', 'icon-button r2-go-rank');
+    rank.href = '#/ranking';
+    rank.setAttribute('aria-label', '榜單');
+    rank.appendChild(icon('rank'));
+    topbar.appendChild(rank);
+
+    const search = iconButton('搜尋角色', 'search');
+    search.setAttribute('aria-expanded', String(state.searchOpen));
+    search.addEventListener('click', () => {
+      state.searchOpen = !state.searchOpen;
+      render();
+    });
+    topbar.appendChild(search);
+    page.appendChild(topbar);
+
+    if (state.menuOpen) {
+      const panel = el('div', 'utility-panel');
+      panel.appendChild(el('strong', '', '內測選單'));
+      panel.appendChild(el('p', '', '三位首發角色已開放。配樂、語音與正式儲值尚未開放。'));
+      (state.cast || []).forEach((character) => {
+        const diaryLink = el('a', 'text-link', '查看' + character.name + '的上鎖日記');
+        diaryLink.href = '#/diary/' + character.key;
+        panel.appendChild(diaryLink);
+      });
+      page.appendChild(panel);
+    }
+
+    if (state.searchOpen) {
+      const form = el('form', 'utility-panel search-panel');
+      form.setAttribute('role', 'search');
+      const input = el('input', 'text-input');
+      input.type = 'search';
+      input.name = 'q';
+      input.value = state.homeQuery;
+      input.placeholder = '輸入名字、職業或標籤';
+      input.setAttribute('aria-label', '搜尋角色');
+      const submit = el('button', 'primary-button', '搜尋');
+      submit.type = 'submit';
+      form.appendChild(input);
+      form.appendChild(submit);
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        state.homeQuery = input.value.trim();
+        render();
+      });
+      page.appendChild(form);
+    }
+
+    const total = (state.cast || []).length;
+    const many = total >= 9;
+    if (many) {
+      const chips = el('div', 'r2-chips');
+      const tags = [].concat(...state.cast.map((character) => character.tags.slice(0, 2)));
+      [''].concat(Array.from(new Set(tags))).forEach((tag) => {
+        const chip = el('button', 'r2-chip', tag || '全部');
+        chip.type = 'button';
+        chip.setAttribute('aria-pressed', String(state.homeTag === tag));
+        chip.addEventListener('click', () => {
+          state.homeTag = tag;
+          render();
+        });
+        chips.appendChild(chip);
+      });
+      page.appendChild(chips);
+    }
+
+    const shown = visibleHomeCharacters().filter((character) => !many || !state.homeTag || character.tags.indexOf(state.homeTag) !== -1);
+    const cast = el('ul', 'r2-cast');
+    cast.dataset.density = shown.length <= 3 ? 'trio' : shown.length <= 8 ? 'few' : 'many';
+    cast.style.setProperty('--n', String(Math.max(1, Math.min(shown.length, 3))));
+    shown.forEach((character, index) => {
+      const item = el('li');
+      const card = el('a', 'r2-card');
+      card.href = '#/character/' + character.key;
+      card.dataset.tone = character.key;
+      card.appendChild(r2Art(character, index > 2));
+      const cap = el('div', 'r2-cap');
+      cap.appendChild(el('h2', 'r2-name', character.name));
+      cap.appendChild(el('p', 'r2-id', character.identity));
+      cap.appendChild(el('p', 'r2-line', character.tagline));
+      card.appendChild(cap);
+      item.appendChild(card);
+      cast.appendChild(item);
+    });
+    page.appendChild(cast);
+    if (!shown.length) {
+      page.appendChild(el('p', 'empty-text', '找不到符合的角色。'));
+    }
+
+    if (many) {
+      appendShelves(page);
+    } else {
+      appendFirstLines(page);
+    }
+    page.appendChild(bottomNav('home'));
+    app.appendChild(page);
+  }
+
+  function appendFirstLines(page) {
+    page.appendChild(el('h2', 'r2-heading', '他的第一句話'));
+    const list = el('div', 'r2-firsts');
+    (state.cast || []).slice(0, 6).forEach((character) => {
+      const card = el('a', 'r2-first');
+      card.href = '#/chat/' + character.key;
+      card.dataset.tone = character.key;
+      const picture = el('div', 'r2-pic');
+      picture.appendChild(sceneImage(character.key, ''));
+      card.appendChild(picture);
+      const text = el('div', 'r2-txt');
+      text.appendChild(el('p', 'r2-nar', character.opening.split('\n')[0]));
+      const said = splitNovel(character.opening).find((part) => part.type === 'dialogue');
+      if (said) {
+        text.appendChild(el('p', 'r2-say', said.text));
+      }
+      const who = el('p', 'r2-who', '和' + character.name + '聊聊');
+      who.appendChild(icon('next'));
+      text.appendChild(who);
+      card.appendChild(text);
+      list.appendChild(card);
+    });
+    page.appendChild(list);
+  }
+
+  // 角色夠多（9 位以上）才有的推薦與上架區。
+  function appendShelves(page) {
+    const daily = el('section', 'section');
+    const dailyHead = el('div', 'section-heading');
+    dailyHead.appendChild(el('h2', 'section-title', '每日推薦'));
+    daily.appendChild(dailyHead);
+    const row = el('div', 'cards-row');
+    visibleHomeCharacters().forEach((character) => {
+      const card = el('a', 'character-card');
+      card.href = '#/character/' + character.key;
+      card.dataset.tone = character.key;
+      card.appendChild(portrait(character));
+      const copy = el('span', 'card-copy');
+      copy.appendChild(el('span', 'card-name', character.name));
+      copy.appendChild(el('span', 'card-tags', character.tags.slice(0, 2).map((tag) => '#' + tag).join(' ')));
+      card.appendChild(copy);
+      row.appendChild(card);
+    });
+    if (!row.children.length) {
+      row.appendChild(el('p', 'empty-text', '找不到符合的角色。'));
+    }
+    daily.appendChild(row);
+    page.appendChild(daily);
+
+    const shelf = el('section', 'section');
+    const segmented = el('div', 'segmented');
+    [
+      ['latest', '最新上架'],
+      ['following', '追蹤中'],
+      ['creators', '星級創作者']
+    ].forEach((segment) => {
+      const button = el('button', '', segment[1]);
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(state.homeSegment === segment[0]));
+      button.addEventListener('click', () => {
+        state.homeSegment = segment[0];
+        render();
+      });
+      segmented.appendChild(button);
+    });
+    shelf.appendChild(segmented);
+    const grid = el('div', 'mini-grid');
+    miniOrder().forEach((character) => {
+      const card = el('a', 'mini-card');
+      card.href = '#/character/' + character.key;
+      card.appendChild(portrait(character));
+      card.appendChild(el('span', '', character.name));
+      grid.appendChild(card);
+    });
+    shelf.appendChild(grid);
+    page.appendChild(shelf);
+  }
+
+  function homeOrder() {
+    const cast = state.cast || [];
+    if (state.homeTab === 'explore') {
+      return [cast[2], cast[0], cast[1]].filter(Boolean);
+    }
+    return cast;
+  }
+
+  function visibleHomeCharacters() {
+    const query = state.homeQuery.trim();
+    if (!query) {
+      return homeOrder();
+    }
+    return homeOrder().filter((character) => {
+      const haystack = [character.name, character.job, character.tagline].concat(character.tags).join(' ');
+      return haystack.indexOf(query) !== -1;
+    });
+  }
+
+  function miniOrder() {
+    const cast = state.cast || [];
+    if (state.homeSegment === 'following') {
+      return [cast[1], cast[2], cast[0]].filter(Boolean);
+    }
+    if (state.homeSegment === 'creators') {
+      return [cast[2], cast[0], cast[1]].filter(Boolean);
+    }
+    return cast;
+  }
+
+  function feedOrder() {
+    const cast = state.cast || [];
+    if (state.feedTab === 'latest') {
+      return [cast[2], cast[1], cast[0]].filter(Boolean);
+    }
+    if (state.feedTab === 'following') {
+      return [cast[1], cast[0], cast[2]].filter(Boolean);
+    }
+    return cast;
+  }
+
+  function renderFeed() {
+    const order = feedOrder();
+    const character = order[state.feedIndex % order.length];
+    const page = el('section', 'page feed-page');
+    page.dataset.page = 'feed';
+    page.dataset.tone = character.key;
+
+    let touchStartY = null;
+    page.addEventListener('touchstart', (event) => {
+      touchStartY = event.changedTouches[0].clientY;
+    }, { passive: true });
+    page.addEventListener('touchend', (event) => {
+      if (touchStartY === null) {
+        return;
+      }
+      const delta = event.changedTouches[0].clientY - touchStartY;
+      if (Math.abs(delta) > 72) {
+        state.feedIndex = (state.feedIndex + (delta < 0 ? 1 : order.length - 1)) % order.length;
+        state.feedSuggestionOpen = false;
+        render();
+      }
+      touchStartY = null;
+    }, { passive: true });
+
+    const stage = el('div', 'feed-stage');
+    const art = el('div', 'full-art');
+    art.appendChild(portrait(character, true));
+    stage.appendChild(art);
+
+    const overlay = el('div', 'feed-overlay');
+    const topLine = el('div', 'feed-topline');
+    topLine.appendChild(el('span', 'top-spacer'));
+    const tabs = el('div', 'feed-tabs');
+    tabs.setAttribute('role', 'tablist');
+    [
+      ['recommend', '推薦'],
+      ['latest', '最新'],
+      ['following', '追蹤中']
+    ].forEach((tab) => {
+      const button = el('button', 'feed-tab', tab[1]);
+      button.type = 'button';
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', String(state.feedTab === tab[0]));
+      button.addEventListener('click', () => {
+        state.feedTab = tab[0];
+        state.feedIndex = 0;
+        state.feedSuggestionOpen = false;
+        render();
+      });
+      tabs.appendChild(button);
+    });
+    topLine.appendChild(tabs);
+    const change = iconButton('換下一個角色', 'refresh', 'icon-button icon-button--solid');
+    change.addEventListener('click', () => {
+      state.feedIndex = (state.feedIndex + 1) % order.length;
+      state.feedSuggestionOpen = false;
+      render();
+    });
+    topLine.appendChild(change);
+    overlay.appendChild(topLine);
+
+    const content = el('div', 'feed-content');
+    const novel = el('div', 'novel-box feed-story');
+    novel.tabIndex = 0;
+    novel.setAttribute('role', 'region');
+    const thread = live ? state.chatThreads[character.key] : null;
+    const latest = thread ? thread.messages.filter((message) => message.role === 'assistant').pop() : null;
+    const story = latest ? latest.text : character.opening;
+    novel.setAttribute('aria-label', character.name + (latest && latest.kind !== 'opening' ? '的最新劇情' : '的開場劇情'));
+    // 框內在滑動方向上還能捲時只捲文字；以觸控開始當下的捲動位置為準。
+    let storyStartTop = 0;
+    novel.addEventListener('touchstart', () => {
+      storyStartTop = novel.scrollTop;
+    }, { passive: true });
+    novel.addEventListener('touchend', (event) => {
+      if (touchStartY === null) {
+        return;
+      }
+      const delta = event.changedTouches[0].clientY - touchStartY;
+      // 事件冒泡到整頁前清掉起點，這次滑動就不換角色。
+      if (canScrollStory(storyStartTop, novel.clientHeight, novel.scrollHeight, delta)) {
+        touchStartY = null;
+      }
+    }, { passive: true });
+    appendNovel(novel, story, Boolean(latest));
+    content.appendChild(novel);
+
+    const strip = el('div', 'character-strip');
+    const avatar = el('a', 'avatar');
+    avatar.href = '#/character/' + character.key;
+    avatar.setAttribute('aria-label', character.name + '的角色頁');
+    avatar.appendChild(portrait(character));
+    strip.appendChild(avatar);
+    const identity = el('a', 'identity-link');
+    identity.href = '#/character/' + character.key;
+    identity.appendChild(el('span', 'identity-name', character.name));
+    identity.appendChild(el('span', 'identity-meta', character.identity));
+    strip.appendChild(identity);
+    const stats = el('div', 'stats');
+    const hearts = el('button', 'stat-item stat-like');
+    hearts.type = 'button';
+    hearts.appendChild(icon('heart'));
+    const heartCount = el('span', '', String(character.hearts));
+    hearts.appendChild(heartCount);
+    const markLike = () => {
+      hearts.setAttribute('aria-pressed', String(character.hearts > 0));
+      hearts.setAttribute('aria-label', '愛心 ' + character.hearts);
+      heartCount.textContent = String(character.hearts);
+    };
+    hearts.addEventListener('click', () => {
+      character.hearts = root.api.toggleLike(character.key);
+      markLike();
+    });
+    markLike();
+    stats.appendChild(hearts);
+    const comments = el('span', 'stat-item');
+    comments.appendChild(icon('comment'));
+    comments.appendChild(el('span', '', String(character.comments)));
+    stats.appendChild(comments);
+    const history = el('a', 'stat-link');
+    history.href = '#/chat/' + character.key;
+    history.setAttribute('aria-label', '查看聊天歷史');
+    history.appendChild(icon('clock'));
+    history.appendChild(el('span', '', '歷史'));
+    stats.appendChild(history);
+    strip.appendChild(stats);
+    content.appendChild(strip);
+
+    const input = el('input', 'capsule-input');
+    if (state.feedSuggestionOpen) {
+      content.appendChild(suggestionPanel(character.key, input));
+    }
+
+    const composer = el('div', 'feed-composer');
+    const inspire = iconButton('顯示靈感建議', 'sparkle', 'icon-button');
+    inspire.setAttribute('aria-expanded', String(state.feedSuggestionOpen));
+    inspire.addEventListener('click', () => {
+      state.feedSuggestionOpen = !state.feedSuggestionOpen;
+      if (state.feedSuggestionOpen) {
+        ensureSuggestions(character.key).then(() => {
+          if (state.feedSuggestionOpen) {
+            render();
+          }
+        });
+      }
+      render();
+    });
+    composer.appendChild(inspire);
+
+    input.value = state.feedDrafts[character.key] || '';
+    input.addEventListener('input', () => {
+      state.feedDrafts[character.key] = input.value;
+    });
+    input.type = 'text';
+    input.placeholder = '自由輸入…';
+    input.setAttribute('aria-label', '自由輸入');
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        openChatWithDraft(character.key, input.value);
+      }
+    });
+    composer.appendChild(input);
+
+    const open = iconButton('開始聊天', 'plus', 'icon-button');
+    open.addEventListener('click', () => {
+      openChatWithDraft(character.key, input.value);
+    });
+    composer.appendChild(open);
+    content.appendChild(composer);
+    overlay.appendChild(content);
+    stage.appendChild(overlay);
+    page.appendChild(stage);
+    page.appendChild(bottomNav('feed'));
+    app.appendChild(page);
+  }
+
+  function openChatWithDraft(key, value) {
+    const draft = String(value || '').trim();
+    delete state.feedDrafts[key];
+    if (draft) {
+      try {
+        root.sessionStorage.setItem('pending-draft:' + key, draft);
+      } catch (error) {
+        state.chatDrafts[key] = draft;
+      }
+    }
+    root.location.hash = '#/chat/' + key;
+  }
+
+  function suggestionPanel(key, input) {
+    const panel = el('div', 'suggestion-panel');
+    const items = state.suggestions[key];
+    if (!items) {
+      panel.appendChild(el('span', '', '載入建議中…'));
+      return panel;
+    }
+    items.forEach((text) => {
+      const button = el('button', '', text);
+      button.type = 'button';
+      button.dataset.suggestion = text;
+      button.addEventListener('click', () => {
+        input.value = text;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+      });
+      panel.appendChild(button);
+    });
+    return panel;
+  }
+
+  function renderCollections() {
+    const page = el('section', 'page simple-page');
+    page.dataset.page = 'collections';
+    const titleRow = el('div', 'page-title-row');
+    titleRow.appendChild(el('h1', 'page-title', '精選合輯'));
+    page.appendChild(titleRow);
+
+    (state.collections || []).forEach((collection, index) => {
+      const block = el('section', 'collection-block');
+      const banner = sceneBlock('collection-cover', ['lu_chengyuan', 'gu_yelan'][index % 2]);
+      banner.appendChild(el('h2', 'collection-title', collection.title));
+      block.appendChild(banner);
+      block.appendChild(el('p', 'collection-intro', collection.intro));
+      const covers = el('div', 'collection-covers');
+      collection.keys.map(findCharacter).filter(Boolean).forEach((character) => {
+        const cover = el('a', 'cover-card');
+        cover.href = '#/chat/' + character.key;
+        cover.appendChild(portrait(character));
+        cover.appendChild(el('strong', '', character.name));
+        covers.appendChild(cover);
+      });
+      block.appendChild(covers);
+      page.appendChild(block);
+    });
+    page.appendChild(bottomNav('home'));
+    app.appendChild(page);
+  }
+
+  function readCreateDraft() {
+    try {
+      return JSON.parse(root.localStorage.getItem(draftKey) || '{}') || {};
+    } catch (error) {
+      return {};
+    }
+  }
+
+  function writeCreateDraft(form) {
+    try {
+      root.localStorage.setItem(draftKey, JSON.stringify(form));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function countChars(value) {
+    return Array.from(String(value || '')).length;
+  }
+
+  function renderCreate() {
+    const draft = readCreateDraft();
+    const page = el('section', 'page form-page');
+    page.dataset.page = 'create';
+
+    const top = el('header', 'form-topbar');
+    const close = iconButton('關閉創角', 'close');
+    close.addEventListener('click', () => {
+      root.location.hash = '#/';
+    });
+    top.appendChild(close);
+    top.appendChild(el('strong', '', '創角'));
+    const save = el('button', 'text-button', '暫存');
+    save.type = 'button';
+    top.appendChild(save);
+    page.appendChild(top);
+
+    const form = el('form', 'create-form');
+    form.noValidate = true;
+    const stepNames = ['基本資料', '個性化設定', '角色後台', '其他設置'];
+    const stepList = el('ol', 'create-steps');
+    stepList.setAttribute('aria-label', '創角步驟');
+    const stepItems = stepNames.map((name) => stepList.appendChild(el('li', 'create-step', name)));
+    form.appendChild(stepList);
+    const panels = stepNames.map((name) => {
+      const panel = el('section');
+      panel.appendChild(el('h1', 'form-section-title', name));
+      return panel;
+    });
+
+    const imageLabel = el('label', 'image-picker');
+    imageLabel.appendChild(el('span', '', '角色形象 *'));
+    const imageInput = doc.createElement('input');
+    imageInput.type = 'file';
+    imageInput.className = 'image-input';
+    imageInput.accept = 'image/*';
+    imageInput.setAttribute('aria-label', '選擇角色形象');
+    imageLabel.appendChild(imageInput);
+    const preview = doc.createElement('img');
+    preview.className = 'image-preview';
+    preview.alt = '角色形象預覽';
+    preview.hidden = true;
+    preview.addEventListener('error', () => {
+      preview.hidden = true;
+    });
+    imageLabel.appendChild(preview);
+    const imageNote = el('span', 'form-note image-note', draft.imageName ? '上次暫存：' + draft.imageName : '尚未選擇圖片');
+    imageLabel.appendChild(imageNote);
+    imageInput.addEventListener('change', () => {
+      const file = imageInput.files && imageInput.files[0];
+      imageNote.textContent = file ? file.name : '尚未選擇圖片';
+      if (preview.src) {
+        root.URL.revokeObjectURL(preview.src);
+        preview.removeAttribute('src');
+      }
+      preview.hidden = !file;
+      if (file) {
+        preview.src = root.URL.createObjectURL(file);
+      }
+      saveLocalDraft();
+    });
+    panels[0].appendChild(imageLabel);
+
+    const fields = {};
+    fields.nickname = countedInput('角色暱稱', 'nickname', 15, draft.nickname || '', true);
+    fields.job = countedInput('職業／身份', 'job', 30, draft.job || '', true);
+    fields.intro = countedTextarea('公開簡介', 'intro', 200, draft.intro || '', true, false);
+    fields.setting = countedTextarea('設定', 'setting', 30000, draft.setting || '', false, true);
+    fields.core = countedTextarea('性格基石', 'core', 1000, draft.core || '', false, false);
+    ['nickname', 'job', 'intro', 'setting', 'core'].forEach((key) => {
+      panels[0].appendChild(fields[key].wrap);
+    });
+
+    const age = doc.createElement('input');
+    age.type = 'number';
+    age.min = '18';
+    age.required = true;
+    age.value = draft.age || '';
+    panels[0].appendChild(plainField('年齡', 'age', age, true));
+    const gender = selectInput(['男性', '女性', '未知'], draft.gender || '未知');
+    panels[0].appendChild(plainField('性別', 'gender', gender, false));
+
+    fields.opening = countedTextarea('開場白', 'opening', 1000, draft.opening || '', false, false);
+    fields.examples = countedTextarea('語氣範例', 'examples', 1000, draft.examples || '', false, false);
+    panels[1].appendChild(fields.opening.wrap);
+    panels[1].appendChild(fields.examples.wrap);
+
+    fields.boundary = countedTextarea('底線', 'boundary', 1000, draft.boundary || '', false, false);
+    addFieldNote(fields.boundary, '他絕不會做的事');
+    fields.hidden = countedTextarea('隱藏劇情', 'hidden', 3000, draft.hidden || '', false, true);
+    addFieldNote(fields.hidden, '玩家聊到才會揭開');
+    panels[2].appendChild(fields.boundary.wrap);
+    panels[2].appendChild(fields.hidden.wrap);
+
+    fields.tags = countedInput('標籤', 'tags', 60, draft.tags || '', false);
+    panels[3].appendChild(fields.tags.wrap);
+    const visibility = selectInput(['私人'], '私人');
+    const visibilityField = plainField('公開範圍', 'visibility', visibility, false);
+    visibilityField.appendChild(el('p', 'form-note', '內測期間不開放公開'));
+    panels[3].appendChild(visibilityField);
+
+    panels.forEach((panel) => form.appendChild(panel));
+
+    const alert = el('p', 'form-alert');
+    alert.setAttribute('role', 'alert');
+    form.appendChild(alert);
+
+    const actions = el('div', 'create-actions');
+    const previous = el('button', 'secondary-button', '上一步');
+    previous.type = 'button';
+    const next = el('button', 'primary-button');
+    next.type = 'button';
+    actions.appendChild(previous);
+    actions.appendChild(next);
+    form.appendChild(actions);
+
+    const status = el('p', 'form-note form-status', '欄位會自動暫存在這台裝置。');
+    status.setAttribute('aria-live', 'polite');
+    form.appendChild(status);
+    page.appendChild(form);
+    page.appendChild(bottomNav('create'));
+    app.appendChild(page);
+
+    function showStep(index) {
+      state.createStep = index;
+      panels.forEach((panel, i) => {
+        panel.hidden = i !== index;
+        if (i === index) {
+          stepItems[i].setAttribute('aria-current', 'step');
+        } else {
+          stepItems[i].removeAttribute('aria-current');
+        }
+      });
+      previous.hidden = index === 0;
+      next.textContent = index === panels.length - 1 ? '完成草稿' : '下一步';
+      alert.textContent = '';
+    }
+
+    function firstStepError() {
+      if (!(Number(age.value) >= 18)) {
+        return { message: '角色必須年滿 18 歲', input: age };
+      }
+      const missing = ['nickname', 'job', 'intro'].find((key) => !fields[key].input.value.trim());
+      return missing ? { message: '請填寫角色暱稱、職業／身份與公開簡介', input: fields[missing].input } : null;
+    }
+
+    function goToStep(index) {
+      showStep(index);
+      status.textContent = '';
+      root.scrollTo(0, 0);
+    }
+
+    previous.addEventListener('click', () => goToStep(state.createStep - 1));
+    next.addEventListener('click', () => {
+      const error = state.createStep === 0 ? firstStepError() : null;
+      if (error) {
+        alert.textContent = error.message;
+        error.input.focus();
+        return;
+      }
+      if (state.createStep < panels.length - 1) {
+        goToStep(state.createStep + 1);
+        return;
+      }
+      status.textContent = writeCreateDraft(collectForm()) ? '草稿已存在這台裝置' : '暫存失敗：瀏覽器無法寫入本機儲存。';
+    });
+    showStep(state.createStep);
+
+    function collectForm() {
+      const data = {
+        imageName: imageInput.files && imageInput.files[0] ? imageInput.files[0].name : (imageNote.textContent.indexOf('上次暫存：') === 0 ? imageNote.textContent.replace('上次暫存：', '') : ''),
+        age: age.value,
+        gender: gender.value,
+        visibility: visibility.value
+      };
+      Object.keys(fields).forEach((key) => {
+        data[key] = fields[key].input.value;
+      });
+      return data;
+    }
+
+    function updateCounts() {
+      Object.keys(fields).forEach((key) => {
+        const field = fields[key];
+        field.count.textContent = countChars(field.input.value) + '/' + field.max;
+      });
+    }
+
+    function saveLocalDraft() {
+      updateCounts();
+      const ok = writeCreateDraft(collectForm());
+      status.textContent = ok ? '已自動暫存。重新整理後還在。' : '暫存失敗：瀏覽器無法寫入本機儲存。';
+    }
+
+    Object.keys(fields).forEach((key) => {
+      fields[key].input.addEventListener('input', saveLocalDraft);
+    });
+    age.addEventListener('input', saveLocalDraft);
+    gender.addEventListener('change', saveLocalDraft);
+    updateCounts();
+
+    save.addEventListener('click', () => {
+      const formData = collectForm();
+      const localOk = writeCreateDraft(formData);
+      if (live) {
+        status.textContent = localOk ? '已暫存在這台裝置。' : '暫存失敗，請再試一次。';
+        return;
+      }
+      status.textContent = '暫存中…';
+      root.api.saveDraft(formData).then(() => {
+        status.textContent = localOk ? '已暫存。重新整理後還在。' : '伺服器假資料已接收，但本機儲存失敗。';
+      }, () => {
+        status.textContent = localOk ? '雲端暫存失敗；本機草稿已保留。' : '暫存失敗，請再試一次。';
+      });
+    });
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+    });
+  }
+
+  function plainField(label, name, input, required) {
+    const wrap = el('div', 'field');
+    const labelRow = el('label', 'field-label');
+    const text = el('span', '', label + ' ');
+    if (required) {
+      text.appendChild(el('span', 'required', '*'));
+    }
+    labelRow.appendChild(text);
+    input.id = 'create-' + name;
+    input.name = name;
+    input.className = 'text-input';
+    labelRow.setAttribute('for', input.id);
+    wrap.appendChild(labelRow);
+    wrap.appendChild(input);
+    return wrap;
+  }
+
+  function selectInput(options, value) {
+    const select = doc.createElement('select');
+    options.forEach((option) => {
+      const node = el('option', '', option);
+      node.value = option;
+      select.appendChild(node);
+    });
+    select.value = options.indexOf(value) === -1 ? options[options.length - 1] : value;
+    return select;
+  }
+
+  function addFieldNote(field, text) {
+    const note = el('p', 'form-note', text);
+    note.id = field.input.id + '-note';
+    field.input.setAttribute('aria-describedby', note.id);
+    field.wrap.appendChild(note);
+  }
+
+  function countedInput(label, name, max, value, required) {
+    const wrap = el('div', 'field');
+    const id = 'create-' + name;
+    const labelRow = el('label', 'field-label');
+    labelRow.setAttribute('for', id);
+    const text = el('span');
+    text.appendChild(doc.createTextNode(label + ' '));
+    if (required) {
+      text.appendChild(el('span', 'required', '*'));
+    }
+    const count = el('span', 'char-count', '0/' + max);
+    labelRow.appendChild(text);
+    labelRow.appendChild(count);
+    const input = el('input', 'text-input');
+    input.id = id;
+    input.name = name;
+    input.type = 'text';
+    input.maxLength = max;
+    input.value = value;
+    if (required) {
+      input.required = true;
+    }
+    wrap.appendChild(labelRow);
+    wrap.appendChild(input);
+    return { wrap: wrap, input: input, count: count, max: max };
+  }
+
+  function countedTextarea(label, name, max, value, required, long) {
+    const wrap = el('div', 'field');
+    const id = 'create-' + name;
+    const labelRow = el('label', 'field-label');
+    labelRow.setAttribute('for', id);
+    const text = el('span');
+    text.appendChild(doc.createTextNode(label + ' '));
+    if (required) {
+      text.appendChild(el('span', 'required', '*'));
+    }
+    const count = el('span', 'char-count', '0/' + max);
+    labelRow.appendChild(text);
+    labelRow.appendChild(count);
+    const input = el('textarea', long ? 'textarea textarea--long' : 'textarea');
+    input.id = id;
+    input.name = name;
+    input.maxLength = max;
+    input.value = value;
+    if (required) {
+      input.required = true;
+    }
+    wrap.appendChild(labelRow);
+    wrap.appendChild(input);
+    return { wrap: wrap, input: input, count: count, max: max };
+  }
+
+  function renderChat(key) {
+    const character = findCharacter(key);
+    const thread = state.chatThreads[key];
+    // 進過聊天頁的角色重新出現在聊天室列表。
+    if (stringList(readStore(hiddenKey)).indexOf(key) !== -1) {
+      toggleInList(hiddenKey, key, false);
+    }
+    const page = el('section', 'chat-page');
+    page.dataset.page = 'chat';
+    page.dataset.textSize = settings.textSize;
+
+    const waiting = thread.messages.find((message) => message.kind === 'pending');
+    page.dataset.tone = key;
+    const light = el('div', 'r2-light');
+    light.setAttribute('aria-hidden', 'true');
+    r2Stage(page, character).appendChild(light);
+    if (waiting) {
+      page.classList.add('r2-waiting');
+      page.style.setProperty('--waited', (thread.pendingSince - Date.now()) + 'ms');
+    }
+
+    const layer = el('div', 'chat-layer');
+    const header = el('header', 'chat-header');
+    const back = el('a', 'icon-button icon-button--solid');
+    back.href = '#/feed';
+    back.setAttribute('aria-label', '返回沉浸頁');
+    back.appendChild(icon('back'));
+    header.appendChild(back);
+    const title = el('div', 'chat-title');
+    title.appendChild(el('span', 'chat-name', character.name));
+    const affinity = live ? state.affinityData[key] : { level: 1, title: '陌生' };
+    if (affinity) {
+      title.appendChild(el('span', 'level-pill', 'Lv.' + affinity.level + ' ' + affinity.title));
+    }
+    header.appendChild(title);
+    const memory = el('a', 'memory-link', '他記得的事');
+    memory.href = '#/memory/' + key;
+    header.appendChild(memory);
+    const top = el('div', 'chat-top');
+    top.appendChild(header);
+    layer.appendChild(top);
+
+    const diary = state.diaryData[key];
+    if (!live && diary && !state.diaryRead[key]) {
+      const hint = el('a', 'diary-hint');
+      hint.href = '#/diary/' + key;
+      hint.appendChild(icon('lock'));
+      hint.appendChild(el('span', '', diary.notice));
+      top.appendChild(hint);
+    }
+
+    const scroll = el('div', 'message-scroll');
+    scroll.tabIndex = 0;
+    scroll.setAttribute('role', 'region');
+    scroll.setAttribute('aria-label', '對話內容');
+    let touchY = 0;
+    scroll.addEventListener('scroll', () => {
+      if (!waiting && scroll.scrollTop > 24) {
+        setReading(key, scroll, true);
+      }
+    }, { passive: true });
+    // 在最上方再往下拉，回到開場的大圖。
+    scroll.addEventListener('wheel', (event) => {
+      if (event.deltaY < 0 && scroll.scrollTop <= 1) {
+        setReading(key, scroll, false);
+      }
+    }, { passive: true });
+    scroll.addEventListener('touchstart', (event) => {
+      touchY = event.touches[0].clientY;
+    }, { passive: true });
+    scroll.addEventListener('touchmove', (event) => {
+      if (event.touches[0].clientY - touchY > 40 && scroll.scrollTop <= 1) {
+        setReading(key, scroll, false);
+      }
+    }, { passive: true });
+    const list = el('div', 'message-list');
+    scroll.dataset.openingOnly = String(thread.messages.length === 1 && thread.messages[0].role === 'assistant');
+    let latestReplyIndex = -1;
+    thread.messages.forEach((message, index) => {
+      if (message.role === 'assistant' && message.kind !== 'opening') {
+        latestReplyIndex = index;
+      }
+    });
+    // 後端只能重寫最後一則回覆。
+    if (live) {
+      const last = thread.messages.filter((message) => message.role !== 'system').pop();
+      if (!last || last !== thread.messages[latestReplyIndex]) {
+        latestReplyIndex = -1;
+      }
+    }
+    // 等待時只留妳剛送出的那一則。
+    const own = thread.messages.filter((message) => message.role === 'user').pop();
+    thread.messages.forEach((message, index) => {
+      if (message === waiting) {
+        return;
+      }
+      const bubble = chatMessageNode(key, character, thread, message, index === latestReplyIndex);
+      bubble.hidden = Boolean(waiting) && message !== own;
+      if (message === thread.fresh) {
+        bubble.classList.add('r2-fresh');
+        bubble.querySelectorAll('.novel-line, .note-slip').forEach((line, n) => line.style.setProperty('--n', String(n)));
+      }
+      list.appendChild(bubble);
+    });
+    thread.fresh = null;
+    scroll.appendChild(list);
+    if (waiting) {
+      scroll.appendChild(waitPanel(thread, waiting));
+    }
+    layer.appendChild(scroll);
+
+    const composerWrap = el('div', 'chat-composer-wrap');
+    const price = el('div', 'price-line');
+    const priceText = !live ? '本則 ' + character.textCost + ' 點（內測點數，不收費）'
+      : thread.lastCost ? '這則花費：' + thread.lastCost
+        : '有免費額度時先用，之後每則 ' + character.textCost + ' 點（內測點數，不收費）';
+    price.appendChild(el('span', '', priceText));
+
+    const input = el('textarea', 'chat-input');
+    input.rows = 1;
+    input.placeholder = '輸入訊息…';
+    input.setAttribute('aria-label', '輸入訊息');
+    input.value = consumeChatDraft(key);
+    input.readOnly = thread.pending;
+
+    if (state.chatSuggestionOpen[key]) {
+      composerWrap.appendChild(suggestionPanel(key, input));
+    }
+
+    const quick = el('div', 'quick-keys');
+    [
+      ['（行動）', '插入行動', '（', '）'],
+      ['「臺詞」', '插入臺詞', '「', '」'],
+      ['#便簽', '插入便簽', '#', '']
+    ].forEach((item) => {
+      const button = el('button', 'quick-key', item[0]);
+      button.type = 'button';
+      button.setAttribute('aria-label', item[1]);
+      button.disabled = thread.pending;
+      // 按下時不搶走焦點，手機鍵盤才不會收起。
+      button.addEventListener('mousedown', (event) => event.preventDefault());
+      button.addEventListener('click', () => {
+        insertAtCursor(input, item[2], item[3]);
+      });
+      quick.appendChild(button);
+    });
+    const inspire = iconButton('顯示靈感建議', 'sparkle', 'icon-button r2-inspire');
+    inspire.setAttribute('aria-expanded', String(Boolean(state.chatSuggestionOpen[key])));
+    inspire.addEventListener('click', () => {
+      state.chatSuggestionOpen[key] = !state.chatSuggestionOpen[key];
+      state.chatDrafts[key] = input.value;
+      if (state.chatSuggestionOpen[key]) {
+        ensureSuggestions(key).then(render);
+      }
+      render();
+    });
+    quick.appendChild(inspire);
+    quick.appendChild(moreButton(key));
+    composerWrap.appendChild(quick);
+
+    const row = el('div', 'chat-input-row');
+
+    const send = iconButton('送出', 'send', 'send-button');
+    send.disabled = thread.pending || !input.value.trim();
+
+    input.addEventListener('input', () => {
+      state.chatDrafts[key] = input.value;
+      send.disabled = thread.pending || !input.value.trim();
+    });
+    input.addEventListener('keydown', (event) => {
+      const coarse = root.matchMedia && root.matchMedia('(pointer: coarse)').matches;
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !coarse) {
+        event.preventDefault();
+        sendChat(key, input);
+      }
+    });
+    row.appendChild(input);
+    send.addEventListener('click', () => {
+      sendChat(key, input);
+    });
+    row.appendChild(send);
+    composerWrap.appendChild(row);
+    composerWrap.appendChild(price);
+    layer.appendChild(composerWrap);
+    page.appendChild(layer);
+    app.appendChild(page);
+
+  }
+
+  // 重播只取這段對話裡他真的說過的「」台詞，最近四句。
+  function saidLines(messages) {
+    return [].concat(...messages.filter((message) => message.role === 'assistant')
+      .map((message) => splitNovel(message.text).filter((part) => part.type === 'dialogue').map((part) => part.text)))
+      .slice(-4).reverse();
+  }
+
+  function waitPanel(thread, pending) {
+    const box = el('section', 'r2-wait');
+    const status = el('p', 'r2-wait-state');
+    status.setAttribute('role', 'status');
+    const pulse = el('span', 'r2-pulse');
+    pulse.setAttribute('aria-hidden', 'true');
+    status.appendChild(pulse);
+    const text = el('span', 'thinking', pending.text);
+    status.appendChild(text);
+    box.appendChild(status);
+
+    const lines = saidLines(thread.messages);
+    let replay = null;
+    if (lines.length) {
+      replay = el('div', 'r2-replay');
+      replay.setAttribute('aria-hidden', 'true');
+      box.appendChild(replay);
+    }
+    let shown = -1;
+    const tick = () => {
+      const elapsed = Date.now() - thread.pendingSince;
+      if (elapsed >= 20000) {
+        text.textContent = '還在寫，訊息已經送到了';
+      }
+      const turn = Math.floor(elapsed / 6000);
+      if (replay && turn !== shown) {
+        shown = turn;
+        replay.replaceChildren(el('small', '', '他說過'), el('q', '', lines[turn % lines.length]));
+      }
+      const next = 6000 - (elapsed % 6000);
+      waitTimer = root.setTimeout(tick, elapsed < 20000 ? Math.min(next, 20000 - elapsed) : next);
+    };
+    tick();
+    return box;
+  }
+
+  // 有選取文字時包進符號裡，不覆蓋掉。
+  function insertAtCursor(input, open, close) {
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    const selected = input.value.slice(start, end);
+    input.value = input.value.slice(0, start) + open + selected + close + input.value.slice(end);
+    input.focus();
+    input.setSelectionRange(start + open.length, start + open.length + selected.length);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  // 非安全連線沒有 clipboard API，改用隱藏欄位複製。
+  function copyText(text) {
+    if (root.navigator.clipboard) {
+      return root.navigator.clipboard.writeText(text);
+    }
+    const area = el('textarea', 'visually-hidden');
+    area.value = text;
+    const active = doc.activeElement;
+    doc.body.appendChild(area);
+    area.select();
+    const ok = doc.execCommand('copy');
+    area.remove();
+    if (active) {
+      active.focus({ preventScroll: true });
+    }
+    return ok ? Promise.resolve() : Promise.reject(new Error('copy failed'));
+  }
+
+  function copyButton(text) {
+    const button = el('button', 'copy-button', '複製');
+    button.type = 'button';
+    let timer = null;
+    const flash = (label) => {
+      button.textContent = label;
+      announce(label);
+      root.clearTimeout(timer);
+      timer = root.setTimeout(() => {
+        button.textContent = '複製';
+      }, 1500);
+    };
+    button.addEventListener('click', () => {
+      copyText(text).then(() => flash('已複製'), () => flash('複製失敗'));
+    });
+    return button;
+  }
+
+  function consumeChatDraft(key) {
+    // 從沉浸頁帶來的新草稿優先於聊天頁舊草稿。
+    try {
+      const pending = root.sessionStorage.getItem('pending-draft:' + key);
+      if (pending) {
+        root.sessionStorage.removeItem('pending-draft:' + key);
+        state.chatDrafts[key] = pending;
+      }
+    } catch (error) {
+      // 無法讀取 sessionStorage 時沿用記憶體草稿。
+    }
+    return state.chatDrafts[key] || '';
+  }
+
+  function chatMessageNode(key, character, thread, message, isLatestReply) {
+    const roleClass = message.role === 'user' ? 'message--user' : message.role === 'system' ? 'message--system' : 'message--assistant';
+    const bubble = el('article', 'message ' + roleClass);
+    if (message.role === 'assistant') {
+      bubble.appendChild(el('span', 'message-meta', character.name + (message.costLabel ? '・' + message.costLabel : '')));
+      appendNovel(bubble, message.text, true);
+    } else if (message.role === 'user') {
+      bubble.appendChild(el('span', 'message-meta', '妳'));
+      bubble.style.whiteSpace = 'pre-line';
+      bubble.appendChild(doc.createTextNode(message.text));
+    } else {
+      bubble.appendChild(el('span', message.kind === 'pending' ? 'thinking' : '', message.text));
+      if (!live && message.kind === 'error') {
+        const retry = el('button', 'small-action', '重試');
+        retry.type = 'button';
+        retry.addEventListener('click', () => {
+          retryChat(key);
+        });
+        bubble.appendChild(retry);
+      }
+    }
+
+    if (message.role === 'assistant') {
+      const copyRow = el('div', 'copy-row');
+      copyRow.appendChild(copyButton(message.text));
+      copyRow.appendChild(saveButton(key, message.text));
+      bubble.appendChild(copyRow);
+    }
+
+    if (isLatestReply && !thread.pending) {
+      const repairRow = el('div', 'repair-row');
+      const toggle = el('button', 'repair-toggle', '修復這則');
+      toggle.type = 'button';
+      toggle.setAttribute('aria-expanded', String(Boolean(state.repairOpen[key])));
+      toggle.addEventListener('click', () => {
+        state.repairOpen[key] = !state.repairOpen[key];
+        render();
+      });
+      repairRow.appendChild(toggle);
+      bubble.appendChild(repairRow);
+      if (state.repairOpen[key]) {
+        bubble.appendChild(repairPanel(key, thread));
+      }
+    }
+    return bubble;
+  }
+
+  function repairPanel(key, thread) {
+    const panel = el('fieldset', 'repair-panel');
+    panel.appendChild(el('legend', '', '這則哪裡不對？'));
+    const character = findCharacter(key);
+    const rewriteCost = Math.ceil((character ? character.textCost : 1) / 2);
+    const options = [
+      ['memory', '忘記或記錯　免費'],
+      ['persona', '不像他　免費'],
+      ['broken', '斷掉、亂碼、太短　免費'],
+      ['image', '圖片不像他　免費'],
+      ['rewrite', '只想換個說法 ' + rewriteCost + ' 點']
+    ];
+    if (live) {
+      options.splice(0, options.length,
+        ['forgot', '忘記或記錯\u3000免費'],
+        ['persona', '不像他\u3000免費'],
+        ['error', '斷掉、亂碼、太短\u3000免費']);
+    }
+    let selected = options[0][1];
+    let reason = options[0][0];
+    options.forEach((option, index) => {
+      const label = el('label', 'repair-option');
+      const radio = doc.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'repair-' + key;
+      radio.value = option[0];
+      radio.checked = index === 0;
+      radio.addEventListener('change', () => {
+        selected = option[1];
+        reason = option[0];
+      });
+      label.appendChild(radio);
+      label.appendChild(doc.createTextNode(option[1]));
+      panel.appendChild(label);
+    });
+    const actions = el('div', 'repair-actions');
+    const cancel = el('button', 'secondary-button', '取消');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => {
+      state.repairOpen[key] = false;
+      render();
+    });
+    const regenerate = el('button', 'primary-button', '重新生成');
+    regenerate.type = 'button';
+    regenerate.addEventListener('click', () => {
+      if (live) {
+        repairReply(key, reason);
+        return;
+      }
+      thread.messages.push({
+        role: 'system',
+        kind: 'repair-note',
+        text: '已收到「' + selected + '」。內測版尚未接上重新生成，原回覆已保留。'
+      });
+      state.repairOpen[key] = false;
+      render();
+    });
+    actions.appendChild(cancel);
+    actions.appendChild(regenerate);
+    panel.appendChild(actions);
+    return panel;
+  }
+
+  function sendChat(key, input) {
+    const thread = state.chatThreads[key];
+    if (!thread || thread.pending) {
+      return;
+    }
+    const text = input.value.trim();
+    if (!text) {
+      return;
+    }
+    // 失敗後直接再按送出同一段草稿也算重試，不重複玩家訊息。
+    const retrying = !live && thread.messages.some((message) => message.kind === 'error' && message.retryText === text);
+    if (!retrying) {
+      thread.messages.push({ role: 'user', text: text, kind: 'normal' });
+    }
+    state.chatDrafts[key] = '';
+    input.value = '';
+    deliver(key, text);
+  }
+
+  function retryChat(key) {
+    const thread = state.chatThreads[key];
+    const failed = thread.messages.find((message) => message.kind === 'error');
+    if (!failed || thread.pending) {
+      return;
+    }
+    if ((state.chatDrafts[key] || '').trim() === failed.retryText) {
+      state.chatDrafts[key] = '';
+    }
+    deliver(key, failed.retryText);
+  }
+
+  function costLabel(response) {
+    return response.cost ? response.cost + ' 點' : '免費';
+  }
+
+  function settleThread(key, thread) {
+    removePending(thread);
+    thread.pending = false;
+    if (live) {
+      forgetCached();
+    }
+    const route = routeInfo();
+    if ((route.name === 'chat' && route.key === key) || (live && route.name === 'feed')) {
+      state.chatJump = route.name === 'chat' && Boolean(thread.fresh);
+      render();
+    }
+  }
+
+  function deliver(key, text) {
+    const thread = state.chatThreads[key];
+    thread.messages = thread.messages.filter((message) => message.kind !== 'error');
+    const own = thread.messages[thread.messages.length - 1];
+    thread.pending = true;
+    thread.pendingSince = Date.now();
+    thread.messages.push({ role: 'system', text: '他正在想……', kind: 'pending' });
+    state.chatStick = true;
+    state.chatReading[key] = false;
+    render();
+
+    root.api.send(key, text).then((response) => {
+      const reply = { role: 'assistant', text: response.text, kind: 'normal' };
+      if (live) {
+        own.id = response.player_id;
+        reply.id = response.id;
+        reply.costLabel = costLabel(response);
+        thread.lastCost = reply.costLabel;
+      }
+      thread.messages.push(reply);
+      thread.fresh = reply;
+      announce(response.text);
+      settleThread(key, thread);
+    }, (error) => {
+      state.chatDrafts[key] = state.chatDrafts[key] || text;
+      if (live) {
+        // 後端沒有存這句，只留在輸入框。
+        thread.messages.splice(thread.messages.indexOf(own), 1);
+        thread.messages.push({ role: 'system', text: error.message, kind: 'error' });
+        announce(error.message);
+      } else {
+        thread.messages.push({ role: 'system', text: '送出失敗，草稿已回到輸入框。', kind: 'error', retryText: text });
+      }
+      settleThread(key, thread);
+    });
+  }
+
+  function repairReply(key, reason) {
+    const thread = state.chatThreads[key];
+    if (thread.pending) {
+      return;
+    }
+    thread.messages = thread.messages.filter((message) => message.kind !== 'error');
+    const old = thread.messages.filter((message) => message.role === 'assistant').pop();
+    state.repairOpen[key] = false;
+    thread.pending = true;
+    thread.pendingSince = Date.now();
+    thread.messages.push({ role: 'system', text: '他正在想……', kind: 'pending' });
+    state.chatStick = true;
+    state.chatReading[key] = false;
+    render();
+    root.api.repair(key, reason).then((response) => {
+      old.id = response.id;
+      old.text = response.text;
+      old.costLabel = '免費';
+      thread.lastCost = '免費';
+      thread.fresh = old;
+      announce(response.text);
+      settleThread(key, thread);
+    }, (error) => {
+      thread.messages.push({ role: 'system', text: error.message, kind: 'error' });
+      announce(error.message);
+      settleThread(key, thread);
+    });
+  }
+
+  function removePending(thread) {
+    for (let index = thread.messages.length - 1; index >= 0; index -= 1) {
+      if (thread.messages[index].kind === 'pending') {
+        thread.messages.splice(index, 1);
+      }
+    }
+  }
+
+  // 五階紋章：同一套金屬邊，外形、主石與花紋各不同。[外框, 主石, 主石色, 花紋]
+  const emblems = [
+    ['M32 4a28 28 0 1 1 0 56 28 28 0 0 1 0-56z', 'M32 21a11 11 0 1 1 0 22 11 11 0 0 1 0-22z', '#8FB7D9', 'M32 9v6M32 49v6M9 32h6M49 32h6'],
+    ['M8 8h48v26c0 13-10 21-24 26C18 55 8 47 8 34z', 'M23 21h18v18H23z', '#7FB89A', 'M14 14l6 6M50 14l-6 6M20 46q12-2 12 8q0-10 12-8'],
+    ['M32 3l27 15v28L32 61 5 46V18z', 'M32 45C22 38 19 33 19 28a7 7 0 0 1 13-4 7 7 0 0 1 13 4c0 5-3 10-13 17z', '#D4547F', 'M32 9v8M12 22l8 4M52 22l-8 4M12 43l8-4M52 43l-8-4M32 55v-6'],
+    ['M32 2l8 13 15-2-2 15 9 8-12 8 1 15-13-4-6 9-6-9-13 4 1-15-12-8 9-8-2-15 15 2z', 'M32 18l12 14-12 16-12-16z', '#A98BD6', 'M32 10v8M15 20l8 7M49 20l-8 7M17 46l8-6M47 46l-8-6'],
+    ['M2 16l16 4 14-18 14 18 16-4-6 24-12 6-12 16-12-16-12-6z', 'M32 20c7 0 10 6 10 12s-3 13-10 13-10-7-10-13 3-12 10-12z', '#E8B455', 'M9 23l12 8M55 23l-12 8M14 37h8M50 37h-8M32 10v6M32 49v7']
+  ];
+
+  function svgNode(parent, tag, attrs) {
+    const node = doc.createElementNS(svgNs, tag);
+    Object.keys(attrs).forEach((name) => node.setAttribute(name, attrs[name]));
+    if (parent) {
+      parent.appendChild(node);
+    }
+    return node;
+  }
+
+  function emblemBadge(level, unlocked) {
+    const [frame, stone, color, pattern] = emblems[(level - 1) % emblems.length];
+    const id = 'emblem-' + level;
+    const svg = svgNode(null, 'svg', { class: 'emblem', viewBox: '0 0 64 64', 'aria-hidden': 'true', focusable: 'false' });
+    const defs = svgNode(svg, 'defs', {});
+    const metal = svgNode(defs, 'linearGradient', { id: id + '-metal', x1: '0', y1: '0', x2: '1', y2: '1' });
+    (unlocked ? ['#F6E3BD', '#A67C47', '#EBCF9C'] : ['#6C6270', '#342E3B', '#554C5B']).forEach((tint, i) => {
+      svgNode(metal, 'stop', { offset: String(i / 2), 'stop-color': tint });
+    });
+    svgNode(svgNode(defs, 'clipPath', { id: id + '-clip' }), 'path', { d: frame });
+    const edge = 'url(#' + id + '-metal)';
+    svgNode(svg, 'path', { d: frame, fill: '#1d1825', stroke: edge, 'stroke-width': '4', 'stroke-linejoin': 'round' });
+    svgNode(svg, 'path', { d: pattern, fill: 'none', stroke: unlocked ? '#D9B98A' : '#8A7F90', 'stroke-width': '1.5', 'stroke-linecap': 'round' });
+    svgNode(svg, 'path', { d: stone, fill: unlocked ? color : '#3D3645', stroke: edge, 'stroke-width': '2' });
+    if (unlocked) {
+      svgNode(svg, 'path', { d: 'M26 29l6-6 4 2-8 8z', fill: '#fff', opacity: '0.45' });
+      const clip = svgNode(svg, 'g', { 'clip-path': 'url(#' + id + '-clip)' });
+      svgNode(clip, 'path', { class: 'emblem-sweep', d: 'M-30 0h12l-20 64h-12z', fill: 'rgba(255,255,255,0.55)' });
+    } else {
+      svgNode(svg, 'path', { d: 'M28 32v-3a4 4 0 0 1 8 0v3M27 32h10v8H27z', fill: 'none', stroke: '#C9BFCF', 'stroke-width': '1.8' });
+    }
+    return svg;
+  }
+
+  // 未解鎖日記上的封蠟。
+  function waxSeal() {
+    const svg = svgNode(null, 'svg', { class: 'wax-seal', viewBox: '0 0 52 52', 'aria-hidden': 'true', focusable: 'false' });
+    svgNode(svg, 'path', { d: 'M26 3c5 0 7 4 12 5s9 5 8 11 5 9 2 15-8 5-11 10-9 7-14 4-12 1-15-5-6-8-4-14-1-11 5-14 6-7 10-8 4-4 7-4z', fill: '#7d2438' });
+    svgNode(svg, 'circle', { cx: '26', cy: '26', r: '15', fill: '#94304a', stroke: '#5c1728', 'stroke-width': '2' });
+    svgNode(svg, 'path', { d: 'M22 25v-3a4 4 0 0 1 8 0v3M20 25h12v9H20z', fill: 'none', stroke: '#EBCF9C', 'stroke-width': '1.8', 'stroke-linejoin': 'round' });
+    return svg;
+  }
+
+  function renderAffinity(key) {
+    const character = findCharacter(key);
+    const data = state.affinityData[key];
+    const page = el('section', 'page affinity-page');
+    page.dataset.page = 'affinity';
+    page.appendChild(darkHeader(character.name + '的好感', '#/chat/' + key));
+
+    const hero = el('section', 'affinity-hero');
+    hero.appendChild(portrait(character));
+    const copy = el('div', 'affinity-copy');
+    copy.appendChild(el('div', 'badge-shape', 'Lv.' + data.level));
+    copy.appendChild(el('p', 'affinity-kicker', 'RELATIONSHIP'));
+    copy.appendChild(el('h2', 'affinity-title', data.title));
+    const progress = el('div', 'progress-track');
+    progress.setAttribute('role', 'progressbar');
+    progress.setAttribute('aria-valuemin', '0');
+    progress.setAttribute('aria-valuemax', String(data.goal));
+    progress.setAttribute('aria-valuenow', String(data.score));
+    const fill = el('div', 'progress-fill');
+    fill.style.width = Math.min(100, Math.round((data.score / data.goal) * 100)) + '%';
+    progress.appendChild(fill);
+    copy.appendChild(progress);
+    copy.appendChild(el('p', 'progress-text', data.score + '/' + data.goal));
+    hero.appendChild(copy);
+    const top = el('div', 'affinity-top');
+    top.appendChild(hero);
+
+    const stages = el('div', 'stage-row');
+    const current = data.stages.filter((stage) => stage.unlocked).pop();
+    data.stages.forEach((stage) => {
+      const item = el('div', 'stage' + (stage.unlocked ? ' stage--unlocked' : '') + (stage === current ? ' stage--current' : ''));
+      item.appendChild(emblemBadge(stage.level, stage.unlocked));
+      item.appendChild(el('span', '', stage.name));
+      item.appendChild(el('span', '', stage.unlocked ? '已解鎖' : stage.requirement));
+      stages.appendChild(item);
+    });
+    top.appendChild(stages);
+    page.appendChild(top);
+
+    const rewards = el('div', 'reward-list');
+    const nextReward = data.rewards.find((reward) => reward.locked);
+    data.rewards.forEach((reward) => {
+      const card = el('div', 'reward-card' + (reward === nextReward ? ' reward-card--next' : ''));
+      const gift = el('span', 'stage-icon');
+      gift.appendChild(icon('gift'));
+      card.appendChild(gift);
+      const copyBox = el('div');
+      copyBox.appendChild(el('p', 'reward-title', reward.title));
+      copyBox.appendChild(el('p', 'reward-detail', reward.detail));
+      card.appendChild(copyBox);
+      card.appendChild(el('span', 'lock-label', reward.locked ? '待解鎖' : '已解鎖'));
+      rewards.appendChild(card);
+    });
+    if (!data.rewards.length) {
+      rewards.appendChild(el('p', 'empty-text', closedText));
+    }
+    page.appendChild(rewards);
+    app.appendChild(page);
+  }
+
+  function renderDiary(key) {
+    const character = findCharacter(key);
+    const data = state.diaryData[key];
+    state.diaryRead[key] = true;
+    const page = el('section', 'diary-page');
+    page.dataset.page = 'diary';
+    const banner = sceneBlock('diary-banner', key);
+    banner.appendChild(darkHeader(character.name + '的日記', '#/chat/' + key));
+    page.appendChild(banner);
+    const content = el('div', 'diary-content');
+    const notice = el('div', 'diary-notice');
+    notice.appendChild(el('strong', '', data.notice));
+    content.appendChild(notice);
+    lettersFirst(data.entries).forEach((entry) => {
+      const card = el('article', 'diary-card ' + (entry.locked ? 'diary-card--locked' : 'diary-card--letter'));
+      if (entry.locked) {
+        card.appendChild(waxSeal());
+        card.appendChild(el('p', 'diary-condition', entry.condition));
+      } else {
+        card.appendChild(el('h2', 'diary-title', entry.title));
+        card.appendChild(el('p', 'diary-text', entry.text));
+        const seal = el('span', 'letter-seal', character.name.slice(0, 1));
+        seal.setAttribute('aria-hidden', 'true');
+        card.appendChild(seal);
+      }
+      content.appendChild(card);
+    });
+    page.appendChild(content);
+    app.appendChild(page);
+  }
+
+  function renderMemory(key) {
+    const character = findCharacter(key);
+    const data = state.memoryData[key];
+    const page = el('section', 'memory-page');
+    page.dataset.page = 'memory';
+    const header = lightHeader('他記得的事', '#/chat/' + key);
+    const search = iconButton('搜尋記憶', 'search');
+    search.setAttribute('aria-expanded', String(state.memorySearchOpen));
+    search.addEventListener('click', () => {
+      state.memorySearchOpen = !state.memorySearchOpen;
+      render();
+    });
+    header.replaceChild(search, header.lastChild);
+    page.appendChild(header);
+
+    if (state.memorySearchOpen) {
+      const form = el('form', 'utility-panel search-panel');
+      form.setAttribute('role', 'search');
+      const input = el('input', 'text-input');
+      input.type = 'search';
+      input.value = state.memoryQuery;
+      input.placeholder = '搜尋事實或大事';
+      input.setAttribute('aria-label', '搜尋記憶');
+      const submit = el('button', 'primary-button', '搜尋');
+      submit.type = 'submit';
+      form.appendChild(input);
+      form.appendChild(submit);
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        state.memoryQuery = input.value.trim();
+        render();
+      });
+      page.appendChild(form);
+    }
+
+    const tabs = el('div', 'memory-tabs');
+    tabs.setAttribute('role', 'tablist');
+    [
+      ['facts', '事實'],
+      ['relation', '關係'],
+      ['events', '大事'],
+      ['persona', '人設']
+    ].forEach((tab) => {
+      const button = el('button', 'memory-tab', tab[1]);
+      button.type = 'button';
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', String(state.memoryTab === tab[0]));
+      button.addEventListener('click', () => {
+        state.memoryTab = tab[0];
+        render();
+      });
+      tabs.appendChild(button);
+    });
+    page.appendChild(tabs);
+
+    const panel = el('div', 'memory-panel');
+    panel.setAttribute('role', 'tabpanel');
+    panel.appendChild(el('p', 'form-note', live ? '他目前記得的事。' : '內測假資料；這裡的新增與修改只保存在本次畫面。'));
+    if (live && ((state.memoryTab === 'facts' && !data.facts.length) || (state.memoryTab === 'events' && !data.events.length))) {
+      panel.appendChild(el('p', 'empty-text', '目前還沒有內容'));
+    }
+    if (state.memoryTab === 'facts') {
+      renderFactPanel(panel, data, key);
+    } else if (state.memoryTab === 'relation') {
+      data.relation.forEach((item) => {
+        panel.appendChild(infoCard(item.label, item.value));
+      });
+    } else if (state.memoryTab === 'events') {
+      filteredMemoryItems(data.events, ['title', 'detail']).forEach((item) => {
+        panel.appendChild(infoCard(item.title + '・' + item.date, item.detail));
+      });
+    } else {
+      data.persona.forEach((item) => {
+        panel.appendChild(infoCard(item.label, item.value));
+      });
+    }
+    page.appendChild(panel);
+    app.appendChild(page);
+  }
+
+  function infoCard(title, body) {
+    const card = el('article', 'memory-card');
+    card.appendChild(el('h3', '', title));
+    card.appendChild(el('p', '', body));
+    return card;
+  }
+
+  function filteredMemoryItems(items, fields) {
+    const query = state.memoryQuery.trim();
+    if (!query) {
+      return items;
+    }
+    return items.filter((item) => fields.some((field) => String(item[field] || '').indexOf(query) !== -1));
+  }
+
+  function changeMemory(key, action, id) {
+    root.api.memoryAction(key, action, id).then((data) => {
+      state.memoryData[key] = data;
+      state.memoryDeleteId = null;
+      render();
+    }, (error) => showToast(error.message));
+  }
+
+  function renderFactPanel(panel, data, key) {
+    filteredMemoryItems(data.facts, ['text']).forEach((fact) => {
+      const card = el('article', 'memory-card');
+      if (state.memoryEditing === fact.id) {
+        const input = el('textarea', 'textarea');
+        input.value = fact.text;
+        input.setAttribute('aria-label', '修改事實');
+        card.appendChild(input);
+        const actions = el('div', 'memory-actions');
+        const save = el('button', 'small-action', '儲存');
+        save.type = 'button';
+        save.addEventListener('click', () => {
+          fact.text = input.value.trim() || fact.text;
+          state.memoryEditing = null;
+          render();
+        });
+        const cancel = el('button', 'small-action', '取消');
+        cancel.type = 'button';
+        cancel.addEventListener('click', () => {
+          state.memoryEditing = null;
+          render();
+        });
+        actions.appendChild(save);
+        actions.appendChild(cancel);
+        card.appendChild(actions);
+      } else if (state.memoryDeleteId === fact.id) {
+        card.appendChild(el('h3', '', '永久刪除這則記憶？'));
+        card.appendChild(el('p', '', live ? '他會忘記「' + fact.text + '」。對話內容會保留。'
+          : '將刪除原話「' + fact.text + '」、衍生事實與重算摘要。'));
+        const actions = el('div', 'memory-actions');
+        const cancel = el('button', 'small-action', '取消');
+        cancel.type = 'button';
+        cancel.addEventListener('click', () => {
+          state.memoryDeleteId = null;
+          render();
+        });
+        const remove = el('button', 'small-action danger-action', '永久刪除');
+        remove.type = 'button';
+        remove.addEventListener('click', () => {
+          if (live) {
+            changeMemory(key, 'delete', fact.id);
+            return;
+          }
+          data.facts = data.facts.filter((item) => item.id !== fact.id);
+          state.memoryDeleteId = null;
+          render();
+        });
+        actions.appendChild(cancel);
+        actions.appendChild(remove);
+        card.appendChild(actions);
+      } else {
+        card.appendChild(el('h3', '', (fact.pinned ? '釘選・' : '') + fact.text));
+        card.appendChild(el('p', '', live ? fact.date : fact.date + ' 起・看原話 ›'));
+        const actions = el('div', 'memory-actions');
+        const pin = el('button', 'small-action', fact.pinned ? '取消釘選' : '釘選');
+        pin.type = 'button';
+        pin.addEventListener('click', () => {
+          if (live) {
+            changeMemory(key, fact.pinned ? 'unpin' : 'pin', fact.id);
+            return;
+          }
+          fact.pinned = !fact.pinned;
+          render();
+        });
+        const edit = el('button', 'small-action', '改');
+        edit.type = 'button';
+        edit.addEventListener('click', () => {
+          state.memoryEditing = fact.id;
+          render();
+        });
+        const remove = el('button', 'small-action', '刪');
+        remove.type = 'button';
+        remove.addEventListener('click', () => {
+          state.memoryDeleteId = fact.id;
+          render();
+        });
+        actions.appendChild(pin);
+        if (!live) {
+          actions.appendChild(edit);
+        }
+        actions.appendChild(remove);
+        card.appendChild(actions);
+      }
+      panel.appendChild(card);
+    });
+
+    if (live) {
+      panel.appendChild(el('p', 'empty-text', '手動新增與修改記憶：' + closedText));
+      return;
+    }
+
+    const addCard = el('article', 'memory-card');
+    addCard.appendChild(el('h3', '', '告訴他一件事'));
+    const input = el('input', 'text-input');
+    input.type = 'text';
+    input.placeholder = '例如：妳怕打雷';
+    input.setAttribute('aria-label', '新增一件他想記住的事');
+    const add = el('button', 'small-action', '＋ 告訴他一件事');
+    add.type = 'button';
+    add.addEventListener('click', () => {
+      const value = input.value.trim();
+      if (!value) {
+        return;
+      }
+      data.facts.push({ id: 'local-' + Date.now(), text: value, pinned: false, date: '今天' });
+      render();
+    });
+    addCard.appendChild(input);
+    const actions = el('div', 'memory-actions');
+    actions.appendChild(add);
+    addCard.appendChild(actions);
+    panel.appendChild(addCard);
+  }
+
+  function linkList(label, items) {
+    const links = el('nav', 'me-links');
+    links.setAttribute('aria-label', label);
+    items.forEach((item) => {
+      const link = el('a', 'me-link');
+      link.href = item[0];
+      link.appendChild(icon(item[2]));
+      link.appendChild(el('span', '', item[1]));
+      links.appendChild(link);
+    });
+    return links;
+  }
+
+  function balanceBox(balance) {
+    const box = el('div', 'wallet-balance');
+    box.appendChild(el('span', '', '內測點數'));
+    box.appendChild(el('strong', '', balance));
+    return box;
+  }
+
+  function renderRewards() {
+    const page = el('section', 'me-page');
+    page.dataset.page = 'rewards';
+    page.appendChild(lightHeader('任務', '#/me'));
+    page.appendChild(el('p', 'page-note', '內測點數沒有現金價值'));
+    const balance = balanceBox(state.wallet.balance);
+    page.appendChild(balance);
+    page.appendChild(tabList('memory-tabs--two', [
+      ['daily', '每日任務'],
+      ['achievement', '成就任務']
+    ], state.rewardTab, (tab) => {
+      state.rewardTab = tab;
+    }));
+    const panel = el('div', 'memory-panel');
+    panel.setAttribute('role', 'tabpanel');
+    root.api.rewards().filter((reward) => reward.tab === state.rewardTab).forEach((reward) => {
+      const card = el('article', 'memory-card reward-row');
+      const copy = el('div');
+      copy.appendChild(el('h3', '', reward.name));
+      copy.appendChild(el('p', '', reward.progress + '/' + reward.goal + '・+' + reward.points + ' 點'));
+      card.appendChild(copy);
+      const claim = el('button', 'small-action', reward.claimed ? '已領取' : '領取');
+      claim.type = 'button';
+      claim.setAttribute('aria-label', (reward.claimed ? '已領取：' : '領取：') + reward.name);
+      claim.disabled = reward.claimed || reward.progress < reward.goal;
+      claim.addEventListener('click', () => {
+        const wallet = root.api.claimReward(reward.id);
+        if (!wallet) {
+          return;
+        }
+        // 點下去當下就更新畫面，不等下一次重繪。
+        state.wallet = wallet;
+        balance.querySelector('strong').textContent = wallet.balance;
+        claim.textContent = '已領取';
+        claim.setAttribute('aria-label', '已領取：' + reward.name);
+        claim.disabled = true;
+        refreshSideBalance();
+        announce('已領取 ' + reward.points + ' 點');
+      });
+      card.appendChild(claim);
+      panel.appendChild(card);
+    });
+    if (live) {
+      panel.appendChild(el('p', 'empty-text', closedText));
+    }
+    page.appendChild(panel);
+    page.appendChild(bottomNav('me'));
+    app.appendChild(page);
+  }
+
+  function renderSettings() {
+    const page = el('section', 'me-page');
+    page.dataset.page = 'settings';
+    page.appendChild(lightHeader('設定', '#/me'));
+    const panel = el('div', 'memory-panel');
+
+    const sizes = el('fieldset', 'memory-card settings-group');
+    sizes.appendChild(el('legend', 'visually-hidden', '聊天文字大小'));
+    const sizeTitle = el('h3', '', '聊天文字大小');
+    sizeTitle.setAttribute('aria-hidden', 'true');
+    sizes.appendChild(sizeTitle);
+    [['small', '小'], ['medium', '中'], ['large', '大']].forEach((option) => {
+      const label = el('label', 'settings-option');
+      const radio = doc.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'text-size';
+      radio.value = option[0];
+      radio.checked = settings.textSize === option[0];
+      radio.addEventListener('change', () => {
+        settings.textSize = option[0];
+        saveSettings();
+      });
+      label.appendChild(radio);
+      label.appendChild(doc.createTextNode(option[1]));
+      sizes.appendChild(label);
+    });
+    panel.appendChild(sizes);
+
+    const motion = el('label', 'memory-card settings-option');
+    const toggle = doc.createElement('input');
+    toggle.type = 'checkbox';
+    toggle.name = 'reduce-motion';
+    toggle.setAttribute('role', 'switch');
+    toggle.checked = settings.reduceMotion;
+    toggle.addEventListener('change', () => {
+      settings.reduceMotion = toggle.checked;
+      saveSettings();
+    });
+    motion.appendChild(toggle);
+    motion.appendChild(doc.createTextNode('減少動態效果'));
+    panel.appendChild(motion);
+
+    const drafts = el('div', 'memory-card');
+    const actions = el('div', 'memory-actions');
+    const action = (text, className, run) => {
+      const button = el('button', className, text);
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        run();
+        render();
+      });
+      actions.appendChild(button);
+    };
+    if (state.draftClearAsk) {
+      drafts.appendChild(el('p', '', '確定清除創角草稿？清除後無法復原。'));
+      action('取消', 'small-action', () => {
+        state.draftClearAsk = false;
+      });
+      action('確認清除', 'small-action danger-action', () => {
+        state.draftClearAsk = false;
+        try {
+          root.localStorage.removeItem(draftKey);
+          state.draftCleared = true;
+          state.createStep = 0;
+          announce('草稿已清除');
+        } catch (error) {
+          announce('清除失敗');
+        }
+      });
+    } else {
+      if (state.draftCleared) {
+        drafts.appendChild(el('p', '', '草稿已清除'));
+      }
+      action('清除這台裝置的草稿', 'small-action danger-action', () => {
+        state.draftClearAsk = true;
+        state.draftCleared = false;
+      });
+    }
+    drafts.appendChild(actions);
+    panel.appendChild(drafts);
+
+    page.appendChild(panel);
+    page.appendChild(bottomNav('me'));
+    app.appendChild(page);
+  }
+
+  function renderMe() {
+    const page = el('section', 'me-page');
+    page.dataset.page = 'me';
+
+    const profile = el('header', 'profile');
+    const avatar = el('span', 'profile-avatar');
+    avatar.appendChild(icon('user'));
+    profile.appendChild(avatar);
+    profile.appendChild(el('h1', 'profile-name', '內測玩家'));
+    profile.appendChild(el('p', 'profile-counts', '追蹤 0｜粉絲 0'));
+    profile.appendChild(el('p', 'profile-intro', '還沒有寫自我介紹'));
+    const gear = iconButton('設定', 'gear', 'icon-button profile-settings');
+    gear.addEventListener('click', () => {
+      root.location.hash = '#/settings';
+    });
+    profile.appendChild(gear);
+    page.appendChild(profile);
+
+    page.appendChild(linkList('榜單、錢包與任務', [
+      ['#/ranking', '榜單', 'trophy'],
+      ['#/wallet', '錢包', 'wallet'],
+      ['#/rewards', '任務', 'gift']
+    ]));
+
+    const tabs = el('div', 'memory-tabs');
+    tabs.setAttribute('role', 'tablist');
+    [
+      ['public', '公開'],
+      ['collections', '合輯'],
+      ['private', '私人'],
+      ['saved', '收藏']
+    ].forEach((tab) => {
+      const button = el('button', 'memory-tab', tab[1]);
+      button.type = 'button';
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', String(state.meTab === tab[0]));
+      button.addEventListener('click', () => {
+        state.meTab = tab[0];
+        render();
+      });
+      tabs.appendChild(button);
+    });
+    page.appendChild(tabs);
+
+    const panel = el('div', 'profile-panel');
+    panel.setAttribute('role', 'tabpanel');
+    panel.appendChild(el('p', 'empty-text', '這裡還沒有內容'));
+    page.appendChild(panel);
+    page.appendChild(bottomNav('me'));
+    app.appendChild(page);
+  }
+
+  function tabList(className, tabs, active, select) {
+    const list = el('div', 'memory-tabs ' + className);
+    list.setAttribute('role', 'tablist');
+    tabs.forEach((tab) => {
+      const button = el('button', 'memory-tab', tab[1]);
+      button.type = 'button';
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', String(active === tab[0]));
+      button.addEventListener('click', () => {
+        select(tab[0]);
+        render();
+      });
+      list.appendChild(button);
+    });
+    return list;
+  }
+
+  // 角色頁與聊天頁共用的立繪舞台。
+  function r2Stage(page, character) {
+    const backdrop = el('div', 'r2-sheet-bg');
+    backdrop.setAttribute('aria-hidden', 'true');
+    page.appendChild(backdrop);
+    const stage = el('div', 'r2-stage');
+    stage.appendChild(r2Art(character, false, true));
+    page.appendChild(stage);
+    return stage;
+  }
+
+  function renderCharacter(key) {
+    const character = findCharacter(key);
+    const page = el('section', 'r2-page r2-profile-page');
+    page.dataset.page = 'character';
+    page.dataset.tone = key;
+    r2Stage(page, character);
+
+    const header = el('header', 'r2-stage-top');
+    const back = el('a', 'icon-button');
+    back.href = '#/';
+    back.setAttribute('aria-label', '返回');
+    back.appendChild(icon('back'));
+    header.appendChild(back);
+    const crumb = el('span', 'r2-crumb', character.name);
+    crumb.setAttribute('aria-hidden', 'true');
+    header.appendChild(crumb);
+    page.appendChild(header);
+
+    const profile = el('div', 'r2-profile');
+    const who = el('div', 'r2-who');
+    who.appendChild(el('h1', 'r2-title', character.name));
+    who.appendChild(el('p', 'r2-ident', character.identity));
+    who.appendChild(el('p', 'r2-tagline', character.tagline));
+    const tags = el('p', 'r2-tags');
+    character.tags.forEach((tag) => tags.appendChild(el('span', '', '#' + tag)));
+    who.appendChild(tags);
+    profile.appendChild(who);
+
+    const actions = el('div', 'r2-cta');
+    const start = el('a', 'primary-button', '開始聊天');
+    start.href = '#/chat/' + key;
+    actions.appendChild(start);
+    const favorite = el('button', 'secondary-button favorite-button');
+    favorite.type = 'button';
+    favorite.appendChild(icon('heart'));
+    const label = el('span');
+    favorite.appendChild(label);
+    const mark = () => {
+      favorite.setAttribute('aria-pressed', String(Boolean(state.favorites[key])));
+      label.textContent = state.favorites[key] ? '已收藏' : '收藏';
+    };
+    favorite.addEventListener('click', () => {
+      state.favorites[key] = !state.favorites[key];
+      mark();
+    });
+    mark();
+    actions.appendChild(favorite);
+    profile.appendChild(actions);
+
+    const body = el('div', 'r2-body');
+    body.appendChild(el('h2', 'r2-subheading', '開場'));
+    const novel = el('div', 'r2-novel');
+    appendNovel(novel, character.opening, true);
+    body.appendChild(novel);
+    const affinity = el('a', 'r2-linkrow');
+    affinity.href = '#/affinity/' + key;
+    const linkText = el('span', '', '查看好感');
+    const level = live ? state.affinityData[key] : { level: 1, title: '陌生' };
+    if (level) {
+      linkText.appendChild(el('small', '', 'Lv.' + level.level + ' ' + level.title));
+    }
+    affinity.appendChild(linkText);
+    affinity.appendChild(icon('next'));
+    body.appendChild(affinity);
+    body.appendChild(el('h2', 'r2-subheading', '場景'));
+    const scene = el('div', 'r2-scene');
+    const picture = sceneImage(key, '');
+    picture.alt = character.name + '的場景';
+    scene.appendChild(picture);
+    body.appendChild(scene);
+    profile.appendChild(body);
+    page.appendChild(profile);
+    page.appendChild(bottomNav('home'));
+    app.appendChild(page);
+  }
+
+  function renderRanking() {
+    const page = el('section', 'r2-page r2-ranking');
+    page.dataset.page = 'ranking';
+    const kinds = [
+      ['heat', '熱度榜', '熱度', 'flame'],
+      ['saved', '收藏榜', '收藏', 'heart'],
+      ['interaction', '互動榜', '互動', 'comment']
+    ];
+    const kind = kinds.find((item) => item[0] === state.rankTab) || kinds[0];
+
+    const topbar = el('header', 'r2-top');
+    const back = el('a', 'icon-button');
+    back.href = '#/me';
+    back.setAttribute('aria-label', '返回');
+    back.appendChild(icon('back'));
+    topbar.appendChild(back);
+    topbar.appendChild(el('h1', 'visually-hidden', '榜單'));
+    const tabs = el('div', 'r2-tabs');
+    tabs.setAttribute('role', 'tablist');
+    kinds.forEach((item) => {
+      const button = el('button', 'r2-tab', item[1]);
+      button.type = 'button';
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', String(kind === item));
+      button.addEventListener('click', () => {
+        state.rankTab = item[0];
+        render();
+      });
+      tabs.appendChild(button);
+    });
+    topbar.appendChild(tabs);
+    page.appendChild(topbar);
+    page.appendChild(el('p', 'r2-note', '內測期間從 0 起算，同分時依角色順序排列'));
+
+    // 目前沒有任何真實數據，一律寫 0。
+    const score = () => {
+      const node = el('span', 'r2-score');
+      node.appendChild(icon(kind[3]));
+      node.appendChild(el('span', 'visually-hidden', kind[2]));
+      node.appendChild(el('span', '', '0'));
+      return node;
+    };
+    const cast = state.cast || [];
+    const panel = el('div');
+    panel.setAttribute('role', 'tabpanel');
+    const podium = el('ol', cast.length <= 3 ? 'r2-rank r2-only' : 'r2-rank');
+    cast.slice(0, 3).forEach((character, index) => {
+      const item = el('li');
+      const card = el('a', 'r2-place');
+      card.href = '#/character/' + character.key;
+      card.dataset.tone = character.key;
+      card.appendChild(r2Art(character));
+      const cap = el('div', 'r2-place-cap');
+      cap.appendChild(el('span', 'r2-num', String(index + 1)));
+      cap.appendChild(el('h2', 'r2-name', character.name));
+      cap.appendChild(score());
+      card.appendChild(cap);
+      item.appendChild(card);
+      podium.appendChild(item);
+    });
+    panel.appendChild(podium);
+    const rows = el('ol', 'r2-rows');
+    rows.start = 4;
+    cast.slice(3).forEach((character, index) => {
+      const item = el('li');
+      const row = el('a', 'r2-row');
+      row.href = '#/character/' + character.key;
+      row.dataset.tone = character.key;
+      row.appendChild(el('span', 'r2-num', String(index + 4)));
+      const thumb = el('span', 'r2-thumb');
+      thumb.appendChild(r2Art(character, true));
+      row.appendChild(thumb);
+      const text = el('span', 'r2-txt');
+      text.appendChild(el('h2', 'r2-name', character.name));
+      text.appendChild(el('p', 'r2-line', character.tagline));
+      row.appendChild(text);
+      row.appendChild(score());
+      item.appendChild(row);
+      rows.appendChild(item);
+    });
+    panel.appendChild(rows);
+    page.appendChild(panel);
+    page.appendChild(bottomNav('home'));
+    app.appendChild(page);
+  }
+
+  function renderWallet() {
+    const wallet = state.wallet;
+    const page = el('section', 'me-page');
+    page.dataset.page = 'wallet';
+    page.appendChild(lightHeader('錢包', '#/me'));
+    page.appendChild(balanceBox(wallet.balance));
+    page.appendChild(el('p', 'page-note', '內測期間不開放儲值，也不會收費'));
+    page.appendChild(tabList('memory-tabs--two', [
+      ['spent', '消耗'],
+      ['earned', '獲得']
+    ], state.walletTab, (tab) => {
+      state.walletTab = tab;
+    }));
+    const panel = el('div', 'memory-panel');
+    panel.setAttribute('role', 'tabpanel');
+    wallet[state.walletTab].forEach((record) => {
+      const points = (record.points > 0 ? '+' : '') + record.points + ' 點';
+      panel.appendChild(infoCard(record.item, record.time + '・' + points));
+    });
+    if (!wallet[state.walletTab].length) {
+      panel.appendChild(el('p', 'empty-text', '目前沒有紀錄'));
+    }
+    page.appendChild(panel);
+    page.appendChild(linkList('任務', [['#/rewards', '任務', 'gift']]));
+    page.appendChild(bottomNav('me'));
+    app.appendChild(page);
+  }
+
+  function chatOptionsButton(character, pinned) {
+    const label = character.name + '的聊天選項';
+    const find = () => Array.from(app.querySelectorAll('.chat-options'))
+      .find((node) => node.dataset.key === character.key);
+    const button = menuButton('icon-button chat-options', '⋯', find, () => {
+      openMenu(label, find, [
+        {
+          text: pinned ? '取消置頂' : '置頂聊天',
+          run: () => {
+            toggleInList(pinnedKey, character.key, !pinned);
+            render();
+          }
+        },
+        {
+          text: '從列表移除',
+          run: () => {
+            toggleInList(hiddenKey, character.key, true);
+            showToast('已從列表移除，再次聊天就會回來');
+            render();
+          }
+        }
+      ]);
+    });
+    button.setAttribute('aria-label', label);
+    button.dataset.key = character.key;
+    return button;
+  }
+
+  function renderChats() {
+    const page = el('section', 'me-page');
+    page.dataset.page = 'chats';
+    page.appendChild(lightHeader('聊天室', '#/'));
+    const list = el('div', 'chat-list');
+    const pinned = stringList(readStore(pinnedKey));
+    const hidden = stringList(readStore(hiddenKey));
+    const isPinned = (character) => pinned.indexOf(character.key) !== -1;
+    const shown = (state.cast || []).filter((character) => hidden.indexOf(character.key) === -1);
+    shown.filter(isPinned).concat(shown.filter((character) => !isPinned(character))).forEach((character) => {
+      const row = el('div', 'chat-row');
+      const card = el('a', 'chat-list-card');
+      card.href = '#/chat/' + character.key;
+      const avatar = el('span', 'avatar');
+      avatar.appendChild(portrait(character));
+      card.appendChild(avatar);
+      const copy = el('span');
+      const name = el('p', 'chat-list-name', character.name);
+      if (isPinned(character)) {
+        name.appendChild(el('span', 'pin-label', '置頂'));
+      }
+      copy.appendChild(name);
+      copy.appendChild(el('p', 'chat-list-preview', character.opening.split('\n')[0]));
+      card.appendChild(copy);
+      card.appendChild(icon('back'));
+      row.appendChild(card);
+      row.appendChild(chatOptionsButton(character, isPinned(character)));
+      list.appendChild(row);
+    });
+    if (!shown.length) {
+      list.appendChild(el('p', 'empty-text', '還沒有聊天'));
+    }
+    page.appendChild(list);
+    page.appendChild(bottomNav('chats'));
+    app.appendChild(page);
+  }
+
+  applySettings();
+  root.addEventListener('hashchange', () => {
+    closeMenu(false);
+    closeDialog(false);
+    if (live) {
+      forgetCached();
+    }
+    render();
+  });
+
+  if (!root.location.hash) {
+    root.location.replace('#/');
+    render();
+  } else {
+    render();
+  }
+})(typeof window !== 'undefined' ? window : globalThis);

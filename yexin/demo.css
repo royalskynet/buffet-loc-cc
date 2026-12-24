@@ -1,0 +1,30 @@
+.beta-badge {
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  /* 角色頁與聊天頁的固定背景會蓋住未定位的標籤。 */
+  position: relative;
+  z-index: 1;
+}
+/* 與 app.css 桌面版同一斷點：標籤放在左側欄最下方。 */
+@media (min-width: 1024px) {
+  :root { --demo-badge-h: 40px; }
+  .beta-badge {
+    display: block;
+    position: fixed;
+    z-index: 40;
+    left: 0;
+    bottom: 0;
+    width: var(--side);
+    height: var(--demo-badge-h);
+    padding: 0;
+    background: var(--soft);
+    border-top: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+    border-bottom: 0;
+    line-height: var(--demo-badge-h);
+  }
+  /* 側欄縮短讓出位置，捲動時連結也不會被蓋住。 */
+  .side-nav {
+    bottom: var(--demo-badge-h);
+  }
+}

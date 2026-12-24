@@ -1,0 +1,353 @@
+(function (root) {
+  'use strict';
+
+  // 假資料：好感數值、價格與解鎖進度都集中在這裡，之後接後端時一次換掉。
+  const fakeNumbers = {
+    textCost: 3,
+    affinityScore: { lu_chengyuan: 12, jiang_yuan: 16, gu_yelan: 9 },
+    affinityGoal: 20,
+    wallet: {
+      balance: 97,
+      spent: [{ time: '12/23 22:10', item: '陸承淵・一則回覆', points: -3 }],
+      earned: [{ time: '12/23 22:00', item: '內測開通贈點', points: 100 }]
+    }
+  };
+
+  const characters = [
+    {
+      key: 'lu_chengyuan',
+      art: { eyeX: 0.445, eyeY: 0.398, crown: 0, chin: 0.647, ar: 0.5625 },
+      stage: { eyeX: 0.525, eyeY: 0.326, crown: 0.200, chin: 0.404, ar: 0.5625 },
+      name: '陸承淵',
+      age: 33,
+      job: '陸氏集團執行長',
+      tagline: '契約寫了互不干涉。第一個違約的是他。',
+      identity: '執行長・契約婚姻・33歲',
+      tags: ['契約婚姻', '冷面掌權者', '現代台北'],
+      opening: '搬進來的第一晚，客廳只開了一盞燈。男人坐在長桌另一頭，把一份文件推到妳面前。\n「契約婚姻，為期一年。互不干涉。」\n他說完便低頭看錶，像在等一場會議結束。\n妳翻到最後一頁，發現空白處多了一行手寫字：『走廊的燈，不關。』\n「那條是臨時加的。」他沒有抬頭。「妳要改哪一條，現在可以說。」'
+    },
+    {
+      key: 'jiang_yuan',
+      art: { eyeX: 0.370, eyeY: 0.416, crown: 0.053, chin: 0.550, ar: 0.5625 },
+      stage: { eyeX: 0.493, eyeY: 0.375, crown: 0.205, chin: 0.488, ar: 0.5625 },
+      name: '江予安',
+      age: 28,
+      job: '獸醫師',
+      tagline: '從小吵到大。只有他看得出妳在逞強。',
+      identity: '獸醫師・青梅竹馬・28歲',
+      tags: ['青梅竹馬', '毒舌', '現代台中'],
+      opening: '相親約在巷口那間咖啡店。妳推開門，靠窗的位子坐著一個妳再熟不過的人。\n「我媽說對方很溫柔，叫我好好表現。」江予安把菜單推過來，臉上沒有一點意外。「結果是妳。溫柔這條可以劃掉了。」\n他把靠窗的位子讓給妳，自己換到走道邊。\n「先說好，我也是被逼的。」他看向窗外，耳朵有點紅。「……妳要現在走，還是喝一杯再走？」'
+    },
+    {
+      key: 'gu_yelan',
+      art: { eyeX: 0.440, eyeY: 0.280, crown: 0, chin: 0.546, ar: 0.5625 },
+      stage: { eyeX: 0.551, eyeY: 0.233, crown: 0.080, chin: 0.326, ar: 0.5625 },
+      name: '顧夜闌',
+      age: 31,
+      job: '地下爵士酒吧老闆',
+      tagline: '他想把妳留下，所以每次都先替妳開門。',
+      identity: '酒吧老闆・雨夜相遇・31歲',
+      tags: ['佔有慾', '爵士酒吧', '現代基隆'],
+      opening: '雨大得看不見港口。妳躲進一扇沒有招牌的門，樓梯往下，盡頭是琴聲。\n琴聲停了。彈琴的男人抬起頭，看了妳很久，才慢慢笑起來。\n「今天公休。」他起身，拿了一條乾毛巾放在吧台上，退開兩步，沒有靠近。「門沒鎖，是我忘了。也可能是我運氣好。」\n他把最裡面那張椅子拉開。\n「坐這裡，聽得最清楚。雨停之前是妳的。」他頓了一下。「妳不喜歡的話，門一直開著。」'
+    }
+  ];
+
+  const byKey = Object.fromEntries(characters.map((character) => [character.key, character]));
+
+  const replies = {
+    lu_chengyuan: '陸承淵看完妳寫的字，指尖在杯緣停了一下。他沒有立刻回答，先伸手把冷掉的茶換成熱的。\n「這件事我記下了。」\n他抬起眼，語氣仍像會議結論，目光卻沒有移開。\n「今晚我會早點回來。不是順路，是我想聽妳說完。」',
+    jiang_yuan: '江予安看完，先是挑眉，像又要損妳兩句。話到嘴邊，他卻把椅子往妳這邊拉近了一點。\n「行，這次我不笑妳。」\n他把熱飲推過來，杯壁還冒著白霧。\n「慢慢講。妳講完之前，我哪裡都不去。」',
+    gu_yelan: '顧夜闌安靜聽完，指節在吧台上輕敲兩下，像把一段旋律記進心裡。\n「妳願意告訴我，我很高興。」\n他替妳把門邊的位置留著，卻沒有靠近，只把一杯溫水放到妳伸手可及的地方。\n「不急。今晚打烊前，我都在這裡。」'
+  };
+
+  const suggestions = {
+    lu_chengyuan: ['我想把契約裡的稱呼改掉。', '你為什麼堅持走廊的燈不關？', '今晚可以一起吃飯嗎？'],
+    jiang_yuan: ['你到底是來相親，還是來吵架的？', '這幾年你過得怎麼樣？', '再喝一杯，但你請。'],
+    gu_yelan: ['那首曲子有名字嗎？', '為什麼最裡面的位子一直空著？', '雨停以後，我還能再來嗎？']
+  };
+
+  // 愛心只記這台裝置的實際操作；儲存被停用時退回記憶體。
+  const likes = {};
+
+  function likeCount(key) {
+    try {
+      const stored = root.localStorage.getItem('like:' + key);
+      if (stored !== null) {
+        return stored === '1' ? 1 : 0;
+      }
+    } catch (error) {
+      // 無法讀取儲存空間
+    }
+    return likes[key] || 0;
+  }
+
+  // 任務進度從 0 起算；只有每日登入是現在就達成的。領取紀錄只存在這次瀏覽的記憶體。
+  const rewards = [
+    ['daily-login', 'daily', '每日登入', 1, 1, 20],
+    ['daily-chat-1', 'daily', '完成 1 次聊天', 0, 1, 10],
+    ['daily-characters-3', 'daily', '與 3 個角色聊天', 0, 3, 10],
+    ['daily-chat-10', 'daily', '完成 10 次聊天', 0, 10, 10],
+    ['daily-chat-20', 'daily', '完成 20 次聊天', 0, 20, 20],
+    ['first-favorite', 'achievement', '收藏 1 個角色', 0, 1, 4],
+    ['first-profile', 'achievement', '完善個人檔案', 0, 1, 4],
+    ['first-character', 'achievement', '創建 1 個角色', 0, 1, 10],
+    ['affinity-2', 'achievement', '好感升到 Lv.2', 0, 1, 10]
+  ].map(([id, tab, name, progress, goal, points]) => ({ id, tab, name, progress, goal, points, claimed: false }));
+
+  function recordTime(date) {
+    const pad = (value) => String(value).padStart(2, '0');
+    return pad(date.getMonth() + 1) + '/' + pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+  }
+
+  function clone(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  function respond(value, delayMs) {
+    return new Promise((resolve) => {
+      root.setTimeout(() => resolve(clone(value)), delayMs || 20);
+    });
+  }
+
+  function requireCharacter(key) {
+    if (!byKey[key]) {
+      throw new Error('unknown character: ' + key);
+    }
+    return byKey[key];
+  }
+
+  // live 模式（由後端插入旗標）改打真的 API；否則沿用上面的假資料。
+  const live = () => Boolean(root.COMPANION_LIVE);
+  const path = (name, key) => '/api/' + name + '/' + encodeURIComponent(key);
+
+  function newRequestId() {
+    const bytes = new Uint8Array(16);
+    if (root.crypto && root.crypto.getRandomValues) {
+      root.crypto.getRandomValues(bytes);
+    } else {
+      bytes.forEach((unused, i) => { bytes[i] = Math.floor(Math.random() * 256); });
+    }
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function request(url, body, retry) {
+    const options = { credentials: 'same-origin', headers: {} };
+    if (body) {
+      options.method = 'POST';
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
+    let response;
+    let data;
+    try {
+      response = await root.fetch(url, options);
+      data = await response.json();
+    } catch (error) {
+      // 斷線時用同一個 request_id 再試一次，伺服器不會重複扣點。
+      if (retry) {
+        return request(url, body, false);
+      }
+      throw new Error('連線中斷，請檢查網路後再試一次。');
+    }
+    if (!response.ok) {
+      const failure = new Error(data.error || '請稍後再試。');
+      failure.code = data.code;
+      throw failure;
+    }
+    return data;
+  }
+
+  root.api = {
+    repair(key, reason) {
+      return request(path('repair', key), { request_id: newRequestId(), reason: reason }, true);
+    },
+
+    rewind(key, id) {
+      return request(path('rewind', key), { id: id });
+    },
+
+    memoryAction(key, action, id) {
+      return request(path('memory', key), { action: action, id: id });
+    },
+
+    profile() {
+      return request('/api/profile');
+    },
+
+    saveProfile(profile) {
+      return request('/api/profile', { name: profile.name, bio: profile.bio });
+    },
+
+    cast() {
+      return respond(characters.map((character) => ({
+        key: character.key,
+        name: character.name,
+        age: character.age,
+        job: character.job,
+        tagline: character.tagline,
+        identity: character.identity,
+        tags: character.tags,
+        opening: character.opening,
+        art: character.art,
+        stage: character.stage,
+        hearts: likeCount(character.key),
+        comments: 0,
+        textCost: live() ? 5 : fakeNumbers.textCost
+      })), 20);
+    },
+
+    toggleLike(key) {
+      requireCharacter(key);
+      const next = likeCount(key) ? 0 : 1;
+      likes[key] = next;
+      try {
+        root.localStorage.setItem('like:' + key, String(next));
+      } catch (error) {
+        // 無法寫入儲存空間
+      }
+      return next;
+    },
+
+    wallet() {
+      if (live()) {
+        return request('/api/wallet');
+      }
+      return respond(fakeNumbers.wallet, 20);
+    },
+
+    rewards() {
+      if (live()) {
+        return [];
+      }
+      return clone(rewards);
+    },
+
+    claimReward(id) {
+      if (live()) {
+        return false;
+      }
+      const reward = rewards.find((item) => item.id === id);
+      if (!reward || reward.claimed || reward.progress < reward.goal) {
+        return false;
+      }
+      reward.claimed = true;
+      fakeNumbers.wallet.balance += reward.points;
+      fakeNumbers.wallet.earned.push({ time: recordTime(new Date()), item: reward.name, points: reward.points });
+      return clone(fakeNumbers.wallet);
+    },
+
+    collections() {
+      return respond([
+        {
+          title: '三種靠近方式',
+          intro: '契約、重逢與雨夜。三段關係都從距離開始，也都把選擇權留在妳手上。',
+          keys: ['lu_chengyuan', 'jiang_yuan', 'gu_yelan']
+        },
+        {
+          title: '成年人的試探',
+          intro: '他們很少把在意說出口，卻會在細節裡留下答案。適合慢慢讀、慢慢靠近。',
+          keys: ['gu_yelan', 'lu_chengyuan', 'jiang_yuan']
+        }
+      ], 20);
+    },
+
+    history(key) {
+      const character = requireCharacter(key);
+      if (live()) {
+        return request(path('history', key));
+      }
+      return respond([
+        { role: 'assistant', text: character.opening, kind: 'opening' }
+      ], 20);
+    },
+
+    send(key, text) {
+      requireCharacter(key);
+      if (live()) {
+        return request(path('send', key), { request_id: newRequestId(), text: text }, true);
+      }
+      // 假回覆不引述玩家原文，避免同一段訊息在畫面上出現兩次。
+      return respond({ text: replies[key], cost: fakeNumbers.textCost }, 120);
+    },
+
+    suggest(key) {
+      requireCharacter(key);
+      return respond(suggestions[key], 20);
+    },
+
+    affinity(key) {
+      const character = requireCharacter(key);
+      if (live()) {
+        return request(path('affinity', key));
+      }
+      return respond({
+        key: character.key,
+        level: 1,
+        title: '初遇',
+        score: fakeNumbers.affinityScore[key],
+        goal: fakeNumbers.affinityGoal,
+        stages: [
+          { level: 1, name: '陌生', unlocked: true },
+          { level: 2, name: '熟識', unlocked: false, requirement: '20 親密度' },
+          { level: 3, name: '曖昧', unlocked: false, requirement: '60 親密度' },
+          { level: 4, name: '戀人', unlocked: false, requirement: '120 親密度' },
+          { level: 5, name: '相守', unlocked: false, requirement: '尚未開放' }
+        ],
+        rewards: [
+          { title: '專屬稱呼', detail: '達成第 2 階段後解鎖', locked: true },
+          { title: '隱藏片段', detail: '達成第 3 階段後解鎖', locked: true },
+          { title: '專屬封面', detail: '達成第 4 階段後解鎖', locked: true }
+        ]
+      }, 20);
+    },
+
+    diary(key) {
+      requireCharacter(key);
+      if (live()) {
+        return respond({
+          notice: '內測版尚未開放',
+          entries: [1, 2, 3].map((n) => ({ id: key + '-d' + n, locked: true, condition: '內測版尚未開放' }))
+        }, 20);
+      }
+      return respond({
+        notice: '妳有一則對方的上鎖日記',
+        entries: [
+          { id: key + '-d1', locked: true, condition: '好感達到熟識後解鎖' },
+          { id: key + '-d2', locked: true, condition: '完成一次免費修復後解鎖' },
+          { id: key + '-d3', locked: false, title: '第一次見面', text: '他把今天記成一個普通的日期，卻多寫了一行：她來過。' }
+        ]
+      }, 20);
+    },
+
+    memory(key) {
+      const character = requireCharacter(key);
+      if (live()) {
+        return request(path('memory', key));
+      }
+      return respond({
+        facts: [
+          { id: 'fact-1', text: '第一次見面是在' + character.job + '相關的場景', pinned: true, date: '12/23' },
+          { id: 'fact-2', text: '妳正在確認彼此的相處界線', pinned: false, date: '12/23' }
+        ],
+        relation: [
+          { label: '稱呼', value: '妳' },
+          { label: '目前階段', value: '陌生' },
+          { label: '約定', value: '重大選擇先問過妳' }
+        ],
+        events: [
+          { title: '第一次對話', date: '12/23', detail: '開場白已寫入大事記。' }
+        ],
+        persona: [
+          { label: '姓名', value: character.name },
+          { label: '年齡', value: String(character.age) },
+          { label: '職業', value: character.job },
+          { label: '版本', value: 'launch-v2' }
+        ]
+      }, 20);
+    },
+
+    saveDraft(form) {
+      return respond({ saved: true, form: form, savedAt: new Date().toISOString() }, 20);
+    }
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
