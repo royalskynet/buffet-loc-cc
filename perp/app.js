@@ -1,19 +1,19 @@
-import { M, tr, $t, lang, setLang, first, onLang, LANGS } from './i18n.js?v=14';
-import { P, BACKTEST } from './core/params.js?v=14';
-import { Sim } from './core/sim.js?v=14';
-import { KEY, readSave, saveNote } from './save.js?v=14';
-import { Feed } from './core/feed.js?v=14';
-import { checkAddress, parseCsv, enrich } from './core/checker.js?v=14';
+import { M, tr, $t, lang, setLang, first, onLang, LANGS } from './i18n.js?v=15';
+import { P, BACKTEST } from './core/params.js?v=15';
+import { Sim } from './core/sim.js?v=15';
+import { KEY, readSave, saveNote } from './save.js?v=15';
+import { Feed } from './core/feed.js?v=15';
+import { checkAddress, parseCsv, enrich } from './core/checker.js?v=15';
 import { INTENT_URL, MACRO, MACRO_UNTIL } from './config.js';
-import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf, defAmt, closeInfo, closedPnl } from './view.js?v=14';
-import { Market } from './market.js?v=14';
-import { load as loadReplay, group, RULE } from './replay.js?v=14';
-import { BRAND } from './brand.js?v=14';
-import { createPhone } from './phone.js?v=14';
-import { createDesk } from './desk.js?v=14';
-import { createEarn, lpToast } from './earn.js?v=14';
-import { createModel } from './model.js?v=14';
-import { createMenu } from './menu.js?v=14';
+import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf, defAmt, closeInfo, closedPnl, ledger, focusOf } from './view.js?v=15';
+import { Market } from './market.js?v=15';
+import { load as loadReplay, group, RULE } from './replay.js?v=15';
+import { BRAND } from './brand.js?v=15';
+import { createPhone } from './phone.js?v=15';
+import { createDesk } from './desk.js?v=15';
+import { createEarn, lpToast } from './earn.js?v=15';
+import { createModel } from './model.js?v=15';
+import { createMenu } from './menu.js?v=15';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 /** 會一直留在畫面上的文字：記住代碼，換語言時原地重寫。 */
@@ -91,16 +91,18 @@ let msgTimer;
 const msg = (t, bad, ms) => { const e = $('#order-msg'); clearTimeout(msgTimer); put(e, t); e.classList.toggle('bad', !!bad); if (ms) msgTimer = setTimeout(() => msg(''), ms); };
 /** 桌面開倉只用按鈕下方那行；看不到那行時才跳通知。 */
 const inline = () => wide.matches && tabNow === 'trade', ordOf = {};
+/** 結束事件的損益：和倉位、判定紀錄同一本顯示帳，含手續費與復活費。 */
+const booked = (e, by = sim ? ledger(sim.e, ME, log).by : {}) => (e.pos in by ? -by[e.pos].total : e.net);
 function onEvent(e) {
   if (!KEEP.includes(e.type) || (e.type === 'orderAccepted' && !e.rest)) return; if (e.type === 'funding' && !sim?.e.open().length) return; log.push(e); if (log.length > 400) log.shift(); dirty = true; let m, key = e.pos, long = false, quiet = false;
   if (e.type === 'opened') { msg(e.limit ? M('限價單已用 {0} 成交', px(e.px)) : M('已用 {0} 成交', px(e.px)), false, 6000); m = e.limit ? M('限價單成交 {0}', px(e.px)) : M('模擬成交 {0}', px(e.px)); quiet = inline(); } if (e.type === 'tpSet') m = M('{0} 止盈設在 {1}。', e.mkt, px(e.tp)); if (e.type === 'tpCancelled') m = M('{0} 止盈已取消。', e.mkt);
   if (e.type === 'orderCancelled' && e.rest) { key = e.id; m = e.why === 'user' ? M('限價單已取消，保證金與預留費用已退回。') : e.why === 'expired' ? M('限價單 24 小時沒成交，已自動取消，沒有收費。') : M('限價單取消，沒有收費：{0}', e.reason); long = e.why !== 'user'; }
   else if (e.type === 'orderCancelled') { m = M('訂單取消：{0}', e.reason); key = ordOf[e.id] ?? e.id; long = true; if (!ordOf[e.id]) { msg(m, true); quiet = inline(); } }
   if (e.type === 'triggered') m = M('{0} 碰到止損，虧損已鎖在 {1}。{2} 後判定。', e.mkt, px(e.stop), when(e.judgeAt));
-  if (e.type === 'revived') m = M('{0} 倉位已復活。仍可能再虧，請決定要不要處理。', e.mkt); if (e.type === 'closed') m = M('{0} {1}，淨損益 {2}（已扣全部費用；扣費前 {3}）。', e.mkt, WHY[e.why], signed(e.net), signed(e.gross));
+  if (e.type === 'revived') m = M('{0} 倉位已復活。仍可能再虧，請決定要不要處理。', e.mkt); if (e.type === 'closed') m = M('{0} {1}，淨損益 {2}（已扣全部費用；扣費前 {3}）。', e.mkt, WHY[e.why], signed(booked(e)), signed(e.gross));
   const lp = lpToast(e); if (lp) { m = lp; key = e.id; long = true; quiet = e.id === earn?.X.sent?.id && !!document.querySelector('#m [role=dialog], #d [role=dialog]'); /* 成交視窗已寫同一件事，不再疊一條提示 */ } if (e.type === 'coverOver' && e.amt >= .005) { m = M('{0} 賠付到達名目 10% 上限，超過的 {1} 由你的保證金承擔。', e.mkt, usd(e.amt)); long = true; } if (e.type === 'payoutCut') { m = M('池子已沒有餘額，待付款少付 {0}。', usd(e.amt)); key = 'cut'; long = true; }
   if (e.type === 'reduced') m = M('已減倉，這次淨損益 {0}（已扣平倉手續費；扣費前 {1}）。', signed(e.net), signed(e.pnl));
-  if (e.type === 'triggered' || e.type === 'revived') focusId = e.pos; if (e.type === 'triggered' && !wide.matches && e.mkt === form.elements.mkt.value) { rp = null; setTf('1m'); }
+  if (e.type === 'triggered' || e.type === 'revived') focusId = e.pos; if (e.type === 'triggered' && e.mkt === form.elements.mkt.value) { rp = null; setTf('1m'); }
   if (e.type === 'triggered' || e.type === 'revived' || (e.type === 'closed' && e.why !== 'user')) long = true;
   if (m) { if (!quiet) toast(m, key, long); if (notifyOn() && document.hidden) try { new Notification(tr(M('{0}（模擬）', BRAND.name)), { body: tr(m) }); } catch {} }
 }
@@ -112,7 +114,7 @@ async function startLive() {
   if (live || locked) return; locked = true; const run = async () => {
     const z = readSave(store.get, store.set), note = saveNote(z.from); log = z.log;
     feed = new Feed({ onPair: (x) => { if (!sim) return; const { t, ...q } = x; sim.do({ type: 'pair', ...q, t }); if (sim.e.open().length || Object.keys(sim.e.s.orders).length) dirty = true; }, onVol: (x) => sim?.do({ type: 'vol', ...x }), onRate: (x) => sim?.do({ type: 'fundingRate', ...x }), onFunding: (x) => { if (sim && !sim.e.s.funding.done[x.mkt + x.time]) sim.do({ type: 'funding', ...x }); }, onStatus: (n, up) => { net[n] = up; } });
-    newSim(z.sim ?? undefined); live = true; { const f = form.elements.notional, cap = sim.e.room(ME, form.elements.mkt.value).cap; if (+f.value > cap) f.value = defAmt(cap); } dirty = true; persist(); if (note) toast(note, 'save', true); if (sim.e.open((p) => p.acct === ME && p.status === 'waiting' && p.mkt === form.elements.mkt.value).length) { tf = '1m'; openChart(); } setInterval(render, 500); render(); setInterval(persist, 2000); addEventListener('pagehide', persist); await feed.start();
+    newSim(z.sim ?? undefined); live = true; { const f = form.elements.notional, cap = sim.e.room(ME, form.elements.mkt.value).cap; if (+f.value > cap) f.value = defAmt(cap); } dirty = true; persist(); if (note) toast(note, 'save', true); if (fine(focusOf(sim.e, ME, form.elements.mkt.value, focusId))) { tf = '1m'; openChart(); } setInterval(render, 500); render(); setInterval(persist, 2000); addEventListener('pagehide', persist); await feed.start();
   };
   if (navigator.locks) navigator.locks.request('wick-sim', { ifAvailable: true }, async (l) => { if (!l) { notice = M('模擬帳戶已在另一個分頁執行。請先關閉該分頁再重新整理。'); setInterval(render, 1000); render(); return; } await run(); return new Promise(() => {}); }); else run();
 }
@@ -176,7 +178,7 @@ const kState = (x) => ui()?.state(x);
 /** 圖表另外載入：圖表庫壞掉時，下單與判定照常。 */
 const spare = async (m, f) => (snapData = await mk.snapFile())?.markets[m].klines[f], getChart = () => {
   const d = wide.matches, k = d ? 'd' : 'p', st = (x) => { if (chart === charts[k]) kState(x); };
-  return chartJob[k] ??= import((d ? './desk-chart.js?v=14' : './phone-chart.js?v=14') + (tries ? '&r=' + tries : '')).then((X) => {
+  return chartJob[k] ??= import((d ? './desk-chart.js?v=15' : './phone-chart.js?v=15') + (tries ? '&r=' + tries : '')).then((X) => {
     const u = d ? desk : phone; charts[k] = new (d ? X.DeskChart : X.PhoneChart)(u.plot, { onBar: () => u.bar(), onState: st, fallback: spare, ind: u.ind });
     if (wide.matches === d) { chart = charts[k]; u.setChart(chart); }
   }).catch((e) => { chartJob[k] = null; tries++; console.warn('圖表載入失敗', e.message); if (wide.matches === d) kState('error'); });
@@ -186,9 +188,11 @@ async function openChart(force) {
   if (!chart) { kState('loading'); await getChart(); if (!chart || demoOn) return; chart.active = tabNow === 'trade'; }
   const now = form.elements.mkt.value; if (force || chart.src !== now + tf) chart.load(now, tf);
 }
+/** 15 分鐘的等待在 5 分圖上只有 3 根：等待中與判定後 7 小時內都用 1 分圖，直到使用者自己切換。 */
+const fine = (p) => p?.status === 'waiting' || (!!p?.cover?.trigAt && now() - p.cover.trigAt < 25_000_000);
 const setTf = (x) => { tf = x; if (demoOn) stopDemo(); openChart(); render(); };
 const flip = () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; try { localStorage.setItem('wick-theme', t); } catch {} Object.values(charts).forEach((x) => x.theme()); render(); };
-function lookAt(x) { const p = typeof x === 'string' ? sim?.e.find(x) : x; if (!p) return; focusId = p.id; rp = null; if (p.status === 'waiting') tf = '1m'; form.elements.mkt.value = p.mkt; if (demoOn) stopDemo(); if (wide.matches) openChart(); else show('trade'); changed(); }
+function lookAt(x) { const p = typeof x === 'string' ? sim?.e.find(x) : x; if (!p) return; focusId = p.id; rp = null; if (fine(p)) tf = '1m'; form.elements.mkt.value = p.mkt; if (demoOn) stopDemo(); if (wide.matches) openChart(); else show('trade'); changed(); }
 
 const act = (type, pos, x = {}) => { const i = id(); if (type === 'close') ordOf[i] = pos; const r = sim.do({ type, id: i, acct: ME, pos, ...x, t: now() }); dirty = true; if (!r.ok) toast(r.reason, pos, true); else if (type === 'close') toast(M('已收單，約 1 秒後成交。'), pos); render(); };
 const paint = (el, key, make) => { if (last[el.id] === key) return; last[el.id] = key; const f = el.contains(document.activeElement) ? document.activeElement.dataset?.k : null; el.replaceChildren(...[make()].flat()); if (f) el.querySelector(`[data-k="${f}"]`)?.focus(); };
@@ -217,7 +221,8 @@ function ops(pid) {
 
 function logView() {
   const j = log.filter((e) => ['triggered', 'revived', 'closed'].includes(e.type)).reverse(); if (!j.length) return [h('p', { class: 'p-empty' }, M('你還沒有自己的判定紀錄。開一筆模擬單後，會排在最前面。')), replayView()];
-  return [h('div', { class: 'p-scroll' }, h('table', { class: 'p-table p-jt' }, h('thead', {}, h('tr', {}, ...[M('時間'), M('事件'), M('止損價'), M('採用價'), 'Binance', 'Coinbase', M('損益／費用')].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, j.map((e) => { const p = sim.e.find(e.pos); return h('tr', {}, h('td', {}, when(e.judgedAt ?? e.t)), h('td', {}, `${e.mkt} `, e.type === 'triggered' ? M('觸發，虧損鎖定') : e.type === 'revived' ? M('復活') : WHY[e.why]), h('td', {}, p?.stop ? px(p.stop) : M('未設定')), h('td', {}, px(e.type === 'closed' ? e.refPx ?? e.px : e.px)), h('td', {}, e.src ? px(e.src[0]) : M('未記錄')), h('td', {}, e.src ? px(e.src[1]) : M('未記錄')), h('td', {}, e.type === 'triggered' ? M('復活費 {0}', usd(e.fee)) : e.type === 'closed' ? closedPnl(e) : M('不另收費'))); })))), replayView()];
+  const by = sim ? ledger(sim.e, ME, log).by : {};
+  return [h('div', { class: 'p-scroll' }, h('table', { class: 'p-table p-jt' }, h('thead', {}, h('tr', {}, ...[M('時間'), M('事件'), M('止損價'), M('採用價'), 'Binance', 'Coinbase', M('損益／費用')].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, j.map((e) => { const p = sim.e.find(e.pos); return h('tr', {}, h('td', {}, when(e.judgedAt ?? e.t)), h('td', {}, `${e.mkt} `, e.type === 'triggered' ? M('觸發，虧損鎖定') : e.type === 'revived' ? M('復活') : WHY[e.why]), h('td', {}, p?.stop ? px(p.stop) : M('未設定')), h('td', {}, px(e.type === 'closed' ? e.refPx ?? e.px : e.px)), h('td', {}, e.src ? px(e.src[0]) : M('未記錄')), h('td', {}, e.src ? px(e.src[1]) : M('未記錄')), h('td', {}, e.type === 'triggered' ? M('復活費 {0}', usd(e.fee)) : e.type === 'closed' ? closedPnl(e, by) : M('不另收費'))); })))), replayView()];
 }
 $('#export').onclick = () => save('wick-sim-log.json', JSON.stringify({ note: $t('模擬紀錄，非真實資金'), formula: P.VERSION, log, positions: sim ? { ...sim.e.s.pos, ...sim.e.s.done } : {}, pool: sim ? { hist: sim.e.s.hist, mine: sim.e.holding(ME) } : {} }, null, 1), 'application/json');
 $('#reset').onclick = async () => { if (!live || !await dialog({ title: M('重設模擬帳戶？'), warn: M('會清除這個瀏覽器的模擬倉位、SBLP、stSBLP 與紀錄，不能復原。'), ok: M('清除並重設') })) return; focusId = null; const old = sim; log = []; try { store.set(KEY, JSON.stringify({ reset: true })); } catch {} newSim(); /* 舊版存檔留著當備份，不再匯入 */

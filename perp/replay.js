@@ -1,8 +1,8 @@
 // 近期真實行情回放：固定規則取樣，用同一套規則計算。純展示，不進引擎、不是任何人的交易。
-import { P } from './core/params.js?v=14';
-import { getJson, klines } from './core/feed.js?v=14';
-import { feeRateFromVar, minuteVar, revived } from './core/pricing.js?v=14';
-import { M } from './core/msg.js?v=14';
+import { P } from './core/params.js?v=15';
+import { getJson, klines } from './core/feed.js?v=15';
+import { feeRateFromVar, minuteVar, revived } from './core/pricing.js?v=15';
+import { M } from './core/msg.js?v=15';
 const MIN = P.MIN, H = P.HOUR, r2 = (x) => Math.round(x * 100) / 100, avg = (a, b) => (a + b) / 2;
 export const RULE = { dist: .015, want: 10, maxDays: 14 };
 
@@ -50,4 +50,4 @@ export async function load(now = Date.now()) {
   }
 }
 /** 給 K 線圖用的標示，格式與 view.js 的 overlayOf 相同。 */
-export const overlay = (x) => ({ id: x.id, side: x.side, live: false, entry: x.entry, stop: x.stop, zone: { from: x.trigAt, to: x.trigAt + P.cover.wait, waiting: false, left: 0 }, marks: [{ t: x.trigAt, px: x.stop, text: M('觸發'), kind: 'trig' }, { t: x.judgeAt, px: x.judgePx, text: x.revived ? M('判定：復活') : M('判定：未復活'), kind: x.revived ? 'ok' : 'end' }] });
+export const overlay = (x) => ({ id: x.id, side: x.side, live: false, entry: x.entry, stop: x.stop, zone: { from: x.trigAt, to: x.judgeAt, waiting: false, left: 0 }, marks: [{ t: x.trigAt, px: x.stop, text: M('觸發'), kind: 'trig' }, { t: x.judgeAt, px: x.judgePx, text: x.revived ? M('判定：復活') : M('判定：未復活'), kind: x.revived ? 'ok' : 'end' }] });

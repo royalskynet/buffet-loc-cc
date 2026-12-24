@@ -1,8 +1,8 @@
 // 展示用行情：幣安 USDC 永續公開資料，只讀、免金鑰。
 // 與 core/ 的判定用行情完全分開；這裡的任何數字（含快照）都不會送進引擎，不能用來成交。
 // 即時連線分兩條：/public 有訂單簿，/market 有成交、K 線、24 小時行情與標記價（2026-12-24 實測）。
-import { getJson } from './core/feed.js?v=14';
-import { $t, lang } from './i18n.js?v=14';
+import { getJson } from './core/feed.js?v=15';
+import { $t, lang } from './i18n.js?v=15';
 const REST = 'https://fapi.binance.com', WS = 'wss://fstream.binance.com/';
 /** 多久沒更新就標「已延遲」（毫秒）。 */
 export const LATE = { book: 6000, trades: 12_000, tick: 12_000, prem: 12_000, oi: 45_000, ratio: 300_000, fund: 9 * 3_600_000, spark: 1_200_000 };

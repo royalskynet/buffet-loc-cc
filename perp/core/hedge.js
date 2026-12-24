@@ -1,4 +1,4 @@
-import { M } from './msg.js?v=14';
+import { M } from './msg.js?v=15';
 // 模擬對沖場所與訂單管理。沒有任何真實交易所下單程式或金鑰。
 export class PaperVenue {
   constructor(name = 'primary', state) { this.name = name; this.s = state ?? { up: true, ratio: 1, loseReply: 0, rejectWithdraw: false, orders: {}, pos: {} }; }
