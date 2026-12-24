@@ -1,6 +1,7 @@
 // 桌面版 K 線：沿用 phone-chart.js 的指標與價格標籤，加上「岔路」示意與判定過程的標示。
-import { PhoneChart, PhoneMarks, FONT, num } from './phone-chart.js?v=10';
-import { css } from './chart.js?v=10';
+import { PhoneChart, PhoneMarks, FONT, num } from './phone-chart.js?v=11';
+import { css } from './chart.js?v=11';
+import { $t, tr } from './i18n.js?v=11';
 const hm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 /** 岔路最寬多少；圖太矮、收起或全螢幕時不畫，K 線用滿寬度。 */
 export const forkWidth = (x1, h, on) => (!on || h < 280 ? 0 : Math.min(372, x1 * .4));
@@ -36,24 +37,24 @@ class DeskMarks extends PhoneMarks {
     g.globalAlpha = f.cover ? 1 : .6; L(() => { g.moveTo(xs, ys); g.bezierCurveTo(xs + 14, ys + s * 30, xj - 36, ys + s * 20, xj, ys); g.bezierCurveTo(xj + 36, ys - s * 20, xj + 24, yb, xe, yb); }, c.accent, 2.5);
     L(() => { g.moveTo(xj, ys); g.bezierCurveTo(xj + 14, ys + s * 24, xj + 24, ys + d, xe, ys + d); }, c.secondary, 2, [6, 5]); g.globalAlpha = 1;
     C(x0, y0, 4, c.text); C(xs, ys, 5.5, c.text); C(xj, ys, 5.5, c.bg, c.accent);
-    T('示意路徑，不是預測', xe, (z > 330) === up ? 22 : H - 12, { c: c.muted, a: 'end', halo: 1 }); T('等 15 分鐘', (xs + xj) / 2, far, { c: c.accentText, w: 600, a: 'middle', z: 13 });
+    T($t('示意路徑，不是預測'), xe, (z > 330) === up ? 22 : H - 12, { c: c.muted, a: 'end', halo: 1 }); T($t('等 15 分鐘'), (xs + xj) / 2, far, { c: c.accentText, w: 600, a: 'middle', z: 13 });
     let l1 = yb + (up ? -28 : 22); for (const v of [...f.avoid, w.last.close].sort((m, n) => s * (m - n))) { const y = Y(v); if (y > l1 - 20 && y < l1 + 24) l1 = up ? y - 26 : y + 20; } l1 = up ? Math.max(l1, 40) : Math.min(l1, H - 46);
-    T(`${up ? '漲回' : '跌回'} ${f.text} ${up ? '之上' : '之下'}`, xe, l1, { w: 600, a: 'end', z: 13, halo: 1 }); T('倉位還你', xe, l1 + 17, { c: c.accentText, w: 600, a: 'end', z: 13, halo: 1 });
-    T(`沒${up ? '漲' : '跌'}回，以止損價結束`, xe, ys + d + (up ? 18 : -9), { a: 'end', halo: 1 });
-    T(`${up ? '跌' : '漲'}到這裡碰止損`, xs - 11, ys + (up ? 20 : -24), { w: 600, a: 'end', halo: 1 }); T(f.cover ? '一般止損在此出場' : '到此出場', xs - 11, ys + (up ? 36 : -9), { c: c.secondary, a: 'end', halo: 1 });
+    T(up ? $t('漲回 {0} 之上', f.text) : $t('跌回 {0} 之下', f.text), xe, l1, { w: 600, a: 'end', z: 13, halo: 1 }); T($t('倉位還你'), xe, l1 + 17, { c: c.accentText, w: 600, a: 'end', z: 13, halo: 1 });
+    T(up ? $t('沒漲回，以止損價結束') : $t('沒跌回，以止損價結束'), xe, ys + d + (up ? 18 : -9), { a: 'end', halo: 1 });
+    T(up ? $t('跌到這裡碰止損') : $t('漲到這裡碰止損'), xs - 11, ys + (up ? 20 : -24), { w: 600, a: 'end', halo: 1 }); T(f.cover ? $t('一般止損在此出場') : $t('到此出場'), xs - 11, ys + (up ? 36 : -9), { c: c.secondary, a: 'end', halo: 1 });
   }
   event(g, W, H) {
     const w = this.w, o = w.ov, c = w.c, z = o.zone, Y = (p) => w.series.priceToCoordinate(p), { text: T, dot: C } = pen(g, c, W), ys = Y(o.stop), a = z && this.x(z.from), b = z && this.x(z.to); if (ys === null) return;
-    if (z && a !== null && b !== null && b - a > 74 && !z.waiting) T('等 15 分鐘', (a + b) / 2, H - 10, { c: c.accentText, w: 600, a: 'middle' });
+    if (z && a !== null && b !== null && b - a > 74 && !z.waiting) T($t('等 15 分鐘'), (a + b) / 2, H - 10, { c: c.accentText, w: 600, a: 'middle' });
     if (z?.waiting && a !== null && b !== null) {
       const up = o.side > 0, m = (b + W) / 2, q = { w: 600, a: 'middle', z: 13 }, two = (y, l1, l2, col) => { T(l1, m, y, q); T(l2, m, y + 18, { ...q, c: col }); }, win = up ? Math.max(ys - 60, 36) : Math.min(ys + 48, H - 48), lose = up ? Math.min(ys + 48, H - 48) : Math.max(ys - 60, 36);
-      if (W - b > 90) { two(win, up ? '高於止損價' : '低於止損價', '倉位還你', c.accentText); two(lose, up ? '等於或低於' : '等於或高於', '以止損價結束', c.secondary); }
-      C(a, ys, 6, c.bg, c.text); T(`${hm(z.from)} 碰到止損`, a - 9, H - 10, { w: 600, a: 'end', halo: 1 }); if (b < W + 40) T(`${hm(z.to)} 判定`, b - 8, H - 10, { w: 600, a: 'end' }); return;
+      if (W - b > 90) { two(win, up ? $t('高於止損價') : $t('低於止損價'), $t('倉位還你'), c.accentText); two(lose, up ? $t('等於或低於') : $t('等於或高於'), $t('以止損價結束'), c.secondary); }
+      C(a, ys, 6, c.bg, c.text); T($t('{0} 碰到止損', hm(z.from)), a - 9, H - 10, { w: 600, a: 'end', halo: 1 }); if (b < W + 40) T($t('{0} 判定', hm(z.to)), b - 8, H - 10, { w: 600, a: 'end' }); return;
     }
     const put = [], hit = (r) => put.some((p) => r[0] < p[2] && p[0] < r[2] && r[1] < p[3] && p[1] < r[3]), pts = o.marks.map((m) => ({ m, x: this.x(m.t), y: Y(m.px) })).filter(({ x, y }) => x !== null && y !== null && x >= 0 && x <= W);
     for (const { m, x, y } of pts) { put.push([x - 7, y - 7, x + 7, y + 7]); C(x, y, m.kind === 'ok' ? 6 : 5.5, m.kind === 'ok' ? c.accent : m.kind === 'trig' || m.text === '再碰止損' || m.text === '止損出場' ? c.down : c.muted, c.bg); }
     for (const { m, x, y } of pts) { // 標籤帶底色，並避開圓點與其他標籤
-      const ok = m.kind === 'ok', name = { 觸發: '碰到止損', '判定：復活': `復活，判定價 ${num(m.px)}`, '判定：未復活': '沒復活，以止損價結束', 再碰止損: '再碰止損，結束', 放棄: '放棄，以止損價結束' }[m.text] ?? m.text, s = `${hm(m.t)} ${name}`; g.font = `600 12px ${FONT}`; const n = g.measureText(s).width + 12, trig = m.kind === 'trig', dn = o.side > 0 ? 1 : -1, first = ok ? -dn : dn;
+      const ok = m.kind === 'ok', name = { 觸發: $t('碰到止損'), '判定：復活': $t('復活，判定價 {0}', num(m.px)), '判定：未復活': $t('沒復活，以止損價結束'), 再碰止損: $t('再碰止損，結束'), 放棄: $t('放棄，以止損價結束') }[m.text] ?? tr(m.text), s = `${hm(m.t)} ${name}`; g.font = `600 12px ${FONT}`; const n = g.measureText(s).width + 12, trig = m.kind === 'trig', dn = o.side > 0 ? 1 : -1, first = ok ? -dn : dn;
       const box = ([X, dy]) => { const l = Math.max(4, Math.min(W - n - 4, X)); return [l, y + dy - 10, l + n, y + dy + 10]; }, spots = [first * 22, -first * 22, first * 44, -first * 44, first * 66, -first * 66].flatMap((dy) => (trig ? [[x - n - 8, dy], [x + 8, dy]] : [[x + 8, dy], [x - n - 8, dy]])), r = spots.map(box).find((q) => !hit(q) && q[1] > w.legendH() && q[3] < H - 22) ?? box(spots[0]); put.push(r);
       g.fillStyle = c.raise; g.beginPath(); g.roundRect(r[0], r[1], n, 20, 5); g.fill(); T(s, r[0] + 6, r[1] + 14.5, { c: ok ? c.accentText : trig || m.text === '再碰止損' ? c.down : c.text, w: 600 }); }
   }

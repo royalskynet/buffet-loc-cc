@@ -1,14 +1,15 @@
-import { P } from './params.js?v=10';
+import { M } from './msg.js?v=11';
+import { P } from './params.js?v=11';
 
 export const r6 = (x) => Math.round((x + Number.EPSILON * Math.sign(x)) * 1e6) / 1e6;
 
 /** closes：依時間排列的 1 分鐘收盤價，至少 1441 根，取最後 1441 根。 */
 export function minuteVar(closes, n = P.cover.volN) {
-  if (closes.length < n + 1) throw new Error(`需要 ${n + 1} 根一分鐘價格，只有 ${closes.length} 根`);
+  if (closes.length < n + 1) throw new Error(M('需要 {0} 根一分鐘價格，只有 {1} 根', n + 1, closes.length));
   let s = 0;
   for (let i = closes.length - n; i < closes.length; i++) {
     const a = closes[i - 1], b = closes[i];
-    if (!(a > 0 && b > 0)) throw new Error('價格資料不正確');
+    if (!(a > 0 && b > 0)) throw new Error(M('價格資料不正確'));
     s += Math.log(b / a) ** 2;
   }
   return s / n;

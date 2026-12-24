@@ -1,9 +1,10 @@
 // SBLP 池：一個池子承接 BTC、ETH 與插針復活。錢只有一份，損益分三本帳記（只供揭露，不是三份錢）。
-import { Engine } from './engine.js?v=10';
-import { LP } from './lp.js?v=10';
-import { stakeMethods, blankStake } from './stake.js?v=10';
-import { P } from './params.js?v=10';
-import { r6 } from './pricing.js?v=10';
+import { M } from './msg.js?v=11';
+import { Engine } from './engine.js?v=11';
+import { LP } from './lp.js?v=11';
+import { stakeMethods, blankStake } from './stake.js?v=11';
+import { P } from './params.js?v=11';
+import { r6 } from './pricing.js?v=11';
 
 const EPS = 1e-9, sum = (a, f) => a.reduce((s, x) => s + f(x), 0), $ = (x) => '$' + Math.floor(x + 1e-6).toLocaleString('en-US');
 export const POOL = { name: 'SBLP', start: P.poolCash + P.hedgeCash, drop: .10, coverMax: .10 }; // drop：份額自高點跌多少就只准平倉；coverMax：每張復活最多賠名目的比例
@@ -20,11 +21,11 @@ export class Pool extends Engine {
   capBase() { return Math.max(0, this.s.dayStart); }
   limNet(m) { return this.userNet(m); } // 等待中的倉位可能復活回來，算上限時全額計入
   get stopped() { const f = this.s.flags; return f.pause ?? f.frozen ?? f.reduceOnly ?? f.stopOpen; }
-  whyNoOpen(m, side) { return super.whyNoOpen(m, side) ?? (this.nav() <= 0 ? '池子已沒有餘額，只能平倉' : null); }
+  whyNoOpen(m, side) { return super.whyNoOpen(m, side) ?? (this.nav() <= 0 ? M('池子已沒有餘額，只能平倉') : null); }
   /** 熔斷看池子餘額；歸零後只准平倉，不再重複暫停。 */
   checkBreakers() {
     const s = this.s; if (s.dayStart > 0) return super.checkBreakers();
-    if (!s.flags.reduceOnly) { s.flags.reduceOnly = { reason: '池子已沒有餘額，只准平倉', t: s.t, confirms: [] }; this.emit('alert', { level: 'crit', msg: s.flags.reduceOnly.reason }); }
+    if (!s.flags.reduceOnly) { s.flags.reduceOnly = { reason: M('池子已沒有餘額，只准平倉'), t: s.t, confirms: [] }; this.emit('alert', { level: 'crit', msg: s.flags.reduceOnly.reason }); }
   }
 
   // ---- 三本帳：每筆現金變動記到所屬市場，插針復活的部分再拆出來 ----
@@ -35,7 +36,7 @@ export class Pool extends Engine {
   }
   onQualified(m, q) {
     this.track(m, () => { super.onQualified(m, q); this.maybeAdl(); }); const l = this.s.lp;
-    if (l?.total > 0 && !this.s.flags.reduceOnly && this.lpNow().price <= (1 - POOL.drop) * l.high + EPS) { this.s.flags.reduceOnly = { reason: '份額價格自高點下跌 10%，只准平倉', t: this.s.t, confirms: [] }; this.emit('alert', { level: 'crit', msg: this.s.flags.reduceOnly.reason }); }
+    if (l?.total > 0 && !this.s.flags.reduceOnly && this.lpNow().price <= (1 - POOL.drop) * l.high + EPS) { this.s.flags.reduceOnly = { reason: M('份額價格自高點下跌 10%，只准平倉'), t: this.s.t, confirms: [] }; this.emit('alert', { level: 'crit', msg: this.s.flags.reduceOnly.reason }); }
   }
   judge(p) { return this.track(p.mkt, () => super.judge(p)); }
   on_giveUp(c) { return this.track(this.s.pos[c.pos]?.mkt ?? 'BTC', () => super.on_giveUp(c)); }
@@ -68,17 +69,17 @@ export class Pool extends Engine {
   lockedCash(except) { return sum(this.covers(), (p) => this.lockOf(p)) + POOL.coverMax * sum(this.pend(except), (o) => o.notional); }
   coverUsage(except = null) { return { ...super.coverUsage(except), reserve: this.lockedCash(except), reserveCap: Math.max(0, this.s.pool.cash) }; }
   whyNoCover(m) {
-    const f = this.stopped; if (f) return f.reason; if (!this.s.hedge.connected) return '對沖場所斷線';
-    const l = this.s.hedge.lagSince[m]; if (l && this.s.t - l.t >= P.hedgeStop) return '對沖逾 60 秒未完成，暫停加插針復活'; return super.whyNoCover(m);
+    const f = this.stopped; if (f) return f.reason; if (!this.s.hedge.connected) return M('對沖場所斷線');
+    const l = this.s.hedge.lagSince[m]; if (l && this.s.t - l.t >= P.hedgeStop) return M('對沖逾 60 秒未完成，暫停加插針復活'); return super.whyNoCover(m);
   }
   whyCoverLimits(acct, side, nt, self = null, legacy = false) {
     const u = this.coverUsage(self), g = this.account(acct).group, h = this.half();
     const mine = sum(this.covers().filter((p) => this.account(p.acct).group === g), (p) => this.coverNotional(p)) + sum(this.pend(self).filter((o) => o.group === g), (o) => o.notional);
-    if (!legacy && mine + nt > u.acctCap * h + EPS) return `單戶插針復活額度 ${$(u.acctCap * h)}（兩市場合計），已用 ${$(mine)}`;
-    if ((side === 1 ? u.long : u.short) + nt > u.sideCap * h + EPS) return '同方向插針復活額度已售完'; if (u.total + nt > u.totalCap * h + EPS) return '插針復活總額度已售完';
-    if (u.reserveCap < u.reserve + POOL.coverMax * nt - EPS) return '池子可鎖定的賠付款不足，暫停加購'; return null;
+    if (!legacy && mine + nt > u.acctCap * h + EPS) return M('單戶插針復活額度 {0}（兩市場合計），已用 {1}', $(u.acctCap * h), $(mine));
+    if ((side === 1 ? u.long : u.short) + nt > u.sideCap * h + EPS) return M('同方向插針復活額度已售完'); if (u.total + nt > u.totalCap * h + EPS) return M('插針復活總額度已售完');
+    if (u.reserveCap < u.reserve + POOL.coverMax * nt - EPS) return M('池子可鎖定的賠付款不足，暫停加購'); return null;
   }
-  on_toHedge(c) { if (this.s.pool.cash - c.amt < this.lockedCash() - EPS) return this.reject({ id: c.id, type: 'toHedge' }, '已鎖定的賠付款不能調走'); return super.on_toHedge(c); }
+  on_toHedge(c) { if (this.s.pool.cash - c.amt < this.lockedCash() - EPS) return this.reject({ id: c.id, type: 'toHedge' }, M('已鎖定的賠付款不能調走')); return super.on_toHedge(c); }
 
   // ---- 付款與自動減倉 ----
   payNow(amt) { return super.payNow(Math.min(amt, Math.max(0, this.s.pool.cash - this.s.pool.feesPayable))); }
@@ -143,8 +144,8 @@ export class Pool extends Engine {
     b.log.push({ k: type, t: this.s.t, amt: r6(d.amt ?? d.shares * d.price), ...(d.st ? { st: d.st } : {}), shares: d.shares, price: d.price, id: d.id, at: d.at, due: d.due, partial: d.partial }); if (b.log.length > 200) b.log.shift();
   }
   on_lpBuy({ id, acct, amt }) {
-    const no = (r) => this.reject({ id, type: 'lpBuy', acct }, r), a = this.account(acct); amt = r6(amt); if (!(amt > 0) || !Number.isFinite(amt)) return no('金額不正確');
-    if (amt > a.free + EPS) return no('超過可用餘額'); if (this.nav() <= 0) return no('池子已沒有餘額'); const x = this.on_lpDeposit({ id, acct, amt }) ?? { ok: true }; if (x.ok) a.free = r6(a.free - amt); return x;
+    const no = (r) => this.reject({ id, type: 'lpBuy', acct }, r), a = this.account(acct); amt = r6(amt); if (!(amt > 0) || !Number.isFinite(amt)) return no(M('金額不正確'));
+    if (amt > a.free + EPS) return no(M('超過可用餘額')); if (this.nav() <= 0) return no(M('池子已沒有餘額')); const x = this.on_lpDeposit({ id, acct, amt }) ?? { ok: true }; if (x.ok) a.free = r6(a.free - amt); return x;
   }
   on_lpSell({ id, acct, shares }) { return this.on_lpWithdraw({ id, acct, shares }); }
   /** 單戶在某市場的上限與已用。 */

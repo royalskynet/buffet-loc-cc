@@ -1,9 +1,10 @@
 // 手機版 K 線：沿用 chart.js 的資料流程，換成定案稿的顏色、標示、指標與三種大小（一般、全螢幕、下單時的小圖）。
 import { LineSeries, LineStyle } from './vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.mjs';
-import { Chart, Marks, css } from './chart.js?v=10';
-import { P } from './core/params.js?v=10';
-import { sma, boll } from './indicators.js?v=10';
-export const FONT = '-apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif', KIND = { 觸發: '碰到', '判定：復活': '復活', '判定：未復活': '沒復活', 再碰止損: '再碰' };
+import { Chart, Marks, css } from './chart.js?v=11';
+import { P } from './core/params.js?v=11';
+import { sma, boll } from './indicators.js?v=11';
+import { $t, tr, M } from './i18n.js?v=11';
+export const FONT = '-apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif', KIND = { 觸發: M('碰到'), '判定：復活': M('復活'), '判定：未復活': M('沒復活'), 再碰止損: M('再碰') };
 export const num = (x) => { const d = x > 9999 ? 1 : 2; return x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
 
 export class PhoneMarks extends Marks {
@@ -34,12 +35,12 @@ export class PhoneMarks extends Marks {
       if (!out) { g.strokeStyle = k.fg; g.lineWidth = 1; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(0, Math.round(y) + .5); g.lineTo(W, Math.round(y) + .5); g.stroke(); g.setLineDash([]); }
       const x = y < w.legendH() ? W - n - 6 : 10; g.fillStyle = k.bg; g.beginPath(); g.roundRect(x, y - 10, n, 20, 5); g.fill(); g.fillStyle = k.fg; g.fillText(s, x + 6, y + .5); }
     if (o && w.mode !== 'strip') {
-      const z = o.zone, a = z && this.x(z.from), b = z && this.x(z.to); if (z && a !== null && b !== null && b > 0 && a < W && b - a > 78) txt('等待 15 分鐘', (a + b) / 2, H - 12, c.accentText, 'center');
-      if (z?.waiting && b !== null && w.last) { const x = Math.min(this.x(w.liveT()) ?? 0, b - 4), y = Y(w.cur ?? w.last.close), s = Y(o.stop), dn = o.side > 0 ? -1 : 1; if (y !== null && s !== null) for (const [k, dy, col] of [['復活', dn * 41, c.accentText], ['結束', -dn * 41, c.muted]]) { const e = Math.max(20, Math.min(H - 26, s + dy)); g.strokeStyle = col; g.lineWidth = 1.5; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo((x + b) / 2, y, b, e); g.stroke(); g.setLineDash([]); dot(b, e, col, 4); txt(k, b + 8, e, k === '復活' ? c.accentText : c.secondary, 'left', true); } }
+      const z = o.zone, a = z && this.x(z.from), b = z && this.x(z.to); if (z && a !== null && b !== null && b > 0 && a < W && b - a > 78) txt($t('等待 15 分鐘'), (a + b) / 2, H - 12, c.accentText, 'center');
+      if (z?.waiting && b !== null && w.last) { const x = Math.min(this.x(w.liveT()) ?? 0, b - 4), y = Y(w.cur ?? w.last.close), s = Y(o.stop), dn = o.side > 0 ? -1 : 1; if (y !== null && s !== null) for (const [k, dy, col, ok] of [[$t('復活'), dn * 41, c.accentText, 1], [$t('結束'), -dn * 41, c.muted]]) { const e = Math.max(20, Math.min(H - 26, s + dy)); g.strokeStyle = col; g.lineWidth = 1.5; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo((x + b) / 2, y, b, e); g.stroke(); g.setLineDash([]); dot(b, e, col, 4); txt(k, b + 8, e, ok ? c.accentText : c.secondary, 'left', true); } }
       const put = [], hit = (r) => put.some((q) => r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3]), pts = o.marks.map((m) => ({ m, x: this.x(m.t), y: Y(m.px) })).filter(({ x, y }) => x !== null && y !== null && x >= 0 && x <= W);
       for (const { m, x, y } of pts) { const ok = m.kind === 'ok'; put.push([x - 6, y - 6, x + 6, y + 6]); dot(x, y, ok ? c.accent : m.text === '出場' || m.text === '放棄' || m.kind === 'end' && m.text !== '再碰止損' ? c.muted : c.down, ok ? 5.5 : 5); }
       // 標籤依序找不碰到圓點與其他標籤的位置
-      if (!z?.waiting) for (const { m, x, y } of pts) { const ok = m.kind === 'ok', again = m.text === '再碰止損', s = KIND[m.text] ?? m.text, up = ok ? o.side > 0 : !again; g.font = `600 12px ${FONT}`; const n = g.measureText(s).width, box = ([X, dy]) => { const l = Math.max(4, Math.min(W - n - 4, X)); return [l, y + dy - 8, l + n, y + dy + 8]; }, spots = (up ? [-15, 17, -32, 34, -49, 51] : [17, -15, 34, -32, 51, -49]).flatMap((dy) => [[ok ? x + 9 : x - n / 2, dy], [x - n - 9, dy], [x + 9, dy]]), at = spots.find((q) => { const r = box(q); return !hit(r) && r[1] > w.legendH() && r[3] < H; }) ?? spots[0], r = box(at); put.push(r); txt(s, r[0], y + at[1], ok ? c.accentText : again || m.kind === 'trig' ? c.down : c.secondary, 'left', true); }
+      if (!z?.waiting) for (const { m, x, y } of pts) { const ok = m.kind === 'ok', again = m.text === '再碰止損', s = tr(KIND[m.text] ?? m.text), up = ok ? o.side > 0 : !again; g.font = `600 12px ${FONT}`; const n = g.measureText(s).width, box = ([X, dy]) => { const l = Math.max(4, Math.min(W - n - 4, X)); return [l, y + dy - 8, l + n, y + dy + 8]; }, spots = (up ? [-15, 17, -32, 34, -49, 51] : [17, -15, 34, -32, 51, -49]).flatMap((dy) => [[ok ? x + 9 : x - n / 2, dy], [x - n - 9, dy], [x + 9, dy]]), at = spots.find((q) => { const r = box(q); return !hit(r) && r[1] > w.legendH() && r[3] < H; }) ?? spots[0], r = box(at); put.push(r); txt(s, r[0], y + at[1], ok ? c.accentText : again || m.kind === 'trig' ? c.down : c.secondary, 'left', true); }
     }
     g.restore();
   }

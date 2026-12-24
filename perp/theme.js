@@ -6,7 +6,8 @@
   addEventListener('error', function (e) {
     var t = e.target, tag = t && t.tagName; if (bad || (tag !== 'SCRIPT' && tag !== 'LINK')) return; bad = true;
     if (n < 3) { try { sessionStorage.setItem(K, n + 1); setTimeout(function () { location.reload(); }, 600 * (n + 1)); return; } catch (x) {} }
-    var show = function () { var p = document.createElement('p'); p.setAttribute('role', 'alert'); p.style.cssText = 'padding:24px 16px;margin:0'; p.textContent = '頁面有檔案沒載完，請稍後重新整理。你的模擬帳戶仍存在這個瀏覽器。'; document.body.prepend(p); };
+    var show = function () { var p = document.createElement('p'); p.setAttribute('role', 'alert'); p.style.cssText = 'padding:24px 16px;margin:0'; var L; try { L = localStorage.getItem('wick-lang'); } catch (x) {} L = L || navigator.language || '';
+      p.textContent = /^en/i.test(L) ? 'Some files did not load. Please refresh in a moment. Your simulated account is still saved in this browser.' : /hans|-cn|-sg/i.test(L) ? '页面有文件没载完，请稍后刷新。你的模拟账户仍存在这个浏览器。' : '頁面有檔案沒載完，請稍後重新整理。你的模擬帳戶仍存在這個瀏覽器。'; document.body.prepend(p); };
     try { sessionStorage.removeItem(K); } catch (x) {}
     document.readyState === 'loading' ? addEventListener('DOMContentLoaded', show) : show();
   }, true);

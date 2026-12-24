@@ -1,7 +1,8 @@
 // 展示用行情：幣安 USDC 永續公開資料，只讀、免金鑰。
 // 與 core/ 的判定用行情完全分開；這裡的任何數字（含快照）都不會送進引擎，不能用來成交。
 // 即時連線分兩條：/public 有訂單簿，/market 有成交、K 線、24 小時行情與標記價（2026-12-24 實測）。
-import { getJson } from './core/feed.js?v=10';
+import { getJson } from './core/feed.js?v=11';
+import { $t, lang } from './i18n.js?v=11';
 const REST = 'https://fapi.binance.com', WS = 'wss://fstream.binance.com/';
 /** 多久沒更新就標「已延遲」（毫秒）。 */
 export const LATE = { book: 6000, trades: 12_000, tick: 12_000, prem: 12_000, oi: 45_000, ratio: 300_000, fund: 9 * 3_600_000, spark: 1_200_000 };
@@ -21,7 +22,7 @@ export const norm = {
 export const ladder = (levels, n = 10) => { let sum = 0; return levels.slice(0, n).map(([px, q]) => ({ px, q, sum: (sum += q) })); };
 export const spreadOf = (b) => { const a = b.asks[0]?.[0], z = b.bids[0]?.[0]; return a && z ? { abs: a - z, pct: (a - z) / ((a + z) / 2), mid: (a + z) / 2 } : null; };
 /** 大數字用萬、億。 */
-export const big = (x) => (x >= 1e8 ? `$${(x / 1e8).toFixed(2)} 億` : x >= 1e4 ? `$${(x / 1e4).toFixed(1)} 萬` : `$${x.toFixed(0)}`);
+export const big = (x) => (lang() === 'en' ? (x >= 1e9 ? `$${(x / 1e9).toFixed(2)}B` : x >= 1e6 ? `$${(x / 1e6).toFixed(1)}M` : x >= 1e3 ? `$${(x / 1e3).toFixed(1)}K` : `$${x.toFixed(0)}`) : x >= 1e8 ? $t('${0} 億', (x / 1e8).toFixed(2)) : x >= 1e4 ? $t('${0} 萬', (x / 1e4).toFixed(1)) : `$${x.toFixed(0)}`);
 
 export class Market {
   constructor({ onBar = () => {} } = {}) { this.onBar = onBar; this.d = { BTC: {}, ETH: {} }; this.gen = 0; this.ws = []; this.liveAt = 0; }

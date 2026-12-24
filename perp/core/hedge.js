@@ -1,3 +1,4 @@
+import { M } from './msg.js?v=11';
 // 模擬對沖場所與訂單管理。沒有任何真實交易所下單程式或金鑰。
 export class PaperVenue {
   constructor(name = 'primary', state) { this.name = name; this.s = state ?? { up: true, ratio: 1, loseReply: 0, rejectWithdraw: false, orders: {}, pos: {} }; }
@@ -31,7 +32,7 @@ export class Oms {
   pump(t) {
     this.treasury(t); const s = this.s, prim = this.v[0];
     if (prim.s.up) { s.downSince = null; s.active = 0; }
-    else { s.downSince ??= t; if (s.active === 0 && this.v[1]?.s.up && t - s.downSince >= 45_000) { s.active = 1; this.e.emit('alert', { level: 'warn', msg: '主場所失聯，切換到備援場所' }); } }
+    else { s.downSince ??= t; if (s.active === 0 && this.v[1]?.s.up && t - s.downSince >= 45_000) { s.active = 1; this.e.emit('alert', { level: 'warn', msg: M('主場所失聯，切換到備援場所') }); } }
     const up = !!this.v[s.active].s.up; if (this.e.s.hedge.connected !== up) this.e.apply({ type: 'hedgeConn', up, t }); // 以目前使用中的場所為準：備援也斷就停新倉
     for (const o of Object.values(s.box)) {
       if (t < o.next) continue;
@@ -44,7 +45,7 @@ export class Oms {
       } catch (err) {
         if (err.message === 'timeout') o.st = 'unknown'; else if (o.st === 'new') delete o.venue; // 斷線且確定沒送出，才可換場所
         o.tries++; o.next = t + Math.min(1000 * 2 ** o.tries, 15_000);
-        if (o.tries === 5) this.e.emit('alert', { level: 'crit', msg: `對沖單 ${o.id} 連續 5 次失敗` });
+        if (o.tries === 5) this.e.emit('alert', { level: 'crit', msg: M('對沖單 {0} 連續 5 次失敗', o.id) });
       }
     }
   }
