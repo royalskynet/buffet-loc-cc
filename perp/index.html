@@ -10,8 +10,8 @@
   <link rel="icon" href="/assets/avatar.png">
   <script src="/perp/theme.js?v=4"></script>
   <link rel="stylesheet" href="/style.css">
-  <!-- v=3：改版時一起加號，避免瀏覽器把新頁面配上舊快取 -->
-  <link rel="stylesheet" href="/perp/perp.css?v=3">
+  <!-- v=：改版時一起加號，避免瀏覽器把新頁面配上舊快取 -->
+  <link rel="stylesheet" href="/perp/perp.css?v=4">
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要內容</a>
@@ -59,27 +59,27 @@
           <form id="order" novalidate>
             <div class="p-sheet-head"><h3>模擬下單</h3><button class="p-icon" id="sheet-x" type="button" aria-label="關閉">✕</button></div>
             <fieldset class="p-side"><legend class="p-sr">方向</legend><label class="up"><input type="radio" name="side" value="1" checked><span>做多</span></label><label class="down"><input type="radio" name="side" value="-1"><span>做空</span></label></fieldset>
-            <div class="p-f"><label for="amt">金額</label><div class="p-amt"><input id="amt" name="notional" type="number" min="10" max="1000" step="any" value="500" inputmode="decimal" required><span>USDC</span></div>
+            <div class="p-f"><div class="p-lab"><label for="amt">金額</label><span class="p-mk">市價單，約 1 秒後成交</span></div><div class="p-amt"><input id="amt" name="notional" type="number" min="10" max="1000" step="any" value="500" inputmode="decimal" required><span>USDC</span></div>
               <div class="p-chips" role="group" aria-label="快速金額"><button type="button" data-amt="100">$100</button><button type="button" data-amt="250">$250</button><button type="button" data-amt="500">$500</button><button type="button" data-amt="1000">$1,000</button></div></div>
             <div class="p-f"><label for="lev">槓桿 <output id="lev-o" for="lev">3 倍</output></label><input id="lev" name="lev" type="range" min="1" max="5" step="1" value="3"><div class="p-ticks" aria-hidden="true"><i>1x</i><i>2x</i><i>3x</i><i>4x</i><i>5x</i></div></div>
             <div class="p-f"><label for="dist">止損距離 <output id="dist-o" for="dist">1.5%</output></label><input id="dist" name="dist" type="range" min="1" max="2" step="0.1" value="1.5"><div class="p-ticks" aria-hidden="true"><i>1%</i><i>1.5%</i><i>2%</i></div></div>
-            <fieldset class="p-method"><legend>止損方式與最壞虧損</legend>
+            <div class="p-f"><div class="p-lab"><span id="method-l">止損方式與最壞虧損</span><button type="button" class="p-link" id="how" aria-expanded="false" aria-controls="how-out">怎麼運作</button></div>
+            <div class="p-method" role="radiogroup" aria-labelledby="method-l">
               <label><input type="radio" name="method" value="plain" checked><span><em>一般止損</em><b id="w-plain" class="sk"></b><small>碰到就出場，滑價會更多</small></span></label>
-              <label class="cv"><input type="radio" name="method" value="cover"><span><em>插針復活</em><b id="w-cover" class="sk"></b><small id="w-rate">費率計算中</small></span></label></fieldset>
+              <label class="cv"><input type="radio" name="method" value="cover"><span><em>插針復活</em><b id="w-cover" class="sk"></b><small>碰到先鎖虧損，15 分鐘後價格回來就還你倉位</small></span></label></div>
+            <ol class="p-how" id="how-out" hidden><li>碰到止損，虧損鎖在止損價，並收復活費。沒碰到就不收。</li><li>等 15 分鐘，看第一個合格價格。</li><li>價格回到有利側，倉位還你；沒回來，以止損價結束。</li><li>復活後再碰止損就結束，不會再復活。</li></ol></div>
             <p class="p-extra sk" id="extra"></p>
             <p class="p-warn" id="warn" hidden>復活後仍可能再虧。回測中，復活的倉位放著不管，超過八成會再碰止損。</p>
             <button class="p-cta" id="cta" type="submit" aria-describedby="why warn">模擬做多</button>
             <p class="p-why" id="why"></p><p id="order-msg" class="p-why" role="status"></p>
             <dl class="p-dl" id="order-info"></dl>
-            <details class="p-how"><summary>插針復活：止損先鎖住，15 分鐘後價格回來就還你。<u>怎麼運作</u></summary>
-              <ol><li>碰到止損，虧損鎖在止損價，並收復活費。沒碰到就不收。</li><li>等 15 分鐘，看第一個合格價格。</li><li>價格回到有利側，倉位還你；沒回來，以止損價結束。</li><li>復活後再碰止損就結束，不會再復活。</li></ol></details>
           </form>
         </section>
         <section class="p-bottom" aria-label="倉位與紀錄">
           <div class="p-btabs"><div role="tablist" aria-label="倉位與紀錄"><button role="tab" id="bt-pos" aria-controls="b-pos" data-btab="pos">倉位 <span id="n-pos">0</span></button><button role="tab" id="bt-log" aria-controls="b-log" data-btab="log">判定紀錄</button><button role="tab" id="bt-demo" aria-controls="b-demo" data-btab="demo">示範</button></div><a href="#check" class="p-find">查以前被掃的單 →</a></div>
           <div class="p-bbody" id="b-pos" role="tabpanel" aria-labelledby="bt-pos" tabindex="0">
             <div id="positions"></div>
-            <p class="p-ask" id="ask-intent" hidden>模擬單開好了。真的上線時，你會選哪一種？<button class="p-btn p-sm" type="button" id="go-intent">花 5 秒回答</button></p>
+            <p class="p-ask" id="ask-intent" hidden>如果真的上線，你會選哪一種？<button class="p-btn p-sm" type="button" id="go-intent">花 5 秒回答</button></p>
             <div id="replay-pos"></div>
             <div class="p-foot"><p>模擬帳戶只存在這個瀏覽器。關閉頁面期間不收價格；重新開啟後，等待中的倉位用恢復後第一個合格價格判定。</p><button class="p-btn p-sm" id="notify" type="button">開啟瀏覽器通知</button><button class="p-btn p-sm" id="reset" type="button">重設模擬帳戶</button></div>
           </div>
@@ -141,6 +141,6 @@
   </div>
   <dialog id="sheet" aria-label="模擬下單"></dialog>
   <dialog id="dlg" aria-labelledby="dlg-t"><form novalidate><h2 id="dlg-t"></h2><p id="dlg-w" class="p-warn"></p><label id="dlg-l"><span></span><input id="dlg-i" type="number" step="any" inputmode="decimal"></label><p id="dlg-e" class="p-why bad" role="alert"></p><div class="p-row"><button class="p-btn" type="button" id="dlg-no">返回</button><button class="p-btn p-main" type="submit" id="dlg-ok"></button></div></form></dialog>
-  <script type="module" src="/perp/app.js?v=3"></script>
+  <script type="module" src="/perp/app.js?v=4"></script>
 </body>
 </html>

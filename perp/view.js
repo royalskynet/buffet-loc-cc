@@ -30,6 +30,15 @@ export function blockReason(e, acct, v, cover) {
   return e.account(acct).free + 1e-9 < need ? `模擬餘額不足，需要 ${usd(need)}` : null;
 }
 
+/** 強平價：引擎在「保證金＋未實現損益 ≤ P.mmr × 數量 × 現價」時強平，這裡解出等號成立的價格。null 代表價格跌到 0 也不會強平。 */
+export function liqPrice({ side, qty, entry, margin }) { const x = (qty * entry - side * margin) / (qty * (1 - side * P.mmr)); return x > entry * 1e-6 ? x : null; }
+/** 下單前估算用：還沒成交的倉位。 */
+export const draft = ({ side, lev, notional, px }) => ({ side, qty: notional / px, entry: px, margin: notional / lev });
+const near0 = (x, mkt) => { const d = mkt === 'BTC' ? 0 : 2; return x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
+export function liqQuote(p, mkt) { const x = liqPrice(p), d = x && x / p.entry - 1; return x ? `約 ${near0(x, mkt)}（${d > 0 ? '+' : ''}${pct(d, 1)}）` : '無'; }
+/** 倉位表的小字；引擎在等待判定中不做強平檢查。 */
+export function liqText(p) { const x = liqPrice(p); return p.status === 'waiting' ? '等待中不強平' : x ? `強平約 ${near0(x, p.mkt)}` : '強平價：無'; }
+
 /** 等待判定時離復活還差多少；ok 代表目前在有利側。相等不算。 */
 export function gapOf(p, cur) { const d = p.side * (cur - p.stop); return { ok: d > 0, abs: Math.abs(d), pct: Math.abs(d) / p.stop }; }
 
