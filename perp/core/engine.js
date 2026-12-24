@@ -1,8 +1,8 @@
 // 事件引擎：同一組輸入永遠得到同一結果。沒有 Date.now、沒有亂數、沒有網路，因此可重播與第三方重算。
-import { M } from './msg.js?v=13';
-import { P, BACKTEST } from './params.js?v=13';
-import { r6, worstCase, checkStop, revived, waitValue, feeRateFromVar } from './pricing.js?v=13';
-import { lpMethods } from './lp.js?v=13';
+import { M } from './msg.js?v=14';
+import { P, BACKTEST } from './params.js?v=14';
+import { r6, worstCase, checkStop, revived, waitValue, feeRateFromVar } from './pricing.js?v=14';
+import { lpMethods } from './lp.js?v=14';
 
 const EPS = 1e-9;
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
@@ -17,7 +17,8 @@ export class Engine {
       mode: opts.mode ?? 'SIM', t: opts.t ?? 0, seq: 0, n: 0,
       src: {}, qp: {}, var: {}, var15: {}, min: {}, dev: {},
       acct: {}, pos: {}, done: {}, orders: {}, quotes: {}, seen: {},
-      pool: { cash, inTransit: 0, buffer: 0, feesPayable: 0 },
+      pool: { cash, inTransit: 0, buffer: P.buffer, feesPayable: 0 }, // buffer 是池子外的緩衝層，不算進淨值
+      coin: { BTC: 0, ETH: 0, net: { BTC: 0, ETH: 0 }, ready: false }, dayCoin: 0,
       hedge: {
         cash: hc, connected: true, pos: { BTC: { qty: 0, avg: 0 }, ETH: { qty: 0, avg: 0 } }, orders: {},
         lagSince: { BTC: null, ETH: null }, external: null,
@@ -73,9 +74,14 @@ export class Engine {
   }
   nav() {
     const s = this.s;
-    return s.pool.cash + s.pool.inTransit + this.hedgeEquity() - this.poolUpnl() - this.coverLiability()
+    return s.pool.cash + this.coinValue() + s.pool.inTransit + this.hedgeEquity() - this.poolUpnl() - this.coverLiability()
       - s.pool.feesPayable - sum(s.payouts, (x) => x.amt);
   }
+  /** 池內的 BTC、ETH：市值，以及幣價造成的累計損益。沒有報價時照成本算。 */
+  coinWorth(m) { const c = this.s.coin; return c?.[m] ? c[m] * (this.px(m) ?? c.net[m] / c[m]) : 0; }
+  coinValue() { return sum(P.MARKETS, (m) => this.coinWorth(m)); }
+  coinPnl(m) { return this.coinWorth(m) - (this.s.coin?.net[m] ?? 0); }
+  coinPnlAll() { return sum(P.MARKETS, (m) => this.coinPnl(m)); }
   userNet(m) { return sum(this.open((p) => p.mkt === m), (p) => p.side * p.qty); }
   /** 對沖目標 = 一般部位淨額 + 等待判定部位淨額 × 50% */
   hedgeTarget(m, extra = 0) {
@@ -114,7 +120,7 @@ export class Engine {
     if (!this.s.hedge.connected) return M('對沖場所斷線');
     const lag = this.s.hedge.lagSince[m];
     if (lag && lag.dir === side && this.s.t - lag.t >= P.hedgeStop) return M('對沖逾 60 秒未完成，停止同方向新倉');
-    if (this.s.pool.cash < P.minPoolCashRatio * this.nav()) return M('鏈上現金低於池子一半');
+    if (this.s.pool.cash + this.coinValue() < P.minPoolCashRatio * this.nav()) return M('鏈上現金低於池子一半');
     return null;
   }
   whyNoCover(m) {
@@ -148,7 +154,7 @@ export class Engine {
     // 跨越資金費結算時先拍下部位，等官方數字到了再結算
     const H8 = 8 * P.HOUR;
     if (s.t) for (let k = Math.floor(s.t / H8) + 1; k * H8 <= t; k++) this.snapFunding(k * H8);
-    if (day(t) !== s.day) { s.t = t; s.day = day(t); s.dayStart = this.nav(); s.coverDay = 0; s.breakerDone = 0; this.emit('dayStart', { nav: r6(s.dayStart) }); if (s.lp) s.lp.due = s.day; }
+    if (day(t) !== s.day) { s.t = t; s.day = day(t); s.dayStart = this.nav(); s.dayCoin = this.coinPnlAll(); s.coverDay = 0; s.breakerDone = 0; this.emit('dayStart', { nav: r6(s.dayStart) }); if (s.lp) s.lp.due = s.day; }
     s.t = t;
     for (const o of Object.values(s.orders)) if (o.rest ? t >= o.until : !o.persist && t - o.at > P.orderTimeout) { delete s.orders[o.id]; this.releaseOrder(o); this.emit('orderCancelled', { id: o.id, acct: o.acct, reason: o.rest ? M('24 小時沒有成交，已自動取消，未收費') : M('10 秒內沒有合格價格，未收費'), ...(o.rest ? { rest: true, why: 'expired' } : {}) }); }
     for (const p of this.open((p) => this.covered(p) && p.status === 'open' && t >= p.cover.expires)) {
@@ -227,7 +233,7 @@ export class Engine {
       for (const o of Object.values(this.s.orders)) if (o.mkt === m && q.t >= o.at + P.orderDelay) this.fill(o, q);
       this.checkBreakers();
     }
-    this.lpStrike(); this.planHedge(m);
+    this.planHedge(m);
   }
   touch(p, px) { return p.side * (px - p.stop) <= 0; }
   settleTriggered(p, q) {
@@ -448,7 +454,7 @@ export class Engine {
     this.emit('reduced', { pos: p.id, acct: p.acct, mkt: p.mkt, side: p.side, frac, px: q.px, pnl: r6(pnl), fee: r6(fee), net: r6(pnl - fee) });
     this.planHedge(p.mkt);
   }
-  /** 賠付順序：保證金 → 緩衝 → 池子 → 自動減倉。 */
+  /** 賠付順序：保證金 → 緩衝層 → 自有資金 → 外部持有人 → 自動減倉。 */
   settle(p, margin, pnl, fee) {
     const s = this.s, a = this.account(p.acct); let net = margin + pnl - fee, collected = fee;
     if (pnl > 0) {
@@ -456,7 +462,7 @@ export class Engine {
       if (pnl - now > EPS) { s.payouts.push({ acct: p.acct, amt: pnl - now, at: s.t, mkt: p.mkt }); this.emit('payoutQueued', { acct: p.acct, amt: r6(pnl - now) }); }
     } else if (net >= 0) { s.pool.cash += -pnl; a.free = r6(a.free + net); } else {
       collected = Math.max(0, Math.min(fee, margin + pnl)); const short = Math.max(0, -(margin + pnl)); s.pool.cash += Math.min(-pnl, margin);
-      if (short > 0) { const b = Math.min(short, s.pool.buffer); s.pool.buffer -= b; s.pool.cash += b; s.pnl.badDebt += short - b; this.emit('shortfall', { pos: p.id, amt: r6(short), buffer: r6(b), pool: r6(short - b) }); }
+      if (short > 0) { s.pnl.badDebt += short; this.emit('shortfall', { pos: p.id, amt: r6(short) }); } // 穿倉併入池子當日淨虧損，再依緩衝層 → 自有資金 → 外部持有人承擔（lp.js）
     }
     this.takeFee(collected); p.fees += collected; a.realized = r6(a.realized + pnl - collected); s.pnl.trader += Math.max(pnl, -margin); return Math.max(0, -(margin + pnl)); // 超過保證金、由平台承擔的部分
   }
@@ -469,7 +475,7 @@ export class Engine {
     // userNet 已排除本倉，手續費在排除前計好
     if (why === 'liquidation') {
       const left = m + pnl - fee, lf = Math.max(0, Math.min(left, p.qty * px * P.liqFee));
-      short = this.settle(p, m, pnl, fee); lq = lf; if (lf) { const a = this.account(p.acct); a.free = r6(a.free - lf); s.pool.buffer += lf; }
+      short = this.settle(p, m, pnl, fee); lq = lf; if (lf) { const a = this.account(p.acct); a.free = r6(a.free - lf); const b = Math.min(lf, Math.max(0, P.bufTarget * this.nav() - s.pool.buffer)); s.pool.buffer += b; s.pool.cash += lf - b; } // 緩衝層滿了就留在池子
       if (m + pnl < 0) this.maybeAdl(p, px);
     } else short = this.settle(p, m, pnl, fee);
     // 整筆的扣費前損益與淨損益；淨損益等於這筆倉位讓總資產改變的金額
@@ -556,7 +562,8 @@ export class Engine {
 
   // ---- 風控 ----
   checkBreakers() {
-    const s = this.s, loss = 1 - this.nav() / s.dayStart, lv = P.breaker.filter((x) => loss >= x).length;
+    const s = this.s, loss = 1 - (this.nav() - this.coinPnlAll() + (s.dayCoin ?? 0)) / s.dayStart, // 不算池內 BTC、ETH 的漲跌
+       lv = P.breaker.filter((x) => loss >= x).length;
     if (lv <= s.breakerDone) return; s.breakerDone = lv; const r = (m) => ({ reason: M('池子當日虧損 {0}%：{1}', (loss * 100).toFixed(2), m), t: s.t, confirms: [] });
     s.flags.halved ??= r(M('上限減半')); if (lv >= 2) s.flags.reduceOnly ??= r(M('只准平倉')); if (lv >= 3) this.pause(M('池子當日虧損達 6%'), 3);
     s.breaker = lv; this.emit('alert', { level: 'crit', msg: M('第 {0} 級熔斷', lv) });
@@ -591,7 +598,7 @@ export class Engine {
   }
 
   /** 守恆檢查：所有現金變動加總必須對得上。 */
-  cashTotal() { const s = this.s; return s.pool.cash + s.pool.buffer + s.pool.inTransit + (s.lp?.escrow ?? 0) + s.hedge.cash + sum(Object.values(s.acct), (a) => a.free + a.reserved) + sum(this.open(), (p) => p.margin) + sum(Object.values(s.orders).filter((o) => o.hold), (o) => o.hold.margin + o.hold.feeMax + o.hold.res); }
+  cashTotal() { const s = this.s; return s.pool.cash + s.pool.buffer + (s.coin?.net.BTC ?? 0) + (s.coin?.net.ETH ?? 0) + s.pool.inTransit + (s.lp?.escrow ?? 0) + s.hedge.cash + sum(Object.values(s.acct), (a) => a.free + a.reserved) + sum(this.open(), (p) => p.margin) + sum(Object.values(s.orders).filter((o) => o.hold), (o) => o.hold.margin + o.hold.feeMax + o.hold.res); }
 }
 export { worstCase };
 Object.assign(Engine.prototype, lpMethods);

@@ -1,5 +1,5 @@
-import { Pool } from './pool.js?v=13';
-import { Oms, PaperVenue } from './hedge.js?v=13';
+import { Pool } from './pool.js?v=14';
+import { Oms, PaperVenue } from './hedge.js?v=14';
 /** 引擎 + 模擬對沖。網頁、內部風控台、重播與演練共用同一份。 */
 export class Sim {
   constructor(o = {}) {
@@ -11,5 +11,5 @@ export class Sim {
   pump(t) {
     let x; for (let i = 0; i < 20; i++) { x = this.e.drain(); for (const ev of x) this.on(ev); this.oms.take(x); this.oms.pump(t ?? this.e.s.t); if (!this.e.out.length) break; }
   }
-  save() { return JSON.parse(JSON.stringify({ ver: 3, engine: this.e.s, v: this.v.map((v) => v.s), oms: this.oms.s })); }
+  save() { return JSON.parse(JSON.stringify({ ver: 4, engine: this.e.s, v: this.v.map((v) => v.s), oms: this.oms.s })); }
 }

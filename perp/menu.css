@@ -89,3 +89,6 @@
 /* 英文字較長 */
 #m:lang(en) .mh0{padding-block:8px}#m:lang(en) .mh0 small{white-space:normal}:is(#m,#d):lang(en) .agx span:first-child{transform:translateX(calc(-100% - 6px))}
 @media (max-width:1180px){#d:lang(en) .tpf .ch button{padding-inline:6px}#d:lang(en) .pn .rp svg{width:92px}#d:lang(en) .pn .rp td:last-child{white-space:normal}#d:lang(en) .pn :is(td,th){padding-inline:5px}}
+
+/* 英文的規則說明比中文長，右欄要能換行，不能把手機頁面撐寬 */
+html[lang="en"] #m .mp .t2 td.r{white-space:normal}

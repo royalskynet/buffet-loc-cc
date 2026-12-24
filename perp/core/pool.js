@@ -1,16 +1,15 @@
 // SBLP 池：一個池子承接 BTC、ETH 與插針復活。錢只有一份，損益分三本帳記（只供揭露，不是三份錢）。
-import { M } from './msg.js?v=13';
-import { Engine } from './engine.js?v=13';
-import { LP } from './lp.js?v=13';
-import { stakeMethods, blankStake } from './stake.js?v=13';
-import { P } from './params.js?v=13';
-import { r6 } from './pricing.js?v=13';
+import { M } from './msg.js?v=14';
+import { Engine } from './engine.js?v=14';
+import { SRC } from './lp.js?v=14';
+import { stakeMethods, blankStake } from './stake.js?v=14';
+import { P } from './params.js?v=14';
+import { r6 } from './pricing.js?v=14';
 
 const EPS = 1e-9, sum = (a, f) => a.reduce((s, x) => s + f(x), 0), $ = (x) => '$' + Math.floor(x + 1e-6).toLocaleString('en-US');
 export const POOL = { name: 'SBLP', start: P.poolCash + P.hedgeCash, drop: .10, coverMax: .10 }; // drop：份額自高點跌多少就只准平倉；coverMax：每張復活最多賠名目的比例
 
-const SRC = () => ({ fee: 0, other: 0, shield: 0, BTC: 0, ETH: 0, cover: 0 });
-const LOGGED = new Set(['lpIssued', 'lpPaid', 'lpRefund', 'staked', 'unstaking', 'claimed']);
+const LOGGED = new Set(['lpIssued', 'lpPaid', 'lpRefund', 'lpWait', 'lpCancelled', 'staked', 'unstaking', 'claimed']);
 
 export class Pool extends Engine {
   constructor(o = {}) {
@@ -31,12 +30,12 @@ export class Pool extends Engine {
   // ---- 三本帳：每筆現金變動記到所屬市場，插針復活的部分再拆出來 ----
   liquid() { const s = this.s; return s.pool.cash + s.pool.inTransit + s.hedge.cash - sum(s.payouts, (x) => x.amt); }
   track(m, f) {
-    if (this._in || !this.s.book) return f(); this._in = true; this._m = m; this._skip = 0; const a = this.liquid();
-    try { return f(); } finally { this.s.book[m] += this.liquid() - a - this._skip; this._in = false; }
+    if (this._in || !this.s.book) return f(); this._in = true; this._m = m; const a = this.liquid();
+    try { return f(); } finally { this.s.book[m] += this.liquid() - a; this._in = false; }
   }
   onQualified(m, q) {
-    this.track(m, () => { super.onQualified(m, q); this.maybeAdl(); }); const l = this.s.lp;
-    if (l?.total > 0 && !this.s.flags.reduceOnly && this.lpNow().price <= (1 - POOL.drop) * l.high + EPS) { this.s.flags.reduceOnly = { reason: M('份額價格自高點下跌 10%，只准平倉'), t: this.s.t, confirms: [] }; this.emit('alert', { level: 'crit', msg: this.s.flags.reduceOnly.reason }); }
+    this.track(m, () => { super.onQualified(m, q); this.maybeAdl(); }); this.lpRun(); this.sample(); const l = this.s.lp;
+    if (l?.total > 0 && !this.s.flags.reduceOnly && this.lpCore() <= (1 - POOL.drop) * l.high + EPS) { this.s.flags.reduceOnly = { reason: M('不計幣價影響，份額價格自高點下跌 10%，只准平倉'), t: this.s.t, confirms: [] }; this.emit('alert', { level: 'crit', msg: this.s.flags.reduceOnly.reason }); }
   }
   judge(p) { return this.track(p.mkt, () => super.judge(p)); }
   on_giveUp(c) { return this.track(this.s.pos[c.pos]?.mkt ?? 'BTC', () => super.on_giveUp(c)); }
@@ -86,7 +85,7 @@ export class Pool extends Engine {
   flushPayouts() {
     const s = this.s; if (s.flags.pause || !s.payouts.length) return;
     if (s.t - s.payouts[0].at >= P.payoutMaxWait) { // 等滿 24 小時仍不夠：所有欠款按同一比例減付
-      const have = Math.max(0, s.pool.cash + s.pool.inTransit + this.hedgeEquity()), owe = sum(s.payouts, (x) => x.amt);
+      const have = Math.max(0, s.pool.cash + this.coinValue() + s.pool.inTransit + this.hedgeEquity()), owe = sum(s.payouts, (x) => x.amt);
       if (have < owe - 1e-6) { const f = have / owe; for (const x of s.payouts) { const c = x.amt * (1 - f), a = this.account(x.acct); x.amt -= c; if (s.book && !this._in) s.book[x.mkt ?? 'old'] += c; a.realized = r6(a.realized - c); this.emit('payoutCut', { acct: x.acct, amt: r6(c) }); } s.payouts = s.payouts.filter((x) => x.amt > 1e-6); }
     }
     while (s.payouts.length) {
@@ -103,35 +102,27 @@ export class Pool extends Engine {
   }
 
   // ---- SBLP ----
-  /** 上次結算以來，三部分各自的變動（協議分成照兩市場的淨手續費比例分）。 */
-  since(cut) {
-    const s = this.s, l = s.lp, b = this.books(), k = l.mark ?? { BTC: 0, ETH: 0, cover: 0 }, i = l.incAt ?? { BTC: 0, ETH: 0 }, w = {}, c = {}; for (const m of this.mk) w[m] = Math.max(0, s.inc[m] - i[m]);
+  /** 協議分成照兩市場上次結算以來的淨手續費比例分。 */
+  cutSplit(cut) {
+    const s = this.s, l = s.lp, i = l.incAt ?? { BTC: 0, ETH: 0 }, w = {}, c = {}; for (const m of this.mk) w[m] = Math.max(0, s.inc[m] - i[m]);
     const t = w.BTC + w.ETH; for (const m of this.mk) c[m] = t > 0 ? cut * w[m] / t : m === 'BTC' ? cut : 0;
-    return { cutBy: c, now: { BTC: b.BTC, ETH: b.ETH, cover: b.cover + b.old }, bk: { BTC: b.BTC - k.BTC - c.BTC, ETH: b.ETH - k.ETH - c.ETH, cover: b.cover + b.old - k.cover } };
+    return c;
   }
   /** 畫面用：三部分的收入 a 與支出 b。手續費已扣對沖成本與協議分成；old 是合成一池以前無法拆開的部分。 */
   sources() {
-    const s = this.s, b = this.books(), c = this.since(this.lpNow().cut).cutBy, o = {}; for (const m of this.mk) o[m] = { a: s.inc[m] - s.cutBy[m] - c[m], b: b[m] - s.inc[m] };
+    const s = this.s, b = this.books(), c = this.cutSplit(this.lpNow().cut), o = {}; for (const m of this.mk) o[m] = { a: s.inc[m] - s.cutBy[m] - c[m], b: b[m] - s.inc[m] };
     return { ...o, cover: { a: s.revFee, b: b.cover - s.revFee }, old: b.old };
   }
-  /** 即時估值，算法與每日結算相同，但不改帳。fee／other／shield：這段期間每份的損益來源。 */
-  lpNow() {
-    const s = this.s, l = s.lp, inc = this.lpIncome(), incD = inc - l.inc, cut = Math.max(0, incD) * LP.protocolCut, d = this.nav() - cut - l.own - l.ext;
-    return { ...this.parts({ d, cut, incD, own0: l.own, ext0: l.ext, total: l.total, bk: this.since(cut).bk }), cut };
+  onStrike(x) { const s = this.s, c = this.cutSplit(x.cut); for (const m of this.mk) s.cutBy[m] += c[m]; s.lp.incAt = { ...s.inc }; }
+  snap(due) { const s = this.s, l = s.lp; s.hist.push({ t: s.t, due, nav: r6(this.nav()), price: this.lpNow().price, books: this.books() }); if (s.hist.length > 400) s.hist.shift(); }
+  /** 每份價格走勢：[時間, 每份價格, 扣掉幣價影響]。近一天每 15 分一點，更早每小時一點，留 7 天。只給畫面用，不影響任何計算。 */
+  sample() {
+    const s = this.s; if (!s.lp) return; const a = s.ser ??= [], k = (t, w) => Math.floor(t / w), Q = 9e5; if (a.length && k(a.at(-1)[0], Q) === k(s.t, Q)) return;
+    const n = this.lpNow(); a.push([s.t, r6(n.price), r6(this.lpCore(n))]); const old = s.t - 25 * P.HOUR;
+    s.ser = a.filter((x, i) => x[0] >= s.t - 7 * P.DAY && (x[0] >= old || !i || k(x[0], P.HOUR) !== k(a[i - 1][0], P.HOUR)));
   }
-  parts({ d, cut, incD, own0, ext0, total, bk }) {
-    const w = own0 + ext0, sh = w > 0 ? ext0 / w : 0, e = d < 0 ? -Math.min(ext0, Math.max(0, -d - own0)) : d * sh, fee = (incD - cut) * sh, per = (x) => (total > EPS ? x / total : 0);
-    return { ext: ext0 + e, own: d < 0 ? Math.max(0, own0 + d) : own0 + d - e, price: total > EPS ? (ext0 + e) / total : 1, fee: per(fee), other: per(d * sh - fee), shield: per(e - d * sh), BTC: per(bk.BTC * sh), ETH: per(bk.ETH * sh), cover: per(bk.cover * sh) };
-  }
-  onStrike(x) {
-    const l = this.s.lp, a = l.acc ??= SRC(), z = this.since(x.cut), p = this.parts({ ...x, total: l.total, bk: z.bk }); l.mark = z.now; l.incAt = { ...this.s.inc }; for (const m of this.mk) this.s.cutBy[m] += z.cutBy[m];
-    if (l.total > EPS) { for (const k in a) a[k] += p[k]; l.high = Math.max(l.high ?? 0, x.px); } else l.high = 1;
-    l.cut = (l.cut ?? 0) + x.cut;
-  }
-  lpStrike() { const l = this.s.lp, due = l?.due, a = this.liquid(); super.lpStrike(); if (this._in) this._skip += this.liquid() - a; if (due != null && l.due === null) { this.stakeStrike(due, l.total > EPS ? l.ext / l.total : 1); this.snap(due * P.DAY); } }
-  snap(due) { const s = this.s, l = s.lp; s.hist.push({ t: s.t, due, nav: r6(this.nav()), price: l.total > 0 ? this.lpNow().price : null, books: this.books() }); if (s.hist.length > 400) s.hist.shift(); }
   emit(type, d = {}) {
-    if (type === 'lpPaid' || type === 'lpRefund') { const a = this.account(d.acct); a.free = r6(a.free + r6(d.amt)); }
+    if (type === 'lpPaid' || type === 'lpRefund' || (type === 'lpCancelled' && d.dir === 'in')) { const a = this.account(d.acct); a.free = r6(a.free + r6(d.amt)); }
     if (LOGGED.has(type)) this.note(type, d);
     return super.emit(type, d);
   }
@@ -139,9 +130,9 @@ export class Pool extends Engine {
   /** 每個帳戶的成本、已實現損益與紀錄。質押與解除質押不改變成本。 */
   note(type, d) {
     const l = this.s.lp, b = this.lpBook(d.acct);
-    if (type === 'lpIssued') { b.cost += d.amt; for (const k in b.base) b.base[k] += d.shares * (l.acc?.[k] ?? 0); l.since ??= this.s.t; }
-    if (type === 'lpPaid') { const k = this.staked(d.acct), left = (l.shares[d.acct] ?? 0) + k.stU + k.unU, f = Math.min(1, d.shares / (left + d.shares || 1)), c = b.cost * f; b.cost -= c; b.real += d.amt - c; for (const k in b.base) b.base[k] *= 1 - f; const more = k.stU - (this.s.stake.inn[d.acct] ?? 0); b.grow = ((b.grow ?? 0) + more) * (1 - f) - more; if (!(left > 1e-9)) b.cost = 0; }
-    b.log.push({ k: type, t: this.s.t, amt: r6(d.amt ?? d.shares * d.price), ...(d.st ? { st: d.st } : {}), shares: d.shares, price: d.price, id: d.id, at: d.at, due: d.due, partial: d.partial }); if (b.log.length > 200) b.log.shift();
+    if (type === 'lpIssued') { b.cost += d.amt; b.fee = (b.fee ?? 0) + (d.fee ?? 0); for (const k in b.base) b.base[k] += d.shares * (l.acc?.[k] ?? 0); l.since ??= this.s.t; }
+    if (type === 'lpPaid') { const k = this.staked(d.acct), left = (l.shares[d.acct] ?? 0) + k.stU + k.unU, f = Math.min(1, d.shares / (left + d.shares || 1)), c = b.cost * f; b.cost -= c; b.fee = (b.fee ?? 0) * (1 - f); b.real += d.amt - c; for (const k in b.base) b.base[k] *= 1 - f; const more = k.stU - (this.s.stake.inn[d.acct] ?? 0); b.grow = ((b.grow ?? 0) + more) * (1 - f) - more; if (!(left > 1e-9)) b.cost = 0; }
+    b.log.push({ k: type, t: this.s.t, amt: r6(d.amt ?? d.shares * d.price), ...(d.st ? { st: d.st } : {}), shares: d.shares, price: d.price, id: d.id, at: d.at, due: d.due, partial: d.partial, ...(d.fee ? { fee: d.fee } : {}), ...(d.hours ? { hours: d.hours } : {}), ...(d.dir ? { dir: d.dir } : {}) }); if (b.log.length > 200) b.log.shift();
   }
   on_lpBuy({ id, acct, amt }) {
     const no = (r) => this.reject({ id, type: 'lpBuy', acct }, r), a = this.account(acct); amt = r6(amt); if (!(amt > 0) || !Number.isFinite(amt)) return no(M('金額不正確'));
@@ -151,12 +142,12 @@ export class Pool extends Engine {
   /** 單戶在某市場的上限與已用。 */
   room(acct, m) { return { cap: this.capBase() * this.half() * this.lim('acctCap'), used: this.acctUsed(this.account(acct).group, m) }; }
   /** 沒在排隊賣出、也沒質押的份，可以賣或質押。 */
-  sellable(acct) { const l = this.s.lp; return Math.max(0, (l.shares[acct] ?? 0) - sum(l.wd.filter((x) => x.acct === acct), (x) => x.shares)); }
+  sellable(acct) { const l = this.s.lp; return Math.max(0, (l.shares[acct] ?? 0) - sum(l.wd.filter((x) => x.acct === acct), (x) => x.shares) - sum(l.q.filter((x) => x.k === 'sell' && x.acct === acct), (x) => x.shares)); }
   /** shares 是所有 SBLP，含質押庫與解除質押中；grow 是質押多出來的份的現值。 */
   holding(acct) {
-    const l = this.s.lp, n = this.lpNow(), b = l.book?.[acct], wd = l.wd.filter((x) => x.acct === acct), q = sum(wd, (x) => x.shares), k = this.staked(acct), sh = (l.shares[acct] ?? 0) + k.stU + k.unU, has = sh > EPS;
-    const more = has ? (b?.grow ?? 0) + k.stU - (this.s.stake.inn[acct] ?? 0) : 0, part = (x) => (has && b ? (sh - more) * ((l.acc?.[x] ?? 0) + n[x]) - b.base[x] : 0);
-    return { shares: sh, sellable: this.sellable(acct), queued: q, price: n.price, value: sh * n.price, cost: has ? b?.cost ?? 0 : 0, real: b?.real ?? 0, pnl: has ? sh * n.price - (b?.cost ?? 0) : 0, fee: part('fee'), other: part('other'), shield: part('shield'), BTC: part('BTC'), ETH: part('ETH'), cover: part('cover'), grow: more * n.price, ...k, stValue: k.stU * n.price, unValue: k.unU * n.price, dep: l.dep.filter((x) => x.acct === acct), wd, log: b?.log ?? [] };
+    const l = this.s.lp, n = this.lpNow(), b = l.book?.[acct], wd = l.wd.filter((x) => x.acct === acct), mine = l.q.filter((x) => x.acct === acct), sell = mine.filter((x) => x.k === 'sell'), q = sum(wd, (x) => x.shares) + sum(sell, (x) => x.shares), k = this.staked(acct), sh = (l.shares[acct] ?? 0) + k.stU + k.unU, has = sh > EPS;
+    const more = has ? (b?.grow ?? 0) + k.stU - (this.s.stake.inn[acct] ?? 0) : 0, part = (x) => (has && b ? (sh - more) * ((l.acc?.[x] ?? 0) + n.src[x]) - b.base[x] : 0);
+    return { shares: sh, sellable: this.sellable(acct), queued: q, price: n.price, value: sh * n.price, cost: has ? b?.cost ?? 0 : 0, real: b?.real ?? 0, pnl: has ? sh * n.price - (b?.cost ?? 0) : 0, src: { ...Object.fromEntries(Object.keys(SRC()).map((x) => [x, part(x)])), paid: has ? -(b?.fee ?? 0) : 0 }, /* paid：自己買入時付的費用 */ grow: more * n.price, ...k, stValue: k.stU * n.price, unValue: k.unU * n.price, dep: mine.filter((x) => x.k === 'buy'), sell, wd, log: b?.log ?? [] };
   }
   /** 總資產＝可用＋合約＋Earn（SBLP、stSBLP、解除質押中、排隊中）。先各自取到分，再相加，畫面上一定對得起來。 */
   assets(acct) {
