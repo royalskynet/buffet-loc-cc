@@ -2,7 +2,7 @@
 // API 依官方 v5 文件：createChart、addSeries(CandlestickSeries／HistogramSeries)、createPriceLine、attachPrimitive。
 import { createChart, CandlestickSeries, HistogramSeries, CrosshairMode, LineStyle } from './vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.mjs';
 import { getJson } from './core/feed.js';
-import { logicalAt, dur } from './view.js?v=5';
+import { logicalAt, dur } from './view.js?v=6';
 
 export const TF = { '1m': 60_000, '5m': 300_000, '15m': 900_000, '1h': 3_600_000 };
 const OFF = -new Date().getTimezoneOffset() * 60; // 圖表以 UTC 顯示，統一加上本地時差；固定值可避免日光節約造成時間重複

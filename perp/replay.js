@@ -33,7 +33,7 @@ export function group(rows, result = (x) => `${x.revived}|${!!x.retouchAt}`) { c
 /** 只採計 start 之後 24 小時起觸發的，這樣每個觸發時間點的樣本都完整。 */
 export function pick(all, start) {
   const l = all.filter((x) => x.trigAt > start + P.cover.term).sort((a, b) => b.trigAt - a.trigAt || (a.id < b.id ? -1 : 1));
-  return { total: l.length, revived: l.filter((x) => x.revived).length, retouch: l.filter((x) => x.retouchAt).length, rows: group(l).slice(0, RULE.want).flat() };
+  return { total: l.length, revived: l.filter((x) => x.revived).length, retouch: l.filter((x) => x.retouchAt).length, rows: group(l).flat() };
 }
 
 const iso = (t) => new Date(t).toISOString();
@@ -45,7 +45,7 @@ export async function load(now = Date.now()) {
     const res = await Promise.all(P.MARKETS.flatMap((m) => [pool(jobs(bs, have.bn, 1500, (a, z) => klines(m + 'USDC', { startTime: a, endTime: z, limit: 1500 }))), pool(jobs(start, have.cb, 300, (a, z) => getJson(`https://api.exchange.coinbase.com/products/${m}-USD/candles?granularity=60&start=${iso(a)}&end=${iso(z)}`)), 2)]));
     P.MARKETS.forEach((m, i) => { bn[m] = [...res[i * 2], ...bn[m]].sort((a, b) => a[0] - b[0]); cb[m] = [...res[i * 2 + 1], ...cb[m]]; }); have = { bn: bs, cb: start };
     const s = P.MARKETS.map((m) => scan(m, merge(bn[m], cb[m]), new Map(bn[m].map((k) => [k[0], +k[4]])), start)), r = pick(s.flatMap((x) => x.rows), start);
-    if (r.rows.length >= RULE.want || days >= RULE.maxDays) return { at: end, from: start + P.DAY, ...r, latest: Object.fromEntries(P.MARKETS.map((m) => [m, s[P.MARKETS.indexOf(m)].rows.sort((a, b) => b.trigAt - a.trigAt)[0] ?? null])) };
+    if (group(r.rows).length >= RULE.want || days >= RULE.maxDays) return { at: end, from: start + P.DAY, ...r, latest: Object.fromEntries(P.MARKETS.map((m) => [m, s[P.MARKETS.indexOf(m)].rows.sort((a, b) => b.trigAt - a.trigAt)[0] ?? null])) };
   }
 }
 /** 給 K 線圖用的標示，格式與 view.js 的 overlayOf 相同。 */

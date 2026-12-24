@@ -11,118 +11,31 @@
   <meta property="og:title" content="Stopback｜插針復活模擬交易"><meta property="og:description" content="被插針掃到止損時，虧損先鎖住；15 分鐘後價格回來，倉位還你，之後仍可能再虧。全站為模擬測試，非真實資金。"><meta property="og:image" content="https://buffet.loc.cc/perp/brand/share.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image"><meta name="apple-mobile-web-app-title" content="Stopback">
   <link rel="icon" href="/perp/brand/favicon.svg" type="image/svg+xml"><link rel="icon" href="/perp/brand/favicon-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/perp/brand/apple-touch-icon-180.png"><link rel="manifest" href="/perp/manifest.webmanifest">
-  <script src="/perp/theme.js?v=5"></script>
+  <script src="/perp/theme.js?v=6"></script>
   <link rel="stylesheet" href="/style.css">
   <!-- v=：改版時一起加號，避免瀏覽器把新頁面配上舊快取 -->
-  <link rel="stylesheet" href="/perp/perp.css?v=5">
-  <link rel="stylesheet" href="/perp/phone.css?v=5">
+  <link rel="stylesheet" href="/perp/perp.css?v=6">
+  <link rel="stylesheet" href="/perp/phone.css?v=6">
+  <link rel="stylesheet" href="/perp/desk.css?v=6">
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要內容</a>
-  <!-- 寬度 999px 以下只顯示 #m（phone.js）；1000px 以上只顯示 .p-app -->
+  <!-- 寬度 999px 以下只顯示 #m（phone.js）；1000px 以上只顯示 #d（desk.js） -->
   <div id="m" role="main"><p class="boot" role="status">正在載入</p></div>
-  <div class="p-app" id="app">
-    <p class="p-sim" role="note"><b>模擬／測試，非真實資金。</b>不接受入金，也不會送出任何真實訂單。</p>
-    <header class="p-top">
-      <h1><a class="p-brand" id="brand" href="#trade"></a></h1>
-      <nav class="p-tabs" role="tablist" aria-label="功能">
-        <button role="tab" id="t-trade" aria-controls="v-trade" data-tab="trade">交易</button>
-        <button role="tab" id="t-check" aria-controls="v-check" data-tab="check">被掃單檢查</button>
-        <button role="tab" id="t-log" aria-controls="v-log" data-tab="log">判定紀錄</button>
-        <button role="tab" id="t-risk" aria-controls="v-risk" data-tab="risk">風險儀表</button>
-        <button role="tab" id="t-rules" aria-controls="v-rules" data-tab="rules">規則</button>
-      </nav>
-      <div class="p-acct"><span><small>模擬可用餘額</small> <b id="bal" class="sk"></b></span><button class="p-icon" id="theme" type="button" aria-label="切換深色或淺色">◐</button></div>
-    </header>
-    <main id="main">
-      <section id="v-trade" role="tabpanel" aria-labelledby="t-trade" hidden>
-        <h2 class="p-sr">交易</h2>
-        <div class="p-mkt">
-          <fieldset class="p-coin"><legend class="p-sr">市場</legend><label><input type="radio" name="mkt" value="BTC" form="order" checked><span>BTC</span></label><label><input type="radio" name="mkt" value="ETH" form="order"><span>ETH</span></label></fieldset>
-          <div class="p-last"><small id="m-dev">合格價格</small><b id="m-px" class="sk"></b></div>
-          <span class="p-tag" id="m-src">幣安行情・讀取中</span>
-          <dl class="p-stats" tabindex="0" aria-label="幣安永續行情數字">
-            <div><dt>24 小時漲跌</dt><dd id="m-chg" class="sk"></dd></div><div><dt>標記價</dt><dd id="m-mark" class="sk"></dd></div><div><dt>指數價</dt><dd id="m-index" class="sk"></dd></div>
-            <div><dt>24 小時最高</dt><dd id="m-high" class="sk"></dd></div><div><dt>24 小時最低</dt><dd id="m-low" class="sk"></dd></div><div><dt>24 小時成交額</dt><dd id="m-vol" class="sk"></dd></div><div><dt>未平倉量</dt><dd id="m-oi" class="sk"></dd></div>
-            <div><dt>資金費率／結算</dt><dd id="m-fund" class="sk"></dd></div><div><dt>多／空帳戶比</dt><dd id="m-ratio" class="sk"></dd></div>
-          </dl>
-        </div>
-        <section class="p-chartbox" aria-label="K 線圖">
-          <div class="p-tools"><div class="p-tf" role="group" aria-label="K 線週期"><button type="button" data-tf="1m">1m</button><button type="button" data-tf="5m">5m</button><button type="button" data-tf="15m">15m</button><button type="button" data-tf="1h">1h</button></div><span id="ohlc" class="p-ohlc"></span><span class="p-src" id="k-src">K 線：幣安永續｜判定：兩源合格價格</span></div>
-          <div class="p-canvas"><div id="chart" role="img" aria-label="K 線圖"></div>
-            <div class="p-demo p-rp" id="k-replay" hidden><span></span><button class="p-btn p-sm" id="rp-go" type="button">看這一筆</button><button class="p-btn p-sm" id="rp-x" type="button" aria-label="關閉圖上的回放">✕</button></div>
-            <div class="p-demo" id="k-demo" hidden><b>示範：編好的價格，不是市場行情</b><button class="p-btn p-sm" id="demo-exit" type="button">回到即時行情</button></div>
-            <div class="p-cover" id="k-state" role="status" hidden><p></p><button class="p-btn" id="k-retry" type="button">重試</button></div></div>
-        </section>
-        <section class="p-book" aria-label="幣安訂單簿與最新成交">
-          <div class="p-btabs"><div role="tablist" aria-label="幣安行情"><button role="tab" id="kt-book" aria-controls="k-book" data-ktab="book">訂單簿</button><button role="tab" id="kt-trades" aria-controls="k-trades" data-ktab="trades">最新成交</button></div><span class="p-tag" id="b-src">讀取中</span></div>
-          <div class="p-kbody" id="k-book" role="tabpanel" aria-labelledby="kt-book"></div>
-          <div class="p-kbody" id="k-trades" role="tabpanel" aria-labelledby="kt-trades" tabindex="0" hidden></div>
-          <p class="p-note">幣安行情，僅供參考。模擬單用兩源合格價格成交。</p>
-        </section>
-        <section class="p-ticket" id="ticket" aria-label="模擬下單">
-          <form id="order" novalidate>
-            <fieldset class="p-side"><legend class="p-sr">方向</legend><label class="up"><input type="radio" name="side" value="1" checked><span>做多</span></label><label class="down"><input type="radio" name="side" value="-1"><span>做空</span></label></fieldset>
-            <div class="p-f"><div class="p-lab"><label for="amt">金額</label><span class="p-mk">市價單，約 1 秒後成交</span></div><div class="p-amt"><input id="amt" name="notional" type="number" min="10" max="1000" step="any" value="500" inputmode="decimal" required><span>USDC</span></div>
-              <div class="p-chips" role="group" aria-label="快速金額"><button type="button" data-amt="100">$100</button><button type="button" data-amt="250">$250</button><button type="button" data-amt="500">$500</button><button type="button" data-amt="1000">$1,000</button></div></div>
-            <div class="p-f"><label for="lev">槓桿 <output id="lev-o" for="lev">3 倍</output></label><input id="lev" name="lev" type="range" min="1" max="5" step="1" value="3"><div class="p-ticks" aria-hidden="true"><i>1x</i><i>2x</i><i>3x</i><i>4x</i><i>5x</i></div></div>
-            <div class="p-f"><label for="dist">止損距離 <output id="dist-o" for="dist">1.5%</output></label><input id="dist" name="dist" type="range" min="1" max="2" step="0.1" value="1.5"><div class="p-ticks" aria-hidden="true"><i>1%</i><i>1.5%</i><i>2%</i></div></div>
-            <div class="p-f"><div class="p-lab"><span id="method-l">止損方式與最壞虧損</span><button type="button" class="p-link" id="how" aria-expanded="false" aria-controls="how-out">怎麼運作</button></div>
-            <div class="p-method" role="radiogroup" aria-labelledby="method-l">
-              <label><input type="radio" name="method" value="plain" checked><span><em>一般止損</em><b id="w-plain" class="sk"></b><small>碰到就出場，滑價會更多</small></span></label>
-              <label class="cv"><input type="radio" name="method" value="cover"><span><em>插針復活</em><b id="w-cover" class="sk"></b><small>碰到先鎖虧損，15 分鐘後價格回來就還你倉位</small></span></label></div>
-            <ol class="p-how" id="how-out" hidden><li>碰到止損，虧損鎖在止損價，並收復活費。沒碰到就不收。</li><li>等 15 分鐘，看第一個合格價格。</li><li>價格回到有利側，倉位還你；沒回來，以止損價結束。</li><li>復活後再碰止損就結束，不會再復活。</li></ol></div>
-            <p class="p-extra sk" id="extra"></p>
-            <p class="p-warn" id="warn" hidden>復活後仍可能再虧。</p>
-            <button class="p-cta" id="cta" type="submit" aria-describedby="why warn">模擬做多</button>
-            <p class="p-why" id="why"></p><p id="order-msg" class="p-why" role="status"></p>
-            <dl class="p-dl" id="order-info"></dl>
-          </form>
-        </section>
-        <section class="p-bottom" aria-label="倉位與紀錄">
-          <div class="p-btabs"><div role="tablist" aria-label="倉位與紀錄"><button role="tab" id="bt-pos" aria-controls="b-pos" data-btab="pos">倉位 <span id="n-pos">0</span></button><button role="tab" id="bt-log" aria-controls="b-log" data-btab="log">判定紀錄</button><button role="tab" id="bt-demo" aria-controls="b-demo" data-btab="demo">示範</button></div><a href="#check" class="p-find">查以前被掃的單 →</a></div>
-          <div class="p-bbody" id="b-pos" role="tabpanel" aria-labelledby="bt-pos" tabindex="0">
-            <div id="positions"></div>
-            <p class="p-ask" id="ask-intent" hidden>如果真的上線，你會選哪一種？<button class="p-btn p-sm" type="button" id="go-intent">花 5 秒回答</button></p>
-            <div id="replay-pos"></div>
-            <div class="p-foot"><p>模擬帳戶只存在這個瀏覽器。關閉頁面期間不收價格；重新開啟後，等待中的倉位用恢復後第一個合格價格判定。</p><button class="p-btn p-sm" id="notify" type="button">開啟瀏覽器通知</button><button class="p-btn p-sm" id="reset" type="button">重設模擬帳戶</button></div>
-          </div>
-          <div class="p-bbody" id="b-log" role="tabpanel" aria-labelledby="bt-log" tabindex="0" hidden><div id="log-mini"></div></div>
-          <div class="p-bbody" id="b-demo" role="tabpanel" aria-labelledby="bt-demo" tabindex="0" hidden>
-            <p class="p-small">不想等 15 分鐘？以下用編好的價格<span class="p-wide">在上方 K 線圖</span>播放，走的是同一套判定程式。</p>
-            <div class="p-row"><button class="p-btn p-sm" type="button" data-demo="back">價格有回來</button><button class="p-btn p-sm" type="button" data-demo="gone">價格沒回來</button><button class="p-btn p-sm" type="button" data-demo="again">復活後又碰止損</button></div><div id="demo-out" aria-live="polite"></div>
-            <div class="p-intent" id="intent" tabindex="-1">
-              <h3>真的上線時，你會選哪一種？</h3>
-              <p class="p-small">只用來判斷有沒有人需要。按下後會匿名記錄選項、市場與金額級距，不含地址。</p>
-              <div class="p-row"><button class="p-btn p-sm" type="button" data-choice="plain">一般止損</button><button class="p-btn p-sm" type="button" data-choice="cover">插針復活</button><button class="p-btn p-sm" type="button" data-choice="none">都不會用</button></div>
-              <form id="contact" hidden><p>想收到測試進度，可以留下聯絡方式。<b>完全自願，不留也沒關係。</b></p>
-                <label>Email 或 Telegram<input name="contact" maxlength="120" autocomplete="email"></label>
-                <label class="p-check"><input type="checkbox" name="consent"><span>我同意只為通知本產品測試進度而保存。資料存在非公開的 Vercel 儲存空間，不會公開或轉交；想刪除可用首頁的聯絡方式來信。</span></label>
-                <input class="p-hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button class="p-btn p-main" type="submit">送出</button></form>
-              <p id="intent-msg" class="p-msg" role="status"></p>
-            </div>
-          </div>
-        </section>
-        <footer class="p-status"><span id="s-a" data-s="wait">Binance 連線中</span><span id="s-b" data-s="wait">Coinbase 連線中</span><span id="s-t">等待合格價格</span><span class="p-attr">圖表：<a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a> · <a href="/perp/vendor/lightweight-charts-5.4.0/NOTICE.txt" target="_blank" rel="noopener">NOTICE</a></span></footer>
-      </section>
-
-      <section id="v-check" class="p-page" role="tabpanel" aria-labelledby="t-check" hidden>
-        <h2>你以前的止損，如果有插針復活會怎樣？</h2>
-        <p>輸入公開的 Hyperliquid 地址。不必連錢包，地址只從你的瀏覽器送到 Hyperliquid 查詢，我們不會收到。查詢成功時會匿名記一次「有人用過檢查器、有沒有找到止損」，用來判斷需求，不含地址。</p>
-        <form id="addr-form" class="p-row"><label class="p-grow">Hyperliquid 地址<input id="addr" name="addr" autocomplete="off" spellcheck="false" placeholder="0x…" maxlength="42" required></label><button class="p-btn p-main" type="submit">查詢</button></form>
-        <details class="p-det"><summary>查不到舊紀錄？改用自己的紀錄</summary>
-          <p>Hyperliquid 只公開每個地址最近約 2,000 筆訂單狀態。更早的請自行整理成 CSV，檔案只在你的瀏覽器內計算。必要欄位：<code>coin, side, stop, triggered_at</code>；選填：<code>entry, opened_at, size</code>。時間未註明時區時當作 UTC。</p>
-          <div class="p-row"><input type="file" id="csv" accept=".csv,text/csv" aria-label="選擇 CSV 檔"><button class="p-btn" id="csv-tpl" type="button">下載範本</button></div>
-        </details>
-        <div id="check-out" aria-live="polite"></div>
-      </section>
-
-      <section id="v-log" class="p-page" role="tabpanel" aria-labelledby="t-log" hidden><h2>判定紀錄</h2><p>每次判定都留下兩個來源的價格、時間與價格編號，可以自行重算：平均價在止損價的有利側才算復活，相等不算。</p><div class="p-row"><button class="p-btn" id="export" type="button">下載完整紀錄（JSON）</button></div><div id="log-out"></div></section>
-      <section id="v-risk" class="p-page" role="tabpanel" aria-labelledby="t-risk" hidden><h2>風險儀表</h2><p>標「模擬」的數字由你瀏覽器裡的引擎算出，不是真實資產，也不代表其他使用者。標「真實行情」的來自幣安與 Coinbase。</p><div id="risk-out"></div>
-        <div class="p-card"><h2><span class="p-badge">模擬</span> 流動性提供者（LP）怎麼存提</h2><p class="p-small">以下是編好的情境，走的是同一套程式。真實 LP 存款沒有開放，這裡也不能存錢。</p><button class="p-btn" id="lp-demo" type="button">重跑一次示範</button><div id="lp-out" aria-live="polite"></div></div>
-      </section>
-
-      <section id="v-rules" class="p-page" role="tabpanel" aria-labelledby="t-rules" hidden>
+  <div id="d" class="dk"><p class="boot" role="status">正在載入</p></div>
+  <!-- 共用區塊：表單的值與較長的內容放這裡，兩種畫面需要時才搬過去 -->
+  <div id="store" hidden>
+    <form id="order" novalidate>
+      <input type="radio" name="mkt" value="BTC" checked><input type="radio" name="mkt" value="ETH"><input type="radio" name="side" value="1" checked><input type="radio" name="side" value="-1"><input type="radio" name="method" value="plain" checked><input type="radio" name="method" value="cover">
+      <input name="notional" value="500"><input name="lev" value="3"><input name="dist" value="1.5"><p id="order-msg"></p>
+    </form>
+    <input type="file" id="csv" accept=".csv,text/csv" aria-label="選擇 CSV 檔"><button id="reset" type="button">重設模擬帳戶</button><button id="notify" type="button">開啟瀏覽器通知</button>
+    <div data-home="out"><div id="check-out" aria-live="polite"></div></div>
+    <div data-home="log"><section id="v-log" class="p-page" hidden><h2>判定紀錄</h2><p>每次判定都留下兩個來源的價格、時間與價格編號，可以自行重算：平均價在止損價的有利側才算復活，相等不算。</p><div class="p-row"><button class="p-btn" id="export" type="button">下載完整紀錄（JSON）</button></div><div id="log-out"></div></section></div>
+    <div data-home="risk"><section id="v-risk" class="p-page" hidden><h2>風險儀表</h2><p>標「模擬」的數字由你瀏覽器裡的引擎算出，不是真實資產，也不代表其他使用者。標「真實行情」的來自幣安與 Coinbase。</p><div id="risk-out"></div>
+        <div data-home="lp"><div class="p-card" id="lp-card"><h2><span class="p-badge">模擬</span> 流動性提供者（LP）怎麼存提</h2><p class="p-small">以下是編好的情境，走的是同一套程式。真實 LP 存款沒有開放，這裡也不能存錢。</p><button class="p-btn" id="lp-demo" type="button">重跑一次示範</button><div id="lp-out" aria-live="polite"></div></div></div>
+      </section></div>
+    <div data-home="rules"><section id="v-rules" class="p-page" hidden>
         <h2>規則</h2>
         <ul class="p-list">
           <li>適用 BTC、ETH，多空都可以，止損距離 1% 至 2%。只能在開倉時加購，對整個倉位有效 24 小時。</li>
@@ -138,12 +51,22 @@
         <h2>歷史回測</h2><p>幣安 1 分鐘資料，2025-10 至 2026-11。樣本有重疊、費率參考過同一批資料，結果偏樂觀，不代表未來。</p><div class="p-scroll"><table class="p-table" id="bt"></table></div>
         <h2>開放範圍</h2>
         <ul class="p-list"><li>真實交易沒有開放。目前沒有任何地區被放行，美國與台灣明確排除。</li><li>這個模擬不需要地區審核，因為它不收款、不保管資產，也不下真實訂單。</li><li>位於美國、台灣或制裁地區時，我們不收聯絡方式。</li><li>尚未審計，也尚未取得法律意見。本頁不是投資建議。</li></ul>
-        <p class="p-wide"><a href="/">← 回到 Buffet</a></p>
-      </section>
-    </main>
+        <div id="b-demo"><p class="p-small">不想等 15 分鐘？以下用編好的價格播放，走的是同一套判定程式。</p>
+          <div class="p-row"><button class="p-btn p-sm" type="button" data-demo="back">價格有回來</button><button class="p-btn p-sm" type="button" data-demo="gone">價格沒回來</button><button class="p-btn p-sm" type="button" data-demo="again">復活後又碰止損</button></div><div data-home="demo"><div id="demo-out" aria-live="polite"></div></div>
+          <div data-home="intent"><div class="p-intent" id="intent" tabindex="-1">
+              <h3>真的上線時，你會選哪一種？</h3>
+              <p class="p-small">只用來判斷有沒有人需要。按下後會匿名記錄選項、市場與金額級距，不含地址。</p>
+              <div class="p-row"><button class="p-btn p-sm" type="button" data-choice="plain">一般止損</button><button class="p-btn p-sm" type="button" data-choice="cover">插針復活</button><button class="p-btn p-sm" type="button" data-choice="none">都不會用</button></div>
+              <form id="contact" hidden><p>想收到測試進度，可以留下聯絡方式。<b>完全自願，不留也沒關係。</b></p>
+                <label>Email 或 Telegram<input name="contact" maxlength="120" autocomplete="email"></label>
+                <label class="p-check"><input type="checkbox" name="consent"><span>我同意只為通知本產品測試進度而保存。資料存在非公開的 Vercel 儲存空間，不會公開或轉交；想刪除可用首頁的聯絡方式來信。</span></label>
+                <input class="p-hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button class="p-btn p-main" type="submit">送出</button></form>
+              <p id="intent-msg" class="p-msg" role="status"></p>
+            </div></div></div>
+      </section></div>
   </div>
   <div id="toasts" aria-live="assertive"></div>
   <dialog id="dlg" aria-labelledby="dlg-t"><form novalidate><h2 id="dlg-t"></h2><p id="dlg-w" class="p-warn"></p><label id="dlg-l"><span></span><input id="dlg-i" type="number" step="any" inputmode="decimal"></label><p id="dlg-e" class="p-why bad" role="alert"></p><div class="p-row"><button class="p-btn" type="button" id="dlg-no">返回</button><button class="p-btn p-main" type="submit" id="dlg-ok"></button></div></form></dialog>
-  <script type="module" src="/perp/app.js?v=5"></script>
+  <script type="module" src="/perp/app.js?v=6"></script>
 </body>
 </html>
