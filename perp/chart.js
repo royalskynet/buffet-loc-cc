@@ -2,16 +2,16 @@
 // API 依官方 v5 文件：createChart、addSeries(CandlestickSeries／HistogramSeries)、createPriceLine、attachPrimitive。
 import { createChart, CandlestickSeries, HistogramSeries, CrosshairMode, LineStyle } from './vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.mjs';
 import { getJson } from './core/feed.js';
-import { logicalAt, dur } from './view.js?v=4';
+import { logicalAt, dur } from './view.js?v=5';
 
 export const TF = { '1m': 60_000, '5m': 300_000, '15m': 900_000, '1h': 3_600_000 };
 const OFF = -new Date().getTimezoneOffset() * 60; // 圖表以 UTC 顯示，統一加上本地時差；固定值可避免日光節約造成時間重複
-const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+export const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const bar = (k) => ({ time: k[0] / 1000 + OFF, open: +k[1], high: +k[2], low: +k[3], close: +k[4], vol: +k[5] });
 const URLK = 'https://fapi.binance.com/fapi/v1/klines?';
 
 /** 把等待區、觸發點與判定點畫在 K 線上。 */
-class Marks {
+export class Marks {
   constructor(owner) { this.w = owner; const r = { draw: (t) => t.useMediaCoordinateSpace((s) => this.draw(s)), drawBackground: (t) => t.useMediaCoordinateSpace((s) => this.back(s)) }; this.v = [{ zOrder: () => 'top', renderer: () => r }]; }
   attached(p) { this.req = p.requestUpdate; }
   paneViews() { return this.v; }
@@ -37,11 +37,14 @@ export class Chart {
     Object.assign(this, { el, onState, onBar, fallback, ov: null, scalePx: [], lines: {}, first: 0, step: TF['5m'], active: true, seq: 0 });
     this.chart = createChart(el, { autoSize: true, layout: { attributionLogo: true, fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: 12 }, crosshair: { mode: CrosshairMode.Normal }, timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 8 }, rightPriceScale: { scaleMargins: { top: .14, bottom: .2 } }, localization: { locale: 'zh-TW', priceFormatter: (x) => { const d = this.src?.startsWith('ETH') ? 2 : 1; return x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); } } });
     this.vol = this.chart.addSeries(HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false }); this.chart.priceScale('vol').applyOptions({ scaleMargins: { top: .84, bottom: 0 } });
-    this.series = this.chart.addSeries(CandlestickSeries, { borderVisible: false }); this.marks = new Marks(this); this.series.attachPrimitive(this.marks); this.theme();
+    this.series = this.chart.addSeries(CandlestickSeries, { borderVisible: false }); this.marks = this.makeMarks(); this.series.attachPrimitive(this.marks); this.theme();
     this.chart.subscribeCrosshairMove((p) => { const b = p.time ? p.seriesData.get(this.series) : null; this.hover = b ? { ...b, vol: p.seriesData.get(this.vol)?.value } : null; this.onBar(this.hover ?? this.last); });
   }
+  makeMarks() { return new Marks(this); }
+  /** 手機版（phone-chart.js）換自己的顏色與標示。 */
+  colors() { return { bg: css('--surface'), raise: css('--raise'), text: css('--text'), muted: css('--muted'), line: css('--line-subtle'), up: css('--up'), down: css('--down'), accent: css('--chart-accent'), onAccent: css('--on-chart-accent'), secondary: css('--secondary') }; }
   theme() {
-    const c = this.c = { bg: css('--surface'), raise: css('--raise'), text: css('--text'), muted: css('--muted'), line: css('--line-subtle'), up: css('--up'), down: css('--down'), accent: css('--chart-accent'), onAccent: css('--on-chart-accent'), secondary: css('--secondary') };
+    const c = this.c = this.colors();
     this.chart.applyOptions({ layout: { background: { color: c.bg }, textColor: c.muted }, grid: { vertLines: { color: c.line }, horzLines: { color: c.line } }, timeScale: { borderColor: c.line }, rightPriceScale: { borderColor: c.line } });
     this.series.applyOptions({ upColor: c.up, downColor: c.down, wickUpColor: c.up, wickDownColor: c.down }); for (const l of Object.values(this.lines)) l.key = ''; if (this.want) this.setLines(this.want); if (this.bars) this.vol.setData(this.bars.map((b) => this.vbar(b)));
   }

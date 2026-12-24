@@ -1,9 +1,14 @@
 // 公開行情：Binance USDC 永續 + Coinbase USD 現貨。只讀，不需金鑰。
 import { minuteVar } from './pricing.js';
 const FAPI = 'https://fapi.binance.com/fapi/v1/';
+/** 對方要求暫停的主機：到期前不再連過去。被擋時繼續重試，只會讓封鎖變長。 */
+const paused = new Map();
+const pauseFor = async (r) => { const until = +/banned until (\d+)/.exec(await r.text().catch(() => ''))?.[1], wait = +r.headers.get('retry-after') * 1000; return Math.min(until > Date.now() ? until - Date.now() : wait > 0 ? wait : 120_000, 3_600_000); };
 export async function getJson(url, opt = {}, tries = 3) {
+  const host = new URL(url, 'http://localhost').host;
   for (let i = 0; ; i++) {
-    try { const r = await fetch(url, { ...opt, signal: AbortSignal.timeout(10_000) }); if (r.status === 429 && i < tries - 1) throw new Error('429'); if (!r.ok) { const e = new Error('HTTP ' + r.status); e.final = r.status < 500 && r.status !== 429; throw e; } return await r.json(); }
+    if (paused.get(host) > Date.now()) throw new Error('來源要求暫停讀取');
+    try { const r = await fetch(url, { ...opt, signal: AbortSignal.timeout(10_000) }); if (r.status === 429 && i < tries - 1) throw new Error('429'); if (r.status === 418 || r.status === 429) paused.set(host, Date.now() + await pauseFor(r)); if (!r.ok) { const e = new Error('HTTP ' + r.status); e.final = r.status < 500 && r.status !== 429; throw e; } return await r.json(); }
     catch (e) { if (e.final || i >= tries - 1) throw e; await new Promise((k) => setTimeout(k, 600 * 2 ** i)); }
   }
 }

@@ -12,6 +12,7 @@ export function merge(bn, cb) {
   return out;
 }
 /** 每小時整點各開一筆多空，止損 1.5%，各看 24 小時。closes：幣安每分鐘收盤 Map，用來算當時費率。 */
+/** 每列另附 path：觸發前 25 分到後 60 分的每分鐘價格，給小圖用；pre 是觸發那一分在 path 的位置。 */
 export function scan(mkt, bars, closes, from) {
   const out = []; let opened = 0, skipped = 0; const at = new Map(bars.map((b, i) => [b.t, i])), end = bars.at(-1)?.t ?? 0;
   for (let t = Math.ceil(from / H) * H; t <= end; t += H) {
@@ -22,7 +23,7 @@ export function scan(mkt, bars, closes, from) {
       const trigAt = bars[j].t + M; let k = j; while (k < bars.length && !(bars[k].t >= trigAt + P.cover.wait && bars[k].ok)) k++; if (k >= bars.length) continue; // 還沒到判定時間
       const g = bars[k], ok = revived(side, stop, g.o); let back = null; if (ok) for (let n = k; n < bars.length && bars[n].t < exp; n++) if (bars[n].ok && hit(bars[n])) { back = bars[n].t; break; }
       const c = []; for (let x = t - (P.cover.volN + 1) * M; x < t; x += M) if (closes.has(x)) c.push(closes.get(x));
-      out.push({ id: `${mkt}${side > 0 ? 'L' : 'S'}${t}`, mkt, side, openAt: t, entry: r2(b0.o), stop, trigAt, judgeAt: g.t, a: g.a, b: g.b, judgePx: r2(g.o), revived: ok, retouchAt: back, rate: c.length > P.cover.volN ? feeRateFromVar(minuteVar(c)) : null });
+      out.push({ id: `${mkt}${side > 0 ? 'L' : 'S'}${t}`, mkt, side, openAt: t, entry: r2(b0.o), stop, trigAt, judgeAt: g.t, a: g.a, b: g.b, judgePx: r2(g.o), revived: ok, retouchAt: back, rate: c.length > P.cover.volN ? feeRateFromVar(minuteVar(c)) : null, pre: j - Math.max(0, j - 25), path: bars.slice(Math.max(0, j - 25), j + 61).map((b) => r2(b.o)) });
     }
   }
   return { rows: out, opened, skipped };

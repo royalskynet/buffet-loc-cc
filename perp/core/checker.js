@@ -35,8 +35,8 @@ export function evaluate(s, { rate, judge, bars }) {
   const ok = revived(s.side, s.stop, judge.px), exp = (s.openAt ?? s.at) + DAY;
   const after = bars.filter((b) => b[0] >= judge.t + MIN && b[0] < exp), hit = ok ? after.find((b) => (s.side === 1 ? b[2] <= s.stop : b[1] >= s.stop)) : null;
   const dist = s.entry ? s.side * (s.entry - s.stop) / s.entry : null, notes = [];
-  if (dist === null) notes.push('查不到入場價，無法確認止損距離'); else if (dist < .01 - 1e-9 || dist > .02 + 1e-9) notes.push(dist <= 0 ? '止損在獲利側，不符合保障條件' : `止損距離 ${(dist * 100).toFixed(2)}%，不在 1% 至 2% 內`);
-  if (!s.openAt) notes.push('查不到開倉時間，復活費用觸發當下的波動率估算'); else if (s.at >= s.openAt + DAY) notes.push('開倉超過 24 小時，保障早已到期');
+  if (dist === null) notes.push('查不到入場價，無法確認止損距離'); else if (dist < .01 - 1e-9 || dist > .02 + 1e-9) notes.push(dist <= 0 ? '止損在獲利側，不符合插針復活條件' : `止損距離 ${(dist * 100).toFixed(2)}%，不在 1% 至 2% 內`);
+  if (!s.openAt) notes.push('查不到開倉時間，復活費用觸發當下的波動率估算'); else if (s.at >= s.openAt + DAY) notes.push('開倉超過 24 小時，插針復活早已到期');
   if (Math.abs(judge.px / s.stop - 1) > .1) notes.push('判定價和止損價差超過 10%，請核對止損價或觸發時間');
   if (Math.abs(judge.px / s.stop - 1) < .0015) notes.push('判定價很接近止損價，各交易所價差可能改變結果');
   return { ...s, rate, judgePx: judge.px, judgeAt: judge.t, revived: ok, retouchAt: hit ? hit[0] : null, dist, eligible: dist !== null && dist >= .01 - 1e-9 && dist <= .02 + 1e-9 && !!s.openAt && s.at < s.openAt + DAY, notes };

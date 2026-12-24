@@ -111,9 +111,9 @@ export class Engine {
     if (this.s.flags.stopSale) return this.s.flags.stopSale.reason;
     if (this.macroNow()) return `重大數據公布前後 30 分鐘：${this.macroNow().name}`;
     if (this.s.macroUntil && this.s.t > this.s.macroUntil) return '經濟數據行事曆已過期';
-    if (this.s.coverDay <= -this.capBase() * P.cover.dayLoss) return '保障部門當日虧損達 1%';
+    if (this.s.coverDay <= -this.capBase() * P.cover.dayLoss) return '插針復活當日虧損達 1%，暫停加購';
     if (!(this.s.var[m] > 0)) return '缺少前 24 小時波動率';
-    if (this.s.t - this.s.varAt[m] > P.cover.volStale) return '波動率資料過舊，暫停新保障';
+    if (this.s.t - this.s.varAt[m] > P.cover.volStale) return '波動率資料過舊，暫停加插針復活';
     if (Math.sqrt(this.s.var15[m] ?? 0) > P.volSpike * Math.sqrt(this.s.var[m])) return '近 15 分鐘波動率過高';
     return null;
   }
@@ -295,9 +295,9 @@ export class Engine {
     }
     if (c.stop !== undefined && c.stop !== null) {
       const k = checkStop(side, this.px(mkt), c.stop);
-      if (c.cover && !k.ok) return no('保障的止損距離須為 1% 至 2%');
+      if (c.cover && !k.ok) return no('插針復活的止損距離須為 1% 至 2%');
       if (k.dist <= 0) return no('止損價方向錯誤');
-    } else if (c.cover) return no('保障必須設定止損');
+    } else if (c.cover) return no('插針復活必須設定止損');
     const margin = r6(notional / lev), feeMax = r6(notional * P.feeWorse), res = r6(notional * rate);
     if (a.free + EPS < margin + feeMax + res) return no('可用保證金不足');
     a.free = r6(a.free - margin - feeMax - res);
@@ -324,9 +324,9 @@ export class Engine {
   whyCoverLimits(acct, side, nt) {
     const u = this.coverUsage(), g = this.account(acct).group, h = this.half();
     const mine = sum(this.open((p) => this.covered(p) && this.account(p.acct).group === g), (p) => this.coverNotional(p)) + sum(Object.values(this.s.orders).filter((o) => o.cover && o.group === g), (o) => o.notional);
-    if (mine + nt > u.acctCap * h + EPS) return `單戶保障額度 $${Math.floor(u.acctCap * h)} 已滿`;
-    if ((side === 1 ? u.long : u.short) + nt > u.sideCap * h + EPS) return '同方向保障額度已售完';
-    if (u.total + nt > u.totalCap * h + EPS) return '保障總額度已售完';
+    if (mine + nt > u.acctCap * h + EPS) return `單戶插針復活額度 $${Math.floor(u.acctCap * h)} 已滿`;
+    if ((side === 1 ? u.long : u.short) + nt > u.sideCap * h + EPS) return '同方向插針復活額度已售完';
+    if (u.total + nt > u.totalCap * h + EPS) return '插針復活總額度已售完';
     if ((u.total + nt) * P.cover.reserve > u.reserveCap + EPS || this.s.pool.cash < (u.total + nt) * P.cover.reserve) return '準備金不足';
     return null;
   }
@@ -381,10 +381,10 @@ export class Engine {
     p.stop = stop; this.emit('stopMoved', { pos, acct, stop });
   }
   on_cancelCover({ id, acct, pos }) {
-    const p = this.s.pos[pos]; if (!p || p.acct !== acct || p.cover?.status !== 'active' || p.status !== 'open') return this.reject({ id, type: 'cancelCover', acct }, '沒有可取消的保障');
+    const p = this.s.pos[pos]; if (!p || p.acct !== acct || p.cover?.status !== 'active' || p.status !== 'open') return this.reject({ id, type: 'cancelCover', acct }, '沒有可取消的插針復活');
     p.cover.status = 'cancelled'; this.releaseFee(p); this.emit('coverCancelled', { pos, acct });
   }
-  on_addCover({ id, acct }) { return this.reject({ id, type: 'addCover', acct }, '保障只能在開倉時選購，取消後不可重買'); }
+  on_addCover({ id, acct }) { return this.reject({ id, type: 'addCover', acct }, '插針復活只能在開倉時選購，取消後不可重買'); }
 
   closeFee(p, qty, px, why) {
     if (why === 'user' && this.s.t - p.openedAt < P.shortHold) return qty * px * P.feeShort;

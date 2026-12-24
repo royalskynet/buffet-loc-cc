@@ -1,0 +1,30 @@
+{
+  "name": "Stopback｜插針復活模擬交易",
+  "short_name": "Stopback",
+  "description": "被插針掃到止損時，虧損先鎖住；15 分鐘後價格回來，倉位還你，之後仍可能再虧。全站為模擬測試，非真實資金。",
+  "lang": "zh-Hant",
+  "id": "/perp/",
+  "start_url": "/perp/",
+  "scope": "/perp/",
+  "display": "standalone",
+  "background_color": "#100f0e",
+  "theme_color": "#100f0e",
+  "icons": [
+    {
+      "src": "/perp/brand/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/perp/brand/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/perp/brand/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
