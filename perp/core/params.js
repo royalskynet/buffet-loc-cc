@@ -28,6 +28,11 @@ export const P = {
     capMult: 1.25, // 限價單的復活費上限 = 下單當下報價費率 × 這個倍數
     dayLoss: 0.01, macroWin: 30 * 60_000, hedgeWeight: 0.5,
   },
+  mix: { BTC: .25, ETH: .15, hedge: .4, pay: .1, vault: .1 }, mixOff: .05, // 6.6.5：池內資產目標占比；偏離 5 個百分點就再平衡
+  coinCost: 0.0005,                                        // ASSUME：再平衡買賣 BTC、ETH 的成本；第一次配置不計
+  lpFee: 0.002, payMax: 2500, prep: 3_600_000,             // 6.6.5：買賣各 0.20%、即時額度 $2,500；prep ASSUME：到期前 1 小時開始備款
+  buffer: 2500, bufTarget: .1, bufCut: .2,                 // 6.6.6：緩衝層起始 $2,500、目標池子 10%、沒滿時撥入池子手續費 20%
+  lpWait: [[.1, 24], [.05, 48], [0, 72]],                  // 6.6.6：送出時的緩衝率 → 超額部分等幾小時
   liqFee: 0.005,                                           // ASSUME：PRD 只說清算費進緩衝，沒定費率
   arbLimit: 0.0001, arbMinVol: 10_000,                     // G5；最低樣本量為 ASSUME
 };

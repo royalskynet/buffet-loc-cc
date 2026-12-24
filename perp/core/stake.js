@@ -1,8 +1,8 @@
 // stSBLP 質押（PRD 6.7）與代理資格（PRD 6.8）。只在模擬使用。
 // 質押的 SBLP 移進質押庫，總份數不變，所以質押與解除質押都不影響池子價格。
-import { M } from './msg.js?v=13';
-import { P } from './params.js?v=13';
-import { r6 } from './pricing.js?v=13';
+import { M } from './msg.js?v=14';
+import { P } from './params.js?v=14';
+import { r6 } from './pricing.js?v=14';
 
 const EPS = 1e-9, WEEK = 7 * P.DAY;
 export const STAKE = { cut: .006, week: WEEK, wait: 30 * P.DAY };
@@ -48,7 +48,7 @@ export const stakeMethods = {
     const s = this.s, l = s.lp, k = s.stake, w = weekOf(due), fees = s.pnl.fees; this.settleStake();
     if (k.week === null) { k.week = w; k.mark = fees; } else if (w > k.week) {
       const gross = Math.max(0, fees - k.mark), amt = k.tot > EPS && px > 0 ? Math.min(gross * STAKE.cut, Math.max(0, s.pool.feesPayable)) : 0; k.week = w; k.mark = fees; k.last = { t: s.t, amt: r6(amt), fees: r6(gross) };
-      if (amt > EPS) { const q = amt / px; s.pool.feesPayable -= amt; l.ext += amt; l.total += q; s.dayStart += amt; k.left += q; k.at = s.t; k.to = s.t + WEEK; k.last.shares = q; this.emit('stakeReward', { amt: r6(amt), shares: q, price: px, fees: r6(gross) }); }
+      if (amt > EPS) { const q = amt / px; s.pool.feesPayable -= amt; l.ext += amt; l.flow += amt; l.total += q; s.dayStart += amt; k.left += q; k.at = s.t; k.to = s.t + WEEK; k.last.shares = q; this.emit('stakeReward', { amt: r6(amt), shares: q, price: px, fees: r6(gross) }); }
     }
     // 沒有任何人持有時，剩下還沒放入的份歸回自有資金
     if (k.left > 0 && k.tot <= EPS && !k.un.length && l.total - k.left < EPS) { k.left = 0; l.total = 0; l.own += l.ext; l.ext = 0; }

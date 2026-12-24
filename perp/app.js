@@ -1,19 +1,19 @@
-import { M, tr, $t, lang, setLang, first, onLang, LANGS } from './i18n.js?v=13';
-import { P, BACKTEST } from './core/params.js?v=13';
-import { Sim } from './core/sim.js?v=13';
-import { KEY, readSave, saveNote } from './save.js?v=13';
-import { Feed } from './core/feed.js?v=13';
-import { checkAddress, parseCsv, enrich } from './core/checker.js?v=13';
+import { M, tr, $t, lang, setLang, first, onLang, LANGS } from './i18n.js?v=14';
+import { P, BACKTEST } from './core/params.js?v=14';
+import { Sim } from './core/sim.js?v=14';
+import { KEY, readSave, saveNote } from './save.js?v=14';
+import { Feed } from './core/feed.js?v=14';
+import { checkAddress, parseCsv, enrich } from './core/checker.js?v=14';
 import { INTENT_URL, MACRO, MACRO_UNTIL } from './config.js';
-import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf, defAmt, closeInfo, closedPnl } from './view.js?v=13';
-import { Market } from './market.js?v=13';
-import { load as loadReplay, group, RULE } from './replay.js?v=13';
-import { BRAND } from './brand.js?v=13';
-import { createPhone } from './phone.js?v=13';
-import { createDesk } from './desk.js?v=13';
-import { createEarn, lpToast } from './earn.js?v=13';
-import { createModel } from './model.js?v=13';
-import { createMenu } from './menu.js?v=13';
+import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf, defAmt, closeInfo, closedPnl } from './view.js?v=14';
+import { Market } from './market.js?v=14';
+import { load as loadReplay, group, RULE } from './replay.js?v=14';
+import { BRAND } from './brand.js?v=14';
+import { createPhone } from './phone.js?v=14';
+import { createDesk } from './desk.js?v=14';
+import { createEarn, lpToast } from './earn.js?v=14';
+import { createModel } from './model.js?v=14';
+import { createMenu } from './menu.js?v=14';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 /** 會一直留在畫面上的文字：記住代碼，換語言時原地重寫。 */
@@ -30,12 +30,13 @@ const dl = (rows, cls = 'p-dl') => h('dl', { class: cls }, rows.flatMap(([a, b])
 const grid = (rows) => h('div', { class: 'p-grid' }, rows.map(([a, b]) => h('div', {}, h('small', {}, a), b)));
 
 // ---- 分頁 ----
-const NAMES = ['trade', 'assets', 'earn', 'check', 'more'], ALIAS = { pos: 'assets', log: 'pg:log', risk: 'pg:risk', rules: 'pg:rules' }; let phone, desk, last = {}, tabNow = 'trade';
+const NAMES = ['trade', 'assets', 'earn', 'check', 'more'], ALIAS = { agent: 'pg:agent', 'earn:agent': 'pg:agent', pos: 'assets', log: 'pg:log', risk: 'pg:risk', rules: 'pg:rules' }; let phone, desk, last = {}, tabNow = 'trade';
 /** 目前這個寬度用的畫面：手機 phone.js，桌面 desk.js。 */
 const ui = () => (wide.matches ? desk : phone);
 /** 桌面與手機共用網址；手機的「更多」在桌面是交易頁；舊網址 #pos 開「我的資產」。own：畫面自己切的，不再通知它。 */
 function show(n, push = true, own) {
-  n = ALIAS[n] ?? n; const d = tabNow = n === 'more' ? 'trade' : n; for (const k of ['log', 'rules']) $('#v-' + k).hidden = d !== 'pg:' + k; if (push && location.hash !== '#' + n) history.pushState(null, '', '#' + n); if (!push || d !== 'trade') scrollTo(0, 0); if (!own) ui().go(n);
+  n = ALIAS[n] ?? n; const deep = /^(trade|earn|assets):(\w+)$/.exec(n); if (deep) { n = deep[1]; if (n === 'trade') { rp = null; form.elements.mkt.value = deep[2]; } else earn.X[n === 'earn' ? 'view' : 'tab'] = deep[2]; }
+  const d = tabNow = n === 'more' ? 'trade' : n; for (const k of ['log', 'rules']) $('#v-' + k).hidden = d !== 'pg:' + k; if (push && location.hash !== '#' + n) history.pushState(null, '', '#' + n); if (!push || d !== 'trade') scrollTo(0, 0); if (!own) ui().go(n);
   if (d !== 'check') startLive(); if (chart) chart.active = d === 'trade'; if (d === 'trade') openChart(); if (d === 'pg:risk') mk.snapFile().then((s) => { snapData = s; render(); }); if (d === 'pg:rules' && !$('#lp-out').firstChild) $('#lp-demo').click(); render();
 }
 
@@ -85,7 +86,7 @@ const template = () => save('stops-template.csv', 'coin,side,stop,triggered_at,e
 // ---- 模擬交易 ----
 const ME = 'me'; let notice = '', net = {}, sim, feed, live = false, log = [], locked = false, dirty = false, seqId = 0;
 const id = () => `${Date.now().toString(36)}-${++seqId}`, now = () => feed?.now() ?? Date.now();
-const KEEP = ['triggered', 'revived', 'closed', 'opened', 'reduced', 'coverExpired', 'coverVoided', 'coverCancelled', 'funding', 'orderCancelled', 'alert', 'quote', 'shortfall', 'payout', 'tpSet', 'tpCancelled', 'orderAccepted', 'lpIssued', 'lpPaid', 'lpRefund', 'staked', 'unstaking', 'claimed', 'stakeReward', 'coverOver', 'payoutCut'];
+const KEEP = ['triggered', 'revived', 'closed', 'opened', 'reduced', 'coverExpired', 'coverVoided', 'coverCancelled', 'funding', 'orderCancelled', 'alert', 'quote', 'shortfall', 'payout', 'tpSet', 'tpCancelled', 'orderAccepted', 'lpIssued', 'lpPaid', 'lpWait', 'lpLate', 'lpCancelled', 'lpRefund', 'staked', 'unstaking', 'claimed', 'stakeReward', 'coverOver', 'payoutCut'];
 let msgTimer;
 const msg = (t, bad, ms) => { const e = $('#order-msg'); clearTimeout(msgTimer); put(e, t); e.classList.toggle('bad', !!bad); if (ms) msgTimer = setTimeout(() => msg(''), ms); };
 /** 桌面開倉只用按鈕下方那行；看不到那行時才跳通知。 */
@@ -97,7 +98,7 @@ function onEvent(e) {
   else if (e.type === 'orderCancelled') { m = M('訂單取消：{0}', e.reason); key = ordOf[e.id] ?? e.id; long = true; if (!ordOf[e.id]) { msg(m, true); quiet = inline(); } }
   if (e.type === 'triggered') m = M('{0} 碰到止損，虧損已鎖在 {1}。{2} 後判定。', e.mkt, px(e.stop), when(e.judgeAt));
   if (e.type === 'revived') m = M('{0} 倉位已復活。仍可能再虧，請決定要不要處理。', e.mkt); if (e.type === 'closed') m = M('{0} {1}，淨損益 {2}（已扣全部費用；扣費前 {3}）。', e.mkt, WHY[e.why], signed(e.net), signed(e.gross));
-  const lp = lpToast(e); if (lp) { m = lp; key = e.id; long = true; } if (e.type === 'coverOver' && e.amt >= .005) { m = M('{0} 賠付到達名目 10% 上限，超過的 {1} 由你的保證金承擔。', e.mkt, usd(e.amt)); long = true; } if (e.type === 'payoutCut') { m = M('池子已沒有餘額，待付款少付 {0}。', usd(e.amt)); key = 'cut'; long = true; }
+  const lp = lpToast(e); if (lp) { m = lp; key = e.id; long = true; quiet = e.id === earn?.X.sent?.id && !!document.querySelector('#m [role=dialog], #d [role=dialog]'); /* 成交視窗已寫同一件事，不再疊一條提示 */ } if (e.type === 'coverOver' && e.amt >= .005) { m = M('{0} 賠付到達名目 10% 上限，超過的 {1} 由你的保證金承擔。', e.mkt, usd(e.amt)); long = true; } if (e.type === 'payoutCut') { m = M('池子已沒有餘額，待付款少付 {0}。', usd(e.amt)); key = 'cut'; long = true; }
   if (e.type === 'reduced') m = M('已減倉，這次淨損益 {0}（已扣平倉手續費；扣費前 {1}）。', signed(e.net), signed(e.pnl));
   if (e.type === 'triggered' || e.type === 'revived') focusId = e.pos; if (e.type === 'triggered' && !wide.matches && e.mkt === form.elements.mkt.value) { rp = null; setTf('1m'); }
   if (e.type === 'triggered' || e.type === 'revived' || (e.type === 'closed' && e.why !== 'user')) long = true;
@@ -175,7 +176,7 @@ const kState = (x) => ui()?.state(x);
 /** 圖表另外載入：圖表庫壞掉時，下單與判定照常。 */
 const spare = async (m, f) => (snapData = await mk.snapFile())?.markets[m].klines[f], getChart = () => {
   const d = wide.matches, k = d ? 'd' : 'p', st = (x) => { if (chart === charts[k]) kState(x); };
-  return chartJob[k] ??= import((d ? './desk-chart.js?v=13' : './phone-chart.js?v=13') + (tries ? '&r=' + tries : '')).then((X) => {
+  return chartJob[k] ??= import((d ? './desk-chart.js?v=14' : './phone-chart.js?v=14') + (tries ? '&r=' + tries : '')).then((X) => {
     const u = d ? desk : phone; charts[k] = new (d ? X.DeskChart : X.PhoneChart)(u.plot, { onBar: () => u.bar(), onState: st, fallback: spare, ind: u.ind });
     if (wide.matches === d) { chart = charts[k]; u.setChart(chart); }
   }).catch((e) => { chartJob[k] = null; tries++; console.warn('圖表載入失敗', e.message); if (wide.matches === d) kState('error'); });
@@ -247,15 +248,16 @@ async function runDemo(kind) {
 }
 $$('[data-demo]').forEach((b) => { b.onclick = () => runDemo(b.dataset.demo); });
 
-// ---- SBLP 示範：排隊、下一個台北 08:00 按淨值成交、自有資金先賠、賣出也等下一個 08:00 ----
+// ---- SBLP 示範：立即買賣、超額排隊、緩衝層先付虧損 ----
 $('#lp-demo').onclick = () => {
-  const D = P.DAY; let t = Date.UTC(2026, 0, 5, 1); const T0 = Math.floor(t / D), rows = [], day = () => Math.floor(t / D) - T0 + 1;
-  const d = new Sim({ t, on: (e) => { const m = { lpIssued: () => M('台北時間 08:00 成交，拿到 {0} 份，每份 {1}。', e.shares.toFixed(2), usd(e.price, 4)), lpPaid: () => M('台北時間 08:00 付款 {0}{1}', usd(e.amt), e.partial ? M('，錢不夠，其餘繼續排隊。') : M('，全部付清。')) }[e.type]; if (m) rows.push([day(), m()]); } });
-  const tick = () => { for (let i = 0; i < 3; i++) for (const [m, x] of [['BTC', 100000], ['ETH', 4000]]) d.do({ type: 'pair', mkt: m, a: { px: x, ts: t }, b: { px: x, ts: t }, t }); }, next = () => { t = (Math.floor(t / D) + 1) * D + 1000; tick(); }, c = (type, x) => d.do({ type, id: 'l' + type, acct: 'lp', t, ...x }), me = () => d.e.holding('lp');
-  tick(); c('deposit', { amt: 5000 }); c('lpBuy', { amt: 5000 }); rows.push([1, M('申請買 $5,000 的 SBLP。先排隊，不能挑價格。')]); next();
-  d.e.s.pool.cash -= 500; next(); rows.push([day(), M('假設池子虧 $500。自有資金先賠，你的 SBLP 值 {0}，池子剩 {1}。', usd(me().value), usd(d.e.nav(), 0))]);
-  c('lpSell', { shares: me().shares }); rows.push([day(), M('申請全部賣出。下一個 08:00 付款，等待期間仍承擔池子盈虧。')]); for (let i = 0; i < 2; i++) next();
-  $('#lp-out').replaceChildren(h('ol', { class: 'p-list' }, rows.map(([n, m]) => h('li', {}, M('第 {0} 天：{1}', n, m)))), h('p', { class: 'p-small' }, M('自有資金賠完後，SBLP 持有人就會虧損。付款可能分批，不保本。')));
+  const D = P.DAY; let t = Date.UTC(2026, 0, 5, 1); const T0 = t, rows = [], day = () => Math.floor((t - T0) / D) + 1, say = (m) => rows.push([day(), m]);
+  const d = new Sim({ t, on: (e) => { const m = { lpIssued: () => M('用送出後第一個合格價格成交，拿到 {0} 份，每份 {1}。0.20% 費用 {2} 留在池內。', e.shares.toFixed(2), usd(e.price, 4), usd(e.fee)), lpPaid: () => (e.queued ? M('排隊到期，自動付款 {0}。', usd(e.amt)) : M('額度內立即付款 {0}，已扣 0.20% 費用。', usd(e.amt))), lpWait: () => M('超過即時額度的 {0} 份開始排隊，等 {1} 小時，付款前可以免費取消。', e.shares.toFixed(2), e.hours) }[e.type]; if (m) say(m()); } });
+  const tick = () => { t += 1000; for (const [m, x] of [['BTC', 100000], ['ETH', 4000]]) d.do({ type: 'pair', mkt: m, a: { px: x, ts: t }, b: { px: x, ts: t }, t }); }, c = (type, x) => { d.do({ type, id: 'l' + type, acct: 'lp', t, ...x }); for (let i = 0; i < 3; i++) tick(); }, me = () => d.e.holding('lp');
+  for (let i = 0; i < 3; i++) tick(); c('deposit', { amt: 5000 }); say(M('買 $5,000 的 SBLP，不用等 08:00。')); c('lpBuy', { amt: 5000 });
+  const b = d.e.bufferNow().bal; say(M('緩衝層有 {0}，和池子分開。經營虧損先從這裡付，再扣自有資金，最後才是 SBLP 持有人。', usd(b, 0)));
+  say(M('全部賣出。即時額度是全池 {0}，每天台北時間 08:00 補回。', usd(P.payMax, 0))); c('lpSell', { shares: me().shares });
+  for (let i = 0; i < 4 && me().waits?.length !== 0; i++) { t += D; for (let k = 0; k < 3; k++) tick(); if (rows.at(-1)[0] > 1) break; }
+  $('#lp-out').replaceChildren(h('ol', { class: 'p-list' }, rows.map(([n, m]) => h('li', {}, M('第 {0} 天：{1}', n, m)))), h('p', { class: 'p-small' }, M('示範價格固定，實際上每份價格會隨 BTC、ETH 漲跌。緩衝層和自有資金都用完後，SBLP 持有人就會虧損，不保本。')));
 };
 
 $('#bt').append(h('thead', {}, h('tr', {}, ...[M('組別'), M('24 小時觸發'), M('首次復活'), M('復活後又碰止損'), M('平均收費')].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, ...P.MARKETS.flatMap((m) => [1, 2].map((d) => { const b = BACKTEST[m][d]; return h('tr', {}, h('td', {}, `${m} ${d}%`), ...[b.trig, b.revive, b.retouch].map((x) => h('td', {}, pct(x, 1))), h('td', {}, pct(b.fee))); }))));

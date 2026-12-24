@@ -1,13 +1,13 @@
 // 桌面版畫面（寬度 1000px 以上），版面照 uiux-desktop-v4。只負責顯示與操作；規則、金額與判定都來自引擎。
 // 做法和 phone.js 相同：用樣板產生整頁 HTML，再只改有變動的節點；所有外來文字都先經過 esc()。
-import { BRAND, logo } from './brand.js?v=13';
-import { P, BACKTEST } from './core/params.js?v=13';
-import { closeInfo, closedPnl, SIDE, WHY, usd, signed, px, pct, dur, ctaText, coverRate, compare, blockReason, gapOf, overlayOf, focusOf, draft, liqPrice, retouchNote, lossOf, stateOf, feeCap, tpBad, tpGain, orderRows, amts, maxPay } from './view.js?v=13';
-import { ladder, spreadOf, big } from './market.js?v=13';
-import { overlay as replayOverlay, group } from './replay.js?v=13';
-import { clean, restore } from './indicators.js?v=13';
-import { morph, esc, i, fx, hm, hms, mdhm, tone, chgOf } from './phone.js?v=13';
-import { $t, tr, live, text } from './i18n.js?v=13';
+import { BRAND, logo } from './brand.js?v=14';
+import { P, BACKTEST } from './core/params.js?v=14';
+import { closeInfo, closedPnl, SIDE, WHY, usd, signed, px, pct, dur, ctaText, coverRate, compare, blockReason, gapOf, overlayOf, focusOf, draft, liqPrice, retouchNote, lossOf, stateOf, feeCap, tpBad, tpGain, orderRows, amts, maxPay } from './view.js?v=14';
+import { ladder, spreadOf, big } from './market.js?v=14';
+import { overlay as replayOverlay, group } from './replay.js?v=14';
+import { clean, restore } from './indicators.js?v=14';
+import { morph, esc, i, fx, hm, hms, mdhm, tone, chgOf } from './phone.js?v=14';
+import { $t, tr, live, text } from './i18n.js?v=14';
 
 const TFS = live(() => ([['1m', $t('1 分')], ['5m', $t('5 分')], ['15m', $t('15 分')], ['1h', $t('1 時')]]));
 const NOTICE = '/perp/vendor/lightweight-charts-5.4.0/NOTICE.txt', TV = 'https://www.tradingview.com/', M = 60_000;
@@ -50,7 +50,7 @@ export function createDesk(c) {
   const slot = (k, cls = '') => `<div class="old ${cls}" data-v="slot-${k}" data-keep="${k}"></div>`;
 
   // ---- 頂欄與頁尾 ----
-  const top = () => `<p class="p-sim" data-v="sim" role="note"><b>${$t('模擬／測試，非真實資金。')}</b>${$t('不接受入金，也不會送出任何真實訂單。')}</p><header class="hd" data-v="hd"><h1><a class="brand" href="#trade" data-a="nav:trade" aria-label="${$t('{0}，回交易頁', BRAND.name)}">${logo(24)}<span>${BRAND.name}</span></a></h1>${c.menu.topnav()}<p class="acct"><span class="wl">${$t('模擬可用餘額')}</span><span class="ns">${$t('餘額')}</span><b>${eng() ? usd(eng().account(c.ME).free) : c.notice ? $t('在另一分頁') : sk(64)}</b></p><button type="button" class="ico" data-a="theme" aria-label="${$t('切換深色或淺色')}">${i('theme')}</button>${c.menu.globe()}</header>${c.menu.tabs()}`;
+  const top = () => `<p class="p-sim" data-v="sim" role="note"><b>${$t('模擬／測試，非真實資金。')}</b>${$t('不接受入金，也不會送出任何真實訂單。')}</p><header class="hd" data-v="hd"><h1><a class="brand" href="#trade" data-a="nav:trade" aria-label="${$t('{0}，回交易頁', BRAND.name)}">${logo(24)}<span>${BRAND.name}</span></a></h1>${c.menu.topnav()}<p class="acct"><span class="wl">${$t('模擬可用餘額')}</span><span class="ns">${$t('餘額')}</span><b>${eng() ? usd(eng().account(c.ME).free) : c.notice ? $t('在另一分頁') : sk(64)}</b></p>${c.menu.globe()}<button type="button" class="ico" data-a="theme" aria-label="${$t('切換深色或淺色')}">${i('theme')}</button></header>`;
   function foot() {
     const m = mkt(), t = c.now(), one = (k, n) => { const l = c.feed?.last[k][m], age = l ? t - l.ts : null, ok = c.net[n] && age !== null && age <= P.maxAge, w = ok ? '' : c.net[n] === false ? ` ${$t('未連線')}` : age === null ? ` ${$t('連線中')}` : ` ${$t('超過 3 秒未更新')}`; return `<span><i${ok ? '' : ` style="background:var(--${c.net[n] === false ? 'down' : 'muted'})"`}></i>${n}${l ? ' ' + px(l.px) : ''}${w}</span>`; }, q = eng()?.s.qp[m];
     return `<footer class="ft1" data-v="ft">${c.notice && !eng() ? `<span>${$t('這個分頁沒有連接成交價格')}</span>` : one('a', 'Binance') + one('b', 'Coinbase')}<span class="sp">${esc(c.notice || (q ? $t('最後有效價格 {0}', hms(q.t)) : $t('等待有效價格')))}</span>${S.nav !== 'trade' ? '' : `${c.menu.bar()}<span class="w1">${$t('圖表：')}<a href="${TV}" target="_blank" rel="noopener">TradingView Lightweight Charts™</a>&emsp;<a href="${NOTICE}" target="_blank" rel="noopener">NOTICE</a></span>`}</footer>`;
@@ -95,6 +95,7 @@ ${lim ? `<div class="sf"><label for="lp">${$t('限價')}</label><input id="lp" i
 <div><div class="rw"><label for="di">${$t('止損距離')}</label><b>${(v.dist * 100).toFixed(1)}%${v.stop ? $t('，{0}到 {1}', up ? $t('跌') : $t('漲'), px(v.stop)) : ''}</b></div><input id="di" type="range" min="1" max="2" step="0.1" value="${(v.dist * 100).toFixed(1)}" aria-valuetext="${(v.dist * 100).toFixed(1)}%" style="--p:${((v.dist * 100 - 1) * 100).toFixed(0)}%"></div>
 <div class="tpf"><div class="rw"><span>${$t('止盈')}</span><div class="ch" role="radiogroup" aria-label="${$t('止盈')}">${[['0', $t('不設')], ['1', '1%'], ['2', '2%'], ['3', '3%'], ['c', $t('自訂')]].map(([k, n]) => radio('tps', k, v.tpk === k, n)).join('')}</div></div>${v.tpk === 'c' ? `<div class="sf"><label for="tv">${$t('止盈價')}</label><input id="tv" inputmode="decimal" autocomplete="off" value="${esc(c.form.elements.tpx.value)}"><span>USDC</span></div>` : ''}${v.tp === null ? '' : bad ? `<p class="sub1 down" role="alert">${esc(bad)}</p>` : `<p class="sub1">${$t('{0}到 {1} 就全部平倉，約賺 {2}（已扣手續費）{3}', up ? $t('漲') : $t('跌'), px(v.tp), usd(tpGain(v, v.base, v.tp)), cover ? $t('。等待判定時不會觸發。') : '')}</p>`}</div>
 <div class="mt" role="radiogroup" aria-label="${$t('碰到止損時')}">${way('plain', !cover, $t('一般止損'), ok ? usd(w.plain.total) : ' ', $t('碰到就出場，跳空會虧更多'))}${way('cover', cover, $t('插針復活'), w.cover && ok ? usd(w.cover.total) : '', $t('先鎖虧損，15 分鐘後價格回來就還倉位'), w.extra && ok ? `${$t('約虧')}</small><small class="xt">${$t('，多 {0}', usd(w.extra))}` : $t('約虧'))}</div>
+<button type="button" class="cx1" data-g="check">${c.menu.ic('check')}<b>${$t('止損試算')}</b><span>${$t('看以前的止損會不會復活')}</span></button>
 <div class="lad"><h3><span>${$t('碰到會怎樣')}</span><span>${$t('價格由高到低')}</span></h3>${lad}</div></div>
 <div class="tk-f"><p class="wn">${cover ? `${nc ? '' : lim ? (w.cover && ok ? $t('復活費目前約 {0}，上限 {1}。成交時超過就取消整張單，不收費。', usd(v.notional * rate), cap) : $t('等待費率。')) : $t('復活費{0}，碰到止損就收，沒復活也不退。', w.cover && ok ? ` ${usd(w.cover.reviveFee)}` : '')}<b>${$t('復活後仍可能再虧，{0}。', esc(retouchNote(c.rpData)))}</b>${ok ? ` ${$t('{0}。', maxPay(v.notional))}` : ''}` : $t('碰到止損就平倉，這筆結束。{0}', nc ? $t('現在不能加插針復活：{0}。', esc(tr(nc))) : $t('改選插針復活，碰到止損時多付{0}，不退。', w.extra && ok ? ` ${usd(w.extra)}` : $t('復活費##more')))}</p>${say ? `<p class="om${(m.text ? m.bad : why) ? ' bad' : ''}" data-v="om" role="status">${esc(say)}</p>` : ''}<button type="button" class="go ${up ? 'l-btn' : 's-btn'}" data-a="send" aria-disabled="${!!why}">${ctaText(v.side, cover, lim, v.mkt)}</button>
 <details class="fee"${feeAuto() ? ' open' : ''}><summary>${$t('費用明細')}</summary><div><span>${$t('保證金')}</span><b>${ok ? usd(v.notional / v.lev) : ''}</b></div><div><span>${$t('止損虧損')}</span><b>${ok ? usd(w.plain.stopLoss) : ''}</b></div><div><span>${$t('開平倉手續費，最多')}</span><b>${ok ? usd(a + b) : ''}</b></div>${cover ? `<div><span>${!rate ? (lim ? $t('復活費，成交後 24 小時內有效') : $t('復活費，24 小時內有效')) : lim ? $t('復活費，上限 {0}，成交後 24 小時內有效', pct(feeCap(v, rate))) : $t('復活費，{0}，24 小時內有效', pct(feeCap(v, rate)))}</span><b>${w.cover && ok ? usd(w.cover.reviveFee) : $t('等待費率')}</b></div>` : ''}<div><span>${$t('資金費，每 8 小時')}</span><b>${$t('另計')}</b></div></details>${c.menu.riskLink()}</div></section>`;
@@ -134,7 +135,7 @@ ${lim ? `<div class="sf"><label for="lp">${$t('限價')}</label><input id="lp" i
     const n = open().length, wide20 = S.big && narrow(), tabs = [['pos', $t('倉位 {0}', n)], ['ord', $t('委託 {0}', ords().length)], ['log', $t('判定紀錄')], ['demo', $t('示範')], ['book', $t('訂單簿'), ev ? '' : 'nar'], ['trades', $t('成交'), ev ? '' : 'nar']], on = S.pt === 'all' ? 'pos' : !narrow() && !ev && ['book', 'trades'].includes(S.pt) ? 'pos' : S.pt;
     const nav = `<div class="bt-h" role="tablist" aria-label="${$t('倉位與紀錄')}">${tabs.map(([k, t, x]) => tab('pt', k, on === k, t, x)).join('')}`;
     if (ev && S.pt === 'pos') { const more = n - (ev.st === 'ended' ? 0 : 1), k = { wait: 'waiting', revived: 'revived' }[ev.st]; return `<div class="dn" data-v="dn"><section class="bt" data-v="bt" aria-label="${$t('這筆倉位')}">${nav}<span style="display:flex;gap:8px;align-items:center">${more > 0 ? `<button type="button" class="lnk" data-a="pt:all">${$t('另有 {0} 筆倉位', more)}</button>` : ''}${tag(ev.p.side)} ${ev.p.mkt} ${size(ev.p)} ${NOTE[k] ?? `<span class="bd end">${$t('已結束')}</span>`}</span></div>${judge(ev)}</section></div>`; }
-    const lnk = on === 'book' ? `<button type="button" class="lnk" data-a="big">${S.big ? $t('收合') : $t('展開 20 檔')}</button>` : `<button type="button" class="lnk" data-a="nav:check">${$t('查以前被掃的單')}</button>`;
+    const lnk = on === 'book' ? `<button type="button" class="lnk" data-a="big">${S.big ? $t('收合') : $t('展開 20 檔')}</button>` : '';
     const body = c.notice && !eng() && on === 'pos' ? `<p class="note">${esc(c.notice)}</p>` : on === 'ord' ? ordBox() : on === 'log' ? logBox() : on === 'demo' ? demoBox() : on === 'book' ? (wide20 ? rungBook(20) + bnote('book') : book2(low() ? 5 : 6)) : on === 'trades' ? tape(20) : !eng() ? `<p class="note">${sk(260)}</p>` : n ? open().map(posRow).join('') + (c.asked ? '' : `<p class="note">${$t('如果真的上線，你會選哪一種？')} <button type="button" class="lnk" data-a="ask">${$t('花 5 秒回答')}</button></p>`) : replayBox($t('還沒有模擬倉位。'));
     return `<div class="dn" data-v="dn"><section class="bt" data-v="bt" aria-label="${$t('倉位與紀錄')}">${nav}${lnk}</div><div class="bt-c" data-v="b-${on}" tabindex="0">${body}</div></section>${S.big || ev ? '' : bookSm()}</div>`;
   }
@@ -179,7 +180,7 @@ ${lim ? `<div class="sf"><label for="lp">${$t('限價')}</label><input id="lp" i
     return `<section class="bt nh" data-v="perp"><div class="bt-h" role="tablist" aria-label="${$t('永續合約')}">${[['pos', $t('持倉 {0}', n)], ['ord', $t('委託 {0}', ords().length)], ['log', $t('歷史 {0}', events().length)]].map(([k, t]) => tab('at', k, on === k, t)).join('')}<button type="button" class="lnk" data-a="nav:trade">${$t('到交易頁看圖表')}</button></div>${body}</section>`;
   }
   const PG = {
-    assets: () => c.earn.assets(true, open().length, perp), earn: () => c.earn.earn(true),
+    assets: () => c.earn.assets(true, open().length, perp), earn: () => c.earn.earn(true), agent: () => c.earn.agent(),
     check() {
       const r = c.rpData, f = (n, l, a = '') => `<div class="fr ${a}" style="--w:${r.total ? (n / r.total).toFixed(3) : 0}"><span>${l}</span><b>${n}</b></div>`, wait = c.rpFail ? `<p class="src">${$t('暫時讀不到歷史價格，5 分鐘內會再試。')}</p>` : `<p class="src">${sk(240)}</p>`;
       return `<h2>${$t('你以前的止損，如果有插針復活會怎樣？')}</h2><p class="ld">${$t('貼上 Hyperliquid 地址，看碰過的止損在 15 分鐘後有沒有回來。只讀公開紀錄，不需要連錢包，我們不會收到地址；查詢成功時只匿名記一次「有人用過、有沒有找到止損」。')}</p>
@@ -221,7 +222,7 @@ ${c.checked ? `<section class="pn" data-v="res"><h3 style="display:flex">${$t('�
   // ---- 組版 ----
   function build() {
     const over = () => (S.dlg ? dialog() : c.earn.OV.includes(S.o) ? c.earn.dialog(S.o, true) : S.o ? c.menu.ov(S.o) || '' : ''), pg = S.nav === 'pg' ? S.pg : S.nav;
-    if (S.nav !== 'trade') return top() + `<main class="pg" id="main" data-v="pg-${pg}${pg === 'doc' ? S.sec : ''}" tabindex="0" aria-label="${$t('內容')}">${pg === 'earn' ? PG.earn() : PG[pg] ? `<div class="in${pg === 'assets' ? ' as0 u0' : ''}">${PG[pg]()}</div>` : c.menu.page()}${pg === "earn" || PG[pg] ? c.menu.foot() : ""}</main>` + foot() + over();
+    if (S.nav !== 'trade') return top() + `<main class="pg" id="main" data-v="pg-${pg}${pg === 'doc' ? S.sec : ''}" tabindex="0" aria-label="${$t('內容')}">${pg === 'earn' || pg === 'agent' ? PG[pg]() : PG[pg] ? `<div class="in${pg === 'assets' ? ' as0 u0' : ''}">${PG[pg]()}</div>` : c.menu.page()}${PG[pg] ? c.menu.foot() : ""}</main>` + foot() + over();
     const ev = eventP(); return top() + stage(ev) + ticket() + (S.big && !narrow() ? bookBig() : '') + bottom(ev) + foot() + (S.full ? full() : '') + over();
   }
   const KEEP = { plot: () => plot, out: () => c.slots.out, demo: () => c.slots.demo, intent: () => c.slots.intent, lp: () => c.slots.lp }, tpl = document.createElement('template'); let busy = false;
@@ -250,6 +251,7 @@ ${c.checked ? `<section class="pn" data-v="res"><h3 style="display:flex">${$t('�
   root.addEventListener('click', (e) => { const g = e.target.closest('[data-g],[data-e]'); if (g && !g.closest('.dlg')) opener = g.dataset.g ? `[data-g="${g.dataset.g}"]` : `[data-e="${g.dataset.e}"]`; }, true);
   root.addEventListener('click', (e) => { const x = e.target.closest('[data-e]'); if (x && root.contains(x)) { if (!x.disabled && x.getAttribute('aria-disabled') !== 'true') { c.earn.act(x.dataset.e, host); render(); } return; }
     const b = e.target.closest('[data-a]'); if (!b || !root.contains(b)) return; if (b.tagName === 'A') e.preventDefault(); const [k, ...v] = b.dataset.a.split(':'); if (!(k in pick)) return; if ((k === 'dlg' || k === 'full' || (k === 'o' && v[0])) && !b.closest('.dlg')) opener = b.dataset.k ? `[data-k="${b.dataset.k}"]` : `[data-a="${b.dataset.a}"]`; k === 'dlg' ? pick.dlg(...v) : pick[k](v.join(':')); render(); });
+  for (const k of ['pointermove', 'pointerdown']) root.addEventListener(k, (e) => { if (S.nav === 'earn') c.earn.probe(e); });
   root.addEventListener('input', (e) => { const t = e.target; if (c.earn.input(t)) return render(); const nm = { am: 'notional', lp: 'price', tv: 'tpx' }[t.id]; if (nm || t.id === 'ms') { const x = t.value.replace(/[^\d.]/g, ''); if (x !== t.value) t.value = x; if (nm) set(nm, x); else { S.dlg.v = x; S.dlg.err = null; render(); } } if (t.id === 'di') set('dist', t.value); if (t.id === 'ad') S.addr = t.value; });
   root.addEventListener('change', (e) => { if (e.target.id === 'am') { const cap = Math.floor(eng()?.room(c.ME, mkt()).cap ?? Infinity); if (+e.target.value > cap) { e.target.value = cap; set('notional', String(cap)); } return render(); } const k = e.target.dataset.p; if (!k) return; S.ind[k] = clean(k, e.target.value, S.ind[k]); e.target.value = S.ind[k]; saveInd(); render(); });
   root.addEventListener('toggle', (e) => { if (e.target.matches('.fee') && e.target.open !== feeAuto()) S.fee = e.target.open; }, true);

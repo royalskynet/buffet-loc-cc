@@ -1,4 +1,4 @@
-import { M } from './msg.js?v=13';
+import { M } from './msg.js?v=14';
 // 模擬對沖場所與訂單管理。沒有任何真實交易所下單程式或金鑰。
 export class PaperVenue {
   constructor(name = 'primary', state) { this.name = name; this.s = state ?? { up: true, ratio: 1, loseReply: 0, rejectWithdraw: false, orders: {}, pos: {} }; }
@@ -22,12 +22,13 @@ export class Oms {
   treasury(t) {
     const e = this.e, s = this.s, q = e.s; s.tr ??= { at: 0, n: 0, wait: [] };
     for (const w of s.tr.wait.filter((x) => t >= x.done)) e.apply({ type: 'xferEnd', xfer: w.id, ok: true, t }); s.tr.wait = s.tr.wait.filter((x) => t < x.done);
-    if (t - s.tr.at < 60_000 || s.tr.wait.length) return; s.tr.at = t; const eq = e.hedgeEquity(), tot = q.pool.cash + eq, used = ['BTC', 'ETH'].reduce((a, m) => a + Math.abs(q.hedge.pos[m].qty) * (e.px(m) ?? 0), 0);
-    const owed = q.payouts.reduce((a, x) => a + x.amt, 0), back = Math.min(eq - used, Math.max(.6 * tot, owed) - q.pool.cash); // 欠用戶的錢優先，對沖保證金留著
-    if ((q.pool.cash < .55 * tot && eq - (.6 * tot - q.pool.cash) > used) || (owed > q.pool.cash && back >= .01)) {
-      const amt = owed > .6 * tot ? Math.floor(back * 100) / 100 : Math.floor(.6 * tot - q.pool.cash), id = `X${++s.tr.n}`; if (!e.apply({ type: 'fromHedge', id, amt, t }).ok) return;
-      try { this.v[s.active].withdraw(amt); s.tr.wait.push({ id, done: t + 60_000 }); } catch { e.apply({ type: 'xferEnd', xfer: id, ok: false, t }); }
-    } else if (used > .96 * eq && used > 0) { const amt = Math.floor(Math.min(used / .75 - eq, e.capBase() * .1 - (q.outDay?.[q.day] ?? 0), q.pool.cash - .5 * tot)), id = `X${++s.tr.n}`; if (amt > 0 && e.apply({ type: 'toHedge', id, amt, t }).ok) s.tr.wait.push({ id, done: t + 60_000 }); }
+    if (t - s.tr.at < 60_000 || s.tr.wait.length) return; s.tr.at = t; const eq = e.hedgeEquity(), on = q.pool.cash + e.coinValue(), tot = on + eq, used = ['BTC', 'ETH'].reduce((a, m) => a + Math.abs(q.hedge.pos[m].qty) * (e.px(m) ?? 0), 0);
+    const lp = !!q.lp, owed = q.payouts.reduce((a, x) => a + x.amt, 0), hold = owed + (lp ? e.dueSoon() + e.lockedCash() + q.pool.feesPayable : 0), short = hold - q.pool.cash, day = e.capBase() * .1 - (q.outDay?.[q.day] ?? 0);
+    const back = Math.floor(Math.min(eq - used, Math.max(on < .55 * tot ? .6 * tot - on : 0, short)) * 100) / 100; // 要付出去的錢優先，對沖保證金留著
+    const send = (type, amt) => { const id = `X${++s.tr.n}`; if (!e.apply({ type, id, amt, t }).ok) return; if (type === 'fromHedge') try { this.v[s.active].withdraw(amt); } catch { e.apply({ type: 'xferEnd', xfer: id, ok: false, t }); return; } s.tr.wait.push({ id, done: t + 60_000 }); };
+    if (back >= 1 || (short > 0 && back >= .01)) return send('fromHedge', back);
+    // 槓桿太高，或對沖保證金低於目標 5 個百分點：補保證金。只動用付款合約、鎖定款與待付款以外的現金。
+    const want = Math.max(used > .96 * eq ? used / .75 - eq : 0, lp && on > .65 * tot ? .4 * tot - eq : 0), amt = Math.floor(Math.min(want, day, q.pool.cash - hold - (lp ? q.lp.liq : 0))); if (amt > 0 && used >= 0) send('toHedge', amt);
   }
   pump(t) {
     this.treasury(t); const s = this.s, prim = this.v[0];
