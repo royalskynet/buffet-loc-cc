@@ -1,6 +1,6 @@
 // 被掃單檢查器。只計算能證實為止損的單；其餘列出原因，不推測。
-import { feeRateFromVar, revived } from './pricing.js';
-import { getJson, klines, volAt } from './feed.js';
+import { feeRateFromVar, revived } from './pricing.js?v=7';
+import { getJson, klines, volAt } from './feed.js?v=7';
 const HL = 'https://api.hyperliquid.xyz/info', MIN = 60_000, DAY = 86_400_000;
 const hl = (b) => getJson(HL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
 export const isAddr = (a) => /^0x[0-9a-fA-F]{40}$/.test(a);

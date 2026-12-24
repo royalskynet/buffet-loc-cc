@@ -1,9 +1,9 @@
 // 介面用的純函式：只讀引擎狀態，不改任何規則。可在 Node 測試。
-import { P, BACKTEST } from './core/params.js';
-import { worstCase } from './core/pricing.js';
+import { P, BACKTEST } from './core/params.js?v=7';
+import { worstCase } from './core/pricing.js?v=7';
 
 export const SIDE = { 1: '做多', '-1': '做空' };
-export const WHY = { user: '主動平倉', stop: '一般止損', notRevived: '沒有回來，以止損價結束', gaveUp: '放棄，以止損價結束', secondStop: '復活後再碰止損，以止損價結束', liquidation: '清算', adl: '自動減倉' };
+export const WHY = { user: '主動平倉', stop: '一般止損', notRevived: '沒有回來，以止損價結束', gaveUp: '放棄，以止損價結束', secondStop: '復活後再碰止損，以止損價結束', liquidation: '清算', adl: '自動減倉', tp: '止盈' };
 /** 復活後又碰止損的比例：有回放資料就寫實際筆數，資料更新時文字跟著變；沒有資料才用歷史回測的最低值。 */
 export function retouchNote(d) {
   if (d?.revived >= 5) return `近期 ${d.revived} 次復活，${d.retouch} 次又碰止損`;
@@ -16,8 +16,11 @@ export const px = (x) => x.toLocaleString('en-US', { minimumFractionDigits: 2, m
 export const pct = (x, d = 3) => (x * 100).toFixed(d) + '%';
 export const dur = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)), q = (n) => String(n).padStart(2, '0'); return s >= 3600 ? `${Math.floor(s / 3600)}:${q(Math.floor(s / 60) % 60)}:${q(s % 60)}` : `${q(Math.floor(s / 60))}:${q(s % 60)}`; };
 
-export const ctaText = (side, cover) => `模擬${SIDE[side]}${cover ? '，加插針復活' : ''}`;
+export const ctaText = (side, cover, lim) => `模擬${lim ? '掛單' : ''}${SIDE[side]}${cover ? '，加插針復活' : ''}`;
 export const coverRate = (e, m) => (e.s.var[m] > 0 ? P.cover.mult * P.cover.k * Math.sqrt(e.s.var[m] * P.cover.waitMin) : null);
+
+/** 算「約虧」用的復活費率：限價單用上限，市價單用當下費率。 */
+export const feeCap = (v, rate) => (rate && v.type === 'lim' ? rate * P.cover.capMult : rate);
 
 /** 兩種止損的最壞虧損與差額；算式沿用 core/pricing.js。 */
 export function compare({ notional, dist }, rate) {
@@ -25,20 +28,36 @@ export function compare({ notional, dist }, rate) {
   return { plain, cover, extra: cover ? cover.total - plain.total : null };
 }
 
+/** 止盈價設錯邊的原因；沒設或沒問題回 null。限價單以限價為準，市價單以現價為準。 */
+export function tpBad({ side, tp, base, type }) {
+  if (tp === null || tp === undefined) return null; if (!(tp > 0)) return '請輸入止盈價';
+  return base > 0 && side * (tp - base) <= 0 ? `止盈價要${side > 0 ? '高於' : '低於'}${type === 'lim' ? '限價' : '現價'}` : null;
+}
+/** 碰到止盈時約賺多少，已扣開倉與平倉手續費（用較高的 0.08% 估）。 */
+export const tpGain = ({ side, notional }, entry, tp) => notional * side * (tp / entry - 1) - notional * P.feeWorse * (1 + tp / entry);
+/** 委託：還沒成交的限價單，加上有設止盈的倉位。 */
+export function orderRows(e, acct) {
+  const near = (m, x) => (e.px(m) ? x / e.px(m) - 1 : null);
+  return [...Object.values(e.s.orders).filter((o) => o.acct === acct && o.rest).map((o) => ({ kind: 'lim', id: o.id, mkt: o.mkt, side: o.side, notional: o.notional, px: o.price, gap: near(o.mkt, o.price), cover: o.cover, cap: o.hold.res, hold: o.hold.margin + o.hold.feeMax + o.hold.res, until: o.until, o })),
+    ...e.open((p) => p.acct === acct && p.tp).map((p) => ({ kind: 'tp', id: p.id, mkt: p.mkt, side: p.side, notional: p.qty * p.entry, px: p.tp, gap: near(p.mkt, p.tp), until: null, p }))];
+}
+
 /** 不能下單的原因，與引擎的檢查相同；null 代表可以。 */
 export function blockReason(e, acct, v, cover) {
   if (!(v.notional >= 10 && v.notional <= 1000)) return '金額須為 $10 至 $1,000';
   if (!v.px) return '還沒有合格價格，請稍候';
+  const lim = v.type === 'lim'; if (lim && !(v.lim > 0)) return '請輸入限價';
+  const bad = tpBad(v); if (bad) return bad;
   const w = e.whyNoOpen(v.mkt, v.side) ?? (cover ? e.whyNoCover(v.mkt) ?? e.whyCoverLimits(acct, v.side, v.notional) : null) ?? e.whyLimits(acct, v.mkt, v.side, v.notional);
   if (w) return w;
-  const need = v.notional / v.lev + v.notional * P.feeWorse + (cover ? v.notional * coverRate(e, v.mkt) : 0);
+  const need = v.notional / v.lev + v.notional * P.feeWorse + (cover ? v.notional * coverRate(e, v.mkt) * (lim ? P.cover.capMult : 1) : 0);
   return e.account(acct).free + 1e-9 < need ? `模擬餘額不足，需要 ${usd(need)}` : null;
 }
 
 /** 強平價：引擎在「保證金＋未實現損益 ≤ P.mmr × 數量 × 現價」時強平，這裡解出等號成立的價格。null 代表價格跌到 0 也不會強平。 */
 export function liqPrice({ side, qty, entry, margin }) { const x = (qty * entry - side * margin) / (qty * (1 - side * P.mmr)); return x > entry * 1e-6 ? x : null; }
 /** 下單前估算用：還沒成交的倉位。 */
-export const draft = ({ side, lev, notional, px }) => ({ side, qty: notional / px, entry: px, margin: notional / lev });
+export const draft = ({ side, lev, notional, px, base = px }) => ({ side, qty: notional / base, entry: base, margin: notional / lev });
 const near0 = (x, mkt) => { const d = mkt === 'BTC' ? 0 : 2; return x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
 export function liqQuote(p, mkt) { const x = liqPrice(p), d = x && x / p.entry - 1; return x ? `約 ${near0(x, mkt)}（${d > 0 ? '+' : ''}${pct(d, 1)}）` : '無'; }
 /** 倉位表的小字；引擎在等待判定中不做強平檢查。 */
@@ -56,8 +75,8 @@ export function overlayOf(p, now) {
     o.marks.push({ t: c.trigAt, px: c.trigPx, text: '觸發', kind: 'trig' });
     if (gave) o.marks.push({ t: end, px: p.stop, text: '放棄', kind: 'end' });
     else if (ok || p.why === 'notRevived') o.marks.push({ t: c.judge.t, px: c.judge.px, text: ok ? '判定：復活' : '判定：未復活', kind: ok ? 'ok' : 'end' });
-    if (!live && ok) o.marks.push({ t: p.closedAt, px: p.closePx, text: p.why === 'secondStop' ? '再碰止損' : '出場', kind: 'end' });
-  } else if (!live) o.marks.push({ t: p.closedAt, px: p.closePx, text: p.why === 'stop' ? '止損出場' : '出場', kind: 'end' });
+    if (!live && ok) o.marks.push({ t: p.closedAt, px: p.closePx, text: p.why === 'secondStop' ? '再碰止損' : p.why === 'tp' ? '止盈出場' : '出場', kind: 'end' });
+  } else if (!live) o.marks.push({ t: p.closedAt, px: p.closePx, text: p.why === 'stop' ? '止損出場' : p.why === 'tp' ? '止盈出場' : '出場', kind: 'end' });
   return o;
 }
 /** 圖上聚焦哪一筆：指定的 → 等待判定的 → 最新開的 → 最近結束的。 */

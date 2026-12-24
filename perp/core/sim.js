@@ -1,5 +1,5 @@
-import { Engine } from './engine.js';
-import { Oms, PaperVenue } from './hedge.js';
+import { Engine } from './engine.js?v=7';
+import { Oms, PaperVenue } from './hedge.js?v=7';
 /** 引擎 + 模擬對沖。網頁、內部風控台、重播與演練共用同一份。 */
 export class Sim {
   constructor(o = {}) {
