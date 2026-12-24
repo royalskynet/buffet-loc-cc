@@ -204,7 +204,7 @@ ${lim ? `<div class="fld"><label for="m-lim">限價</label><input id="m-lim" inp
     for (const [k, f] of Object.entries(KEEP)) { const s = $(`[data-keep="${k}"]`), el = f(); if (s && el.parentNode !== s) s.replaceChildren(el); else if (!s && k !== 'plot' && root !== el && !el.isConnected) c.home(k, el); }
     const modal = MODAL.includes(S.o), box = modal ? $(`[data-v="o-${S.o}"]`) : S.o === 'order' ? $('[data-v="ord"]') : null; for (const n of root.children) n.inert = modal && n !== box && !n.classList.contains('scrim');
     root.classList.toggle('has-ev', S.nav === 'trade' && !!overlayNow().ov);
-    if (opened !== S.o) { const back = opened; opened = S.o; if (box) box.focus({ preventScroll: true }); else if (back) ($(`[data-a="o:${back}"]`) ?? $('[data-a^="buy"]'))?.focus({ preventScroll: true }); }
+    if (opened !== S.o) { const back = opened; opened = S.o; if (box) box.focus({ preventScroll: true }); else if (back) ($({ econf: '[data-a="o:ebuy"]', esell: `[data-a="e:sell:${c.earn.X.sp}"]`, erisk: '[data-a="e:risks"]' }[back] ?? `[data-a="o:${back}"]`) ?? $('[data-a^="buy"]'))?.focus({ preventScroll: true }); }
     const g = $('#gap'), sh = $('.ord'); if (g && sh) { const y = Math.max(0, sh.offsetHeight - 16) + 'px'; if (g.style.height !== y) g.style.height = y; plot.hidden = $('.strip').clientHeight < 84; } else plot.hidden = false;
     const ps = S.nav === 'trade' && S.v === 'chart' && !modal && $('.pos'), tb = c.toasts.style, up = ps ? `${Math.max(112, Math.round(root.getBoundingClientRect().bottom - ps.getBoundingClientRect().top + 8))}px` : ''; if (tb.getPropertyValue('--toast') !== up) tb.setProperty('--toast', up); // 提示放在倉位區上方，不蓋按鈕
     draw();

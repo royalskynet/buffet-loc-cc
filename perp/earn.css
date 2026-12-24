@@ -69,3 +69,6 @@ html:root{--note:#8fb8ff}html:root[data-theme="light"]{--note:#1c57b8}
 #d .tabs.at{height:44px;border:0;padding:0}#d .tabs.at button{flex:none;padding:0 16px;font-size:15px}#d .tabs.at .dt0{margin-left:6px}
 #m .as0 .one .card{padding-inline:14px}
 @media (min-height:800px){#m .ord .cta{margin-top:8px}}
+
+#d .pg ol li::before{content:none}#d .g111 .stt{padding:0}#d .g111 h3 .tg{margin:0}
+#m .cta.neu:disabled,#m .er0 .btn:disabled,#m .as0 .btn:disabled{opacity:1}
