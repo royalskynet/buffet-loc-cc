@@ -739,6 +739,13 @@ button {
   font-size: 13px;
 }
 
+.style-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 .chat-page {
   position: relative;
   height: calc(100dvh - var(--beta-h));
@@ -1377,6 +1384,18 @@ button {
 
 .portrait--gu_yelan {
   background: linear-gradient(145deg, #473b65, #1d1a36 50%, #090914);
+}
+
+.portrait--shen_yan {
+  background: linear-gradient(145deg, #55524c, #24231f 52%, #0e0d0b);
+}
+
+.portrait--han_su {
+  background: linear-gradient(145deg, #2f5558, #142a2d 52%, #080f11);
+}
+
+.portrait--song_zhiwei {
+  background: linear-gradient(145deg, #5a3a58, #2a1829 52%, #100a10);
 }
 
 .portrait-initial {
@@ -2066,7 +2085,7 @@ a.primary-button {
   }
 
   /* 直欄已有榜單與錢包。 */
-  .me-link:not([href="#/rewards"]) {
+  .me-link:not([href="#/rewards"], [href="#/changelog"]) {
     display: none;
   }
 
@@ -2114,6 +2133,9 @@ a.primary-button {
 [data-tone="lu_chengyuan"] { --tone: #9fb6d0; --tone-deep: #111922; --tone-accent: #D29A55; }
 [data-tone="jiang_yuan"] { --tone: #e2b65c; --tone-deep: #1a1a10; --tone-accent: #A3B899; }
 [data-tone="gu_yelan"] { --tone: #d9984f; --tone-deep: #210f13; --tone-accent: #B4546A; }
+[data-tone="shen_yan"] { --tone: #cdb892; --tone-deep: #17150f; --tone-accent: #A98F63; }
+[data-tone="han_su"] { --tone: #8fbfc0; --tone-deep: #0c1a1c; --tone-accent: #C9925A; }
+[data-tone="song_zhiwei"] { --tone: #c9a0c4; --tone-deep: #1c101b; --tone-accent: #D09A6A; }
 
 input[type="radio"],
 input[type="checkbox"] { accent-color: var(--gold); }
@@ -2551,6 +2573,9 @@ body::after {
 .r2-first[data-tone="lu_chengyuan"] { --sy: 92%; }
 .r2-first[data-tone="jiang_yuan"] { --sy: 58%; }
 .r2-first[data-tone="gu_yelan"] { --sy: 44%; }
+.r2-first[data-tone="shen_yan"] { --sy: 62%; }
+.r2-first[data-tone="han_su"] { --sy: 62%; }
+.r2-first[data-tone="song_zhiwei"] { --sy: 66%; }
 .r2-pic { position: relative; height: 168px; overflow: hidden; }
 .r2-pic img { width: 100%; height: 100%; object-fit: cover; object-position: 50% var(--sy, 60%); display: block; }
 .r2-pic::after { content: ""; position: absolute; inset: 40% 0 0; background: linear-gradient(to top, var(--soft), rgba(21, 19, 24, 0)); }
@@ -2710,7 +2735,7 @@ body::after {
   .r2-cast[data-density="trio"] > li:nth-child(n) .r2-name { font-size: 34px; }
   .r2-cast[data-density="trio"] .r2-card .r2-id { display: block; margin-top: 2px; font-size: 14px; }
   .r2-cast[data-density="trio"] .r2-card .r2-line { margin-top: 10px; font-size: 16px; line-height: 1.7; color: var(--ink); }
-  .r2-cast[data-density="few"] { grid-template-columns: repeat(4, 1fr); }
+  .r2-cast[data-density="few"] { grid-template-columns: repeat(3, 1fr); }
   .r2-cast[data-density="many"] { grid-template-columns: repeat(auto-fill, minmax(184px, 1fr)); }
   .r2-chips { flex-wrap: wrap; }
   .r2-heading { padding-top: 56px !important; font-size: 26px; }
@@ -2760,9 +2785,39 @@ body::after {
 .chat-page[data-text-size="small"] .message--assistant .novel-line { font-size: 16px; }
 .chat-page[data-text-size="large"] .message--assistant .novel-line { font-size: 19px; }
 
+/* 回覆分段顯示時，開頭段後面的「正在輸入」 */
+.reply-typing { margin: -12px 0 0; font-size: 15px; color: var(--tone); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 :root[data-reduce-motion="true"] *,
 :root[data-reduce-motion="true"] *::before,
 :root[data-reduce-motion="true"] *::after { animation: none !important; transition: none !important; }
+
+/* 求助卡：刻意和對話泡泡分開 */
+.message.crisis-card { align-self: stretch; max-width: 100%; display: grid; gap: 12px; border: 2px solid var(--gold); border-radius: 12px; padding: 20px; color: var(--ink); background: var(--raised); }
+.crisis-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.crisis-call { min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--gold); border-radius: 8px; padding: 0 16px; color: var(--gold); font-weight: 800; text-decoration: none; }
+
+/* 好感：還差什麼、為什麼變 */
+.affinity-next { margin: 8px 0 0; color: var(--ink-2); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.affinity-changes { margin: 12px var(--gut); }
+.affinity-changes h2 { margin: 0 0 8px; font-size: 16px; }
+.affinity-changes ul { margin: 0; padding: 0; list-style: none; }
+.affinity-changes li { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); line-height: 1.6; overflow-wrap: anywhere; }
+
+/* 自訂角色沒有立繪：純色底加姓名第一個字 */
+.portrait.portrait--custom { background: var(--raised); }
+.custom-initial { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink); background: var(--raised); font-size: 40px; font-weight: 900; }
+.r2-thumb .custom-initial { font-size: 22px; }
+
+/* 帳號轉移 */
+.transfer-result { display: grid; gap: 8px; }
+.transfer-code { font-family: ui-monospace, Consolas, monospace; font-size: 28px; font-weight: 700; letter-spacing: 0.08em; text-align: center; overflow-wrap: anywhere; user-select: all; }
+.r2-scene { position: relative; }
+
+/* 改版紀錄 */
+.changelog-heading { margin: 8px 0 0; font-size: 18px; }
+.changelog-panel ul { margin: 0; padding-left: 20px; line-height: 1.7; }
+.changelog-panel .memory-card { overflow-wrap: anywhere; }

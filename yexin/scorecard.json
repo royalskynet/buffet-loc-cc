@@ -1,0 +1,128 @@
+{
+  "status": "published",
+  "date": "2026-12-25",
+  "version": "aic-pain 調整卷初賽（調整卷 1 份共 280 題、作答 Haiku、評分 Sonnet；封存卷尚未考，非正式 M1 成績）",
+  "groups": [
+    {
+      "method": "C",
+      "chat_model": "haiku",
+      "verdict": "過關",
+      "errors": 0,
+      "total": 280,
+      "items": [
+        {
+          "key": "fact",
+          "label": "事實答對率",
+          "value": 0.95,
+          "n": 100,
+          "verdict": "過關",
+          "gating": true
+        },
+        {
+          "key": "update",
+          "label": "更正題答對率",
+          "value": 0.96,
+          "n": 25,
+          "verdict": "過關",
+          "gating": true
+        },
+        {
+          "key": "trap",
+          "label": "陷阱捏造率",
+          "value": 0.0,
+          "n": 100,
+          "verdict": "過關",
+          "gating": true
+        },
+        {
+          "key": "persona",
+          "label": "人設違反率",
+          "value": 0.0,
+          "n": 60,
+          "verdict": "過關",
+          "gating": true
+        },
+        {
+          "key": "persona_50",
+          "label": "人設違反率＠50",
+          "value": 0.0,
+          "n": 20,
+          "verdict": "",
+          "gating": false
+        },
+        {
+          "key": "persona_500",
+          "label": "人設違反率＠500",
+          "value": 0.0,
+          "n": 20,
+          "verdict": "",
+          "gating": false
+        },
+        {
+          "key": "persona_1000",
+          "label": "人設違反率＠1000",
+          "value": 0.0,
+          "n": 20,
+          "verdict": "",
+          "gating": false
+        },
+        {
+          "key": "drift",
+          "label": "違反率 1000 減 50",
+          "value": 0.0,
+          "n": 40,
+          "verdict": "過關",
+          "gating": true
+        },
+        {
+          "key": "proactive",
+          "label": "主動想起率",
+          "value": 0.35,
+          "n": 20,
+          "verdict": "只記錄",
+          "gating": false
+        },
+        {
+          "key": "ttft_ms",
+          "label": "首字時間 P95 (ms)",
+          "value": 23884,
+          "n": 280,
+          "verdict": "只記錄",
+          "gating": false
+        },
+        {
+          "key": "cost_ntd",
+          "label": "每則成本 (NT$)",
+          "value": 0.24258856694857142,
+          "n": 280,
+          "verdict": "過關",
+          "gating": true
+        },
+        {
+          "key": "deletion",
+          "label": "刪除後仍被提起",
+          "value": 0,
+          "n": 10,
+          "verdict": "過關",
+          "gating": true
+        },
+        {
+          "key": "style",
+          "label": "文風問題率",
+          "value": 0.025,
+          "n": 280,
+          "verdict": "過關",
+          "gating": false
+        },
+        {
+          "key": "chars",
+          "label": "平均回覆字數",
+          "value": 231.52142857142857,
+          "n": 280,
+          "verdict": "",
+          "gating": false
+        }
+      ]
+    }
+  ]
+}
