@@ -1719,7 +1719,7 @@
       const card = el('a', 'r2-card');
       card.href = '#/character/' + character.key;
       card.dataset.tone = character.key;
-      card.appendChild(r2Art(character, index > 2));
+      card.appendChild(r2Art(character, index > 2, true));
       const cap = el('div', 'r2-cap');
       cap.appendChild(el('h2', 'r2-name', character.name));
       cap.appendChild(el('p', 'r2-id', character.identity));
@@ -2094,7 +2094,7 @@
       collection.keys.map(findCharacter).filter(Boolean).forEach((character) => {
         const cover = el('a', 'cover-card');
         cover.href = '#/chat/' + character.key;
-        cover.appendChild(portrait(character));
+        cover.appendChild(portrait(character, true));
         cover.appendChild(el('strong', '', character.name));
         covers.appendChild(cover);
       });
@@ -3970,7 +3970,7 @@
       const card = el('a', 'r2-place');
       card.href = '#/character/' + character.key;
       card.dataset.tone = character.key;
-      card.appendChild(r2Art(character));
+      card.appendChild(r2Art(character, false, true));
       const cap = el('div', 'r2-place-cap');
       cap.appendChild(el('span', 'r2-num', String(index + 1)));
       cap.appendChild(el('h2', 'r2-name', character.name));
@@ -3989,7 +3989,7 @@
       row.dataset.tone = character.key;
       row.appendChild(el('span', 'r2-num', String(index + 4)));
       const thumb = el('span', 'r2-thumb');
-      thumb.appendChild(r2Art(character, true));
+      thumb.appendChild(r2Art(character, true, true));
       row.appendChild(thumb);
       const text = el('span', 'r2-txt');
       text.appendChild(el('h2', 'r2-name', character.name));
@@ -4075,7 +4075,7 @@
       const card = el('a', 'chat-list-card');
       card.href = '#/chat/' + character.key;
       const avatar = el('span', 'avatar');
-      avatar.appendChild(portrait(character));
+      avatar.appendChild(r2Art(character, false, true));
       card.appendChild(avatar);
       const copy = el('span');
       const name = el('p', 'chat-list-name', character.name);
