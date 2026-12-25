@@ -2675,7 +2675,6 @@ body::after {
 .chat-page .message--assistant { max-width: 100%; padding: 0; }
 .chat-page .message--user { align-self: stretch; max-width: none; margin-left: 44px; border: 0; border-radius: 8px; padding: 11px 15px; line-height: 1.75; background: rgba(32, 29, 36, 0.92); }
 .chat-page .message--user .message-meta { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.r2-waiting .message--user .copy-row { display: none; }
 .chat-page .chat-composer-wrap { position: relative; flex-shrink: 0; padding: 6px 12px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hair); background: rgba(11, 10, 13, 0.97); backdrop-filter: none; }
 .chat-page .quick-keys { align-items: center; gap: 2px; margin-bottom: 4px; }
 .chat-page .quick-key { border: 0; border-radius: 8px; padding: 0 9px; color: var(--ink-2); background: none; font-size: 14px; }
@@ -2689,21 +2688,13 @@ body::after {
 .chat-page .price-line { min-height: 0; margin: 0; padding: 6px 4px 0; font-size: 12px; line-height: 18px; color: var(--ink-3); }
 .chat-page .suggestion-panel { max-height: 22dvh; overflow-y: auto; }
 
-/* 等待：光掠過他、慢慢靠近，重播他說過的話 */
-.r2-light { position: absolute; inset: -20% -60%; opacity: 0; pointer-events: none; background: linear-gradient(100deg, transparent 38%, color-mix(in srgb, var(--tone) 34%, transparent) 50%, transparent 62%); mix-blend-mode: soft-light; }
-.r2-waiting .r2-light { opacity: 1; animation: r2-pass 9s ease-in-out var(--waited, 0ms) infinite alternate; }
-.r2-waiting .r2-stage img { animation: r2-lean 24s var(--ease) var(--waited, 0ms) forwards; }
-.r2-wait { padding-top: 24px; }
-.r2-wait-state { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--tone); }
-.r2-pulse { width: 26px; height: 2px; background: var(--tone); transform-origin: left; animation: r2-ink 2.4s var(--ease) infinite; }
-.r2-replay { margin-top: 18px; min-height: 92px; }
-.r2-replay small { display: block; font-size: 14px; color: var(--ink-3); }
-.r2-replay q { display: block; margin-top: 4px; quotes: none; font-family: var(--kai); font-size: 22px; line-height: 1.7; text-wrap: balance; }
-.r2-replay > * { animation: r2-rise 0.9s var(--ease) both; }
+/* 等待：對話留著，最下面一個「•••」氣泡 */
+.typing-dots { display: flex; gap: 6px; padding: 8px 0; }
+.typing-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--tone); animation: typing-dot 1.2s ease-in-out infinite; }
+.typing-dots i:nth-child(2) { animation-delay: 0.2s; }
+.typing-dots i:nth-child(3) { animation-delay: 0.4s; }
 .r2-fresh .novel-line, .r2-fresh .note-slip { animation: r2-rise 0.8s var(--ease) both; animation-delay: calc(var(--n, 0) * 90ms); }
-@keyframes r2-pass { from { transform: translateX(-24%); } to { transform: translateX(24%); } }
-@keyframes r2-lean { to { transform: scale(1.05); } }
-@keyframes r2-ink { 0% { transform: scaleX(0); } 60%, 100% { transform: scaleX(1); opacity: 0.25; } }
+@keyframes typing-dot { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
 @keyframes r2-rise { from { opacity: 0; transform: translateY(10px); } }
 
 @media (min-width: 720px) {
