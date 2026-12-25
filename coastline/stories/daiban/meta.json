@@ -1,0 +1,14 @@
+{
+ "id": "daiban",
+ "order": 2,
+ "chapter": "第二章",
+ "title": "代班",
+ "player": "許柏丞",
+ "phone": {
+  "name": "江志豪",
+  "note": "以前的同事"
+ },
+ "doc": "管委會公告",
+ "you": "你",
+ "titleArt": "db-title"
+}

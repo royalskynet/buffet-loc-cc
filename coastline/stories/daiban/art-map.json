@@ -1,0 +1,226 @@
+{
+ "db-lobby": {
+  "face": null,
+  "focus": 0.32
+ },
+ "db-counter": {
+  "face": null,
+  "focus": 0.35
+ },
+ "db-hall8": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-home8": {
+  "face": null,
+  "focus": 0.34
+ },
+ "db-basement": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-title": {
+  "face": null,
+  "focus": 0.32
+ },
+ "db-hao": {
+  "face": null,
+  "focus": 0.31
+ },
+ "db-mei": {
+  "face": null,
+  "focus": 0.31
+ },
+ "db-mei-suit": {
+  "face": null,
+  "focus": 0.32
+ },
+ "db-rui": {
+  "face": null,
+  "focus": 0.32
+ },
+ "db-jia": {
+  "face": null,
+  "focus": 0.31
+ },
+ "db-ya": {
+  "face": null,
+  "focus": 0.32
+ },
+ "db-xing": {
+  "face": null,
+  "focus": 0.32
+ },
+ "db-he": {
+  "face": null,
+  "focus": 0.32
+ },
+ "db-pan": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-liao": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-zhuo": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-fang": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-ledgers": {
+  "face": null,
+  "focus": 0.35
+ },
+ "db-frame": {
+  "face": null,
+  "focus": 0.36
+ },
+ "db-footprint": {
+  "face": null,
+  "focus": 0.35
+ },
+ "db-skates": {
+  "face": null,
+  "focus": 0.35
+ },
+ "db-bowls": {
+  "face": null,
+  "focus": 0.34
+ },
+ "db-shoes-box": {
+  "face": null,
+  "focus": 0.37
+ },
+ "db-notice": {
+  "face": null,
+  "focus": 0.34
+ },
+ "db-doorframe": {
+  "face": null,
+  "focus": 0.35
+ },
+ "db-card": {
+  "face": null,
+  "focus": 0.35
+ },
+ "db-notebook": {
+  "face": null,
+  "focus": 0.35
+ },
+ "db-drawer": {
+  "face": null,
+  "focus": 0.36
+ },
+ "db-handset": {
+  "face": null,
+  "focus": 0.36
+ },
+ "db-phone": {
+  "face": null,
+  "focus": 0.34
+ },
+ "db-soymilk": {
+  "face": null,
+  "focus": 0.32
+ },
+ "db-two-guards": {
+  "face": null,
+  "focus": 0.32
+ },
+ "db-mei-basement": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-jia-check": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-rui-lock": {
+  "face": null,
+  "focus": 0.32
+ },
+ "db-xing-rui": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-xing-box": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-taxi": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-shelter": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-residents": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-lift-car": {
+  "face": null,
+  "focus": 0.32
+ },
+ "db-station": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-e01-off-shift": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-e02-sunday": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-e03-shaft": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-e04-notice": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-e05-court": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-e06-sixteen": {
+  "face": null,
+  "focus": 0.34
+ },
+ "db-e07-two-bowls": {
+  "face": null,
+  "focus": 0.34
+ },
+ "db-e08-replacement": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-e09-long-term": {
+  "face": null,
+  "focus": 0.34
+ },
+ "db-e10-between-floors": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-e11-chiayi": {
+  "face": null,
+  "focus": 0.33
+ },
+ "db-e12-recipient": {
+  "face": null,
+  "focus": 0.35
+ },
+ "db-e13-outside": {
+  "face": null,
+  "focus": 0.33
+ }
+}

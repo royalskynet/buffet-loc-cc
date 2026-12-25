@@ -1,0 +1,9 @@
+{
+  "id": "dinner",
+  "order": 1,
+  "chapter": "第一章",
+  "title": "二十萬的晚餐",
+  "player": "陳恬",
+  "phone": { "name": "林先生", "note": "不在通訊錄裡" },
+  "doc": "接替同意書"
+}

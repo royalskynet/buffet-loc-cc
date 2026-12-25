@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="description" content="海線 Coastline：繁體中文單人心理恐怖文字冒險。">
+  <meta name="theme-color" content="#0b0e0d">
+  <title>海線 Coastline</title>
+  <script>
+    (() => {
+      const story = new URLSearchParams(location.search).get('story');
+      if (!story || story === 'dinner') {
+        const preload = document.createElement('link');
+        preload.rel = 'preload';
+        preload.as = 'image';
+        preload.href = 'art/title.webp';
+        preload.setAttribute('fetchpriority', 'high');
+        document.head.append(preload);
+      }
+      window.__coastlineBootClick = null;
+      window.__coastlineAppBound = false;
+      document.addEventListener('click', (event) => {
+        if (window.__coastlineAppBound) return;
+        const target = event.target instanceof Element ? event.target : null;
+        const id = target?.closest('#start,#resume')?.id;
+        if (id) window.__coastlineBootClick = id;
+      }, true);
+      document.addEventListener('load', (event) => {
+        if (event.target instanceof HTMLLinkElement && event.target.matches('[data-fonts]')) event.target.media = 'all';
+      }, true);
+    })();
+  </script>
+  <link rel="modulepreload" href="app.js">
+  <link rel="modulepreload" href="view.js">
+  <link rel="modulepreload" href="water.js">
+  <link rel="modulepreload" href="art-map.js">
+  <link rel="modulepreload" href="story-pack.js">
+  <link rel="modulepreload" href="talk-ui.js">
+  <link rel="modulepreload" href="audio.js">
+  <link rel="modulepreload" href="ambience.js">
+  <link rel="modulepreload" href="save.js">
+  <link rel="modulepreload" href="settings.js">
+  <link rel="modulepreload" href="casebook.js">
+  <link rel="modulepreload" href="menu.js">
+  <link rel="preload" as="font" type="font/woff2" href="fonts/title-600.woff2" crossorigin>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <style id="critical-fonts">
+@font-face {
+  font-family: 'Noto Serif TC';
+  font-style: normal;
+  font-display: block;
+  font-weight: 600;
+  src: url(fonts/title-600.woff2) format('woff2');
+}
+</style>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="menu.css">
+  <script>
+    window.addEventListener('load', () => {
+      const fonts = document.createElement('link');
+      fonts.rel = 'stylesheet';
+      fonts.href = 'fonts/fonts.css';
+      fonts.media = 'print';
+      fonts.dataset.fonts = '';
+      document.head.append(fonts);
+    });
+  </script>
+</head>
+<body data-state="title">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <filter id="ripple" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".0015 .03" numOctaves="1" seed="7"/><feDisplacementMap in="SourceGraphic" scale="34" xChannelSelector="R" yChannelSelector="A"/><feGaussianBlur stdDeviation="1.2 .5"/></filter>
+    <filter id="under" x="-10%" y="-5%" width="120%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".001 .022" numOctaves="1" seed="3"/><feDisplacementMap in="SourceGraphic" scale="16" xChannelSelector="R" yChannelSelector="G"/><feGaussianBlur stdDeviation=".7"/></filter>
+  </svg>
+  <main id="frame" aria-label="海線第一章">
+    <div id="stage"><img id="art" data-key="title" alt=""><img id="art-old" alt="" hidden></div>
+    <div id="flicker"></div>
+    <div id="water" aria-hidden="true"><div class="mirror"><img id="art-mirror" alt=""></div></div>
+    <script>
+      (() => {
+        const story = new URLSearchParams(location.search).get('story');
+        if (story && story !== 'dinner') return;
+        for (const id of ['art', 'art-mirror']) {
+          const img = document.getElementById(id);
+          if (img) img.src = 'art/title.webp';
+        }
+      })();
+    </script>
+    <div id="vignette"></div>
+    <div id="tideline" aria-hidden="true"><span id="tide-note" hidden></span></div>
+    <div id="clock" hidden>10:40</div>
+    <nav id="quickbar" aria-label="遊戲功能">
+      <span class="qb-top">
+        <button id="btn-log" type="button">回顧</button>
+        <button id="btn-clues" type="button">線索<span class="dot" hidden></span></button>
+        <button id="btn-menu" type="button">選單</button>
+      </span>
+      <span class="qb-foot">
+        <button id="btn-auto" type="button" aria-pressed="false">自動</button>
+        <button id="btn-skip" type="button">快轉</button>
+      </span>
+    </nav>
+    <section id="title-screen">
+      <h1><span>海</span><span class="under">線</span></h1>
+      <p class="eyebrow">第一章　二十萬的晚餐</p>
+      <div class="title-actions">
+        <button id="resume" type="button" hidden>接續</button>
+        <div class="title-primary">
+          <button id="start" type="button">開始</button>
+          <button id="title-stories" type="button" hidden>選擇故事</button>
+        </div>
+        <div class="title-grid">
+          <button id="title-load" type="button" disabled>讀取進度</button>
+          <button id="title-gallery" type="button">收藏</button>
+          <button id="title-settings" type="button">設定</button>
+          <button id="title-help" type="button">說明</button>
+        </div>
+      </div>
+    </section>
+    <section id="phone" hidden aria-label="手機訊息">
+      <div class="phone-head"><strong>林先生</strong><small>不在通訊錄裡</small></div>
+      <div id="chat" aria-live="polite" tabindex="0" role="region" aria-label="手機訊息內容"></div>
+    </section>
+    <section id="bottom-ui" hidden>
+      <div id="trail" hidden></div>
+      <div id="who" hidden><div id="who-name"></div><div id="who-role"></div></div>
+      <div id="text-wrap"><p id="text"></p><span id="drop" hidden aria-hidden="true"></span></div>
+      <div id="choices" role="group" aria-label="選項"></div>
+      <div id="talkzone" hidden>
+        <div id="talkthread" aria-live="polite" tabindex="0" role="region" aria-label="問答紀錄"></div>
+        <form id="talkbar"><input id="talk-input" maxlength="120" autocomplete="off" aria-label="自己問一句" placeholder="自己問一句話"><button id="talk-send" type="submit">問</button></form>
+        <div class="talk-tools"><span id="talk-note">問話不會用掉時間</span><button id="talk-end" type="button">不問了</button></div>
+      </div>
+    </section>
+    <section id="doc" class="paper" hidden aria-label="接替同意書"><h2>接替同意書</h2><div id="doc-body" tabindex="0" role="region" aria-label="同意書內容"></div></section>
+    <div class="doc-foot" hidden><button id="doc-next" type="button">看完了，放回桌上</button></div>
+    <div id="roll" hidden role="status"></div>
+    <div id="timecard" hidden aria-live="polite"><p id="timecard-text"></p></div>
+    <section id="ending" hidden></section>
+    <aside id="log" hidden aria-label="回顧">
+      <div class="log-head"><strong>回顧</strong><button id="log-close" type="button" aria-label="關閉回顧"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
+      <div id="log-body" tabindex="0" role="region" aria-label="回顧內容"></div>
+    </aside>
+    <div id="toast" role="status" hidden></div>
+    <section id="notice" role="dialog" aria-modal="true" aria-labelledby="notice-title" aria-describedby="notice-text" hidden>
+      <div id="notice-panel">
+        <h2 id="notice-title">內容提醒</h2>
+        <p id="notice-text">這是一部心理恐怖作品，包含死亡、失蹤、家人失和與債務的描寫。沒有突然的巨響，畫面閃動可以在設定裡關掉。人物、地點和事件都是虛構的。覺得不舒服時，隨時可以離開，進度會自動保存。</p>
+        <button id="notice-ok" type="button">我知道了</button>
+      </div>
+    </section>
+    <section id="menu" role="dialog" aria-modal="true" aria-labelledby="menu-title" hidden>
+      <div id="menu-panel">
+        <header id="menu-head"><h2 id="menu-title">選單</h2><button id="menu-close" type="button" aria-label="關閉選單"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button></header>
+        <nav id="menu-tabs" role="tablist" aria-label="選單分頁"></nav>
+        <div id="menu-body" data-tab="status" tabindex="0" role="region" aria-label="選單內容"></div>
+        <footer id="menu-actions"><button id="to-title" type="button">回到標題</button><button id="menu-restart" type="button">重新開始</button></footer>
+      </div>
+    </section>
+    <div id="image-view" hidden><button id="image-close" type="button" aria-label="關閉大圖"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button><img alt=""><figcaption></figcaption></div>
+  </main>
+  <script type="module" src="app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    }
+  </script>
+</body>
+</html>

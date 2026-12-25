@@ -1,0 +1,14 @@
+{
+ "id": "lastbus",
+ "order": 3,
+ "chapter": "第三章",
+ "title": "末班車之後",
+ "player": "蔡孟庭",
+ "phone": {
+  "name": "林承翰",
+  "note": "營運部副理"
+ },
+ "doc": "派車單",
+ "you": "你",
+ "titleArt": "lb-title"
+}

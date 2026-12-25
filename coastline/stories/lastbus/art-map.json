@@ -1,0 +1,226 @@
+{
+ "lb-bus-lot": {
+  "face": null,
+  "focus": 0.36
+ },
+ "lb-station": {
+  "face": null,
+  "focus": 0.36
+ },
+ "lb-bus-in": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-weiliao": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-court": {
+  "face": null,
+  "focus": 0.34
+ },
+ "lb-flat": {
+  "face": null,
+  "focus": 0.36
+ },
+ "lb-storeroom": {
+  "face": null,
+  "focus": 0.36
+ },
+ "lb-interchange": {
+  "face": null,
+  "focus": 0.38
+ },
+ "lb-title": {
+  "face": null,
+  "focus": 0.4
+ },
+ "lb-cyz": {
+  "face": null,
+  "focus": 0.34
+ },
+ "lb-fengzhu": {
+  "face": null,
+  "focus": 0.34
+ },
+ "lb-yujie": {
+  "face": null,
+  "focus": 0.35
+ },
+ "lb-dehe": {
+  "face": null,
+  "focus": 0.35
+ },
+ "lb-jinfa": {
+  "face": null,
+  "focus": 0.34
+ },
+ "lb-jinshu": {
+  "face": null,
+  "focus": 0.35
+ },
+ "lb-liqing": {
+  "face": null,
+  "focus": 0.35
+ },
+ "lb-chenghan": {
+  "face": null,
+  "focus": 0.34
+ },
+ "lb-zhanming": {
+  "face": null,
+  "focus": 0.35
+ },
+ "lb-xiuqin": {
+  "face": null,
+  "focus": 0.34
+ },
+ "lb-shuisheng": {
+  "face": null,
+  "focus": 0.36
+ },
+ "lb-dyke": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-door": {
+  "face": null,
+  "focus": 0.38
+ },
+ "lb-gate": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-shop": {
+  "face": null,
+  "focus": 0.35
+ },
+ "lb-garage": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-rezone": {
+  "face": null,
+  "focus": 0.36
+ },
+ "lb-c-report": {
+  "face": null,
+  "focus": 0.36
+ },
+ "lb-c-log": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-c-phone": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-c-video": {
+  "face": null,
+  "focus": 0.36
+ },
+ "lb-c-key": {
+  "face": null,
+  "focus": 0.38
+ },
+ "lb-c-seat": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-c-list": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-c-photo": {
+  "face": null,
+  "focus": 0.36
+ },
+ "lb-c-idcard": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-c-turtle": {
+  "face": null,
+  "focus": 0.36
+ },
+ "lb-c-cards": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-c-clams": {
+  "face": null,
+  "focus": 0.38
+ },
+ "lb-c-buttons": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-c-sign": {
+  "face": null,
+  "focus": 0.38
+ },
+ "lb-c-quilt": {
+  "face": null,
+  "focus": 0.38
+ },
+ "lb-c-form": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-c-diploma": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-e01-keys": {
+  "face": null,
+  "focus": 0.38
+ },
+ "lb-e02-open": {
+  "face": null,
+  "focus": 0.35
+ },
+ "lb-e03-van": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-e04-typing": {
+  "face": null,
+  "focus": 0.36
+ },
+ "lb-e05-newstop": {
+  "face": null,
+  "focus": 0.36
+ },
+ "lb-e06-swept": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-e07-meters": {
+  "face": null,
+  "focus": 0.35
+ },
+ "lb-e08-collar": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-e09-breakfast": {
+  "face": null,
+  "focus": 0.35
+ },
+ "lb-e10-passenger": {
+  "face": null,
+  "focus": 0.36
+ },
+ "lb-e11-pot": {
+  "face": null,
+  "focus": 0.35
+ },
+ "lb-e12-card": {
+  "face": null,
+  "focus": 0.37
+ },
+ "lb-e13-perfect": {
+  "face": null,
+  "focus": 0.36
+ }
+}

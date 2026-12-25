@@ -1,0 +1,28 @@
+{
+  "sections": [
+    {
+      "title": "製作",
+      "text": "海線 Coastline 版本 1.0.0-rc.1"
+    },
+    {
+      "title": "配樂",
+      "text": "\"On the Shore\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 https://creativecommons.org/licenses/by/4.0/\n\"Comfortable Mystery 3\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 https://creativecommons.org/licenses/by/4.0/\n\"Comfortable Mystery 4\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 https://creativecommons.org/licenses/by/4.0/\n\"Awkward Meeting\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 https://creativecommons.org/licenses/by/4.0/\n\"Heartbreaking\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 https://creativecommons.org/licenses/by/4.0/\n\"Stages of Grief\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 https://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "title": "字型與程式",
+      "text": "Noto Sans TC 與 Noto Serif TC：SIL Open Font License 1.1。\ninkjs：MIT License。"
+    },
+    {
+      "title": "美術",
+      "text": "畫面由生成式 AI 工具製作，經人工挑選與修改。"
+    },
+    {
+      "title": "你的資料",
+      "text": "進度與設定只存在這個瀏覽器裡，沒有帳號、沒有追蹤。自己打字跟角色對話時，如果這個版本有連上對話服務，那句話會傳給 AI 產生回答；請不要輸入真實的個人資料。瀏覽器可能會清除久未使用的網站資料，重要的進度請匯出保存。"
+    },
+    {
+      "title": "授權",
+      "text": "配樂、字型、程式與素材的完整授權清單見 LICENSES.md。"
+    }
+  ]
+}
