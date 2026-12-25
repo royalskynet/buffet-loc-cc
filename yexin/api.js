@@ -28,8 +28,8 @@
     },
     {
       key: 'jiang_yuan',
-      art: { eyeX: 0.703, eyeY: 0.206, crown: 0, chin: 0.415, ar: 0.5625 },
-      stage: { eyeX: 0.51, eyeY: 0.3, crown: 0.188, chin: 0.39, ar: 0.5625 },
+      art: { eyeX: 0.354, eyeY: 0.296, crown: 0.03, chin: 0.52, ar: 0.5625 },
+      stage: { eyeX: 0.468, eyeY: 0.235, crown: 0.074, chin: 0.34, ar: 0.5625 },
       name: '江予安',
       age: 28,
       job: '獸醫師',
