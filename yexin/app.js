@@ -130,7 +130,6 @@
     refocus: false,
     chatStick: false,
     chatJump: false,
-    chatReading: {},
     chatSuggestionOpen: {},
     suggestions: {},
     suggestionPromises: {},
@@ -908,7 +907,6 @@
         { text: '文風與格式', run: () => openStyle(key) },
         { text: '版本', run: () => openVersion(key) },
         { text: '角色書', href: '#/character/' + key },
-        { text: '記憶', href: '#/memory/' + key },
         { text: '心動日記', href: '#/diary/' + key }
       ]);
     });
@@ -947,7 +945,6 @@
   });
   root.addEventListener('resize', () => {
     closeMenu(false);
-    setLift(app.querySelector('.chat-page'));
   });
   root.addEventListener('scroll', () => {
     closeMenu(false);
@@ -962,33 +959,7 @@
     }
   }
 
-  // 手機閱讀狀態：舞台上移到眼睛停在頁首下方約 112px。
-  function setLift(page) {
-    const image = page && page.querySelector('.r2-stage img');
-    if (!image) {
-      return;
-    }
-    const eye = image.offsetTop + image.offsetHeight * Number(image.parentNode.style.getPropertyValue('--eye-y'));
-    page.style.setProperty('--lift', Math.min(0, 112 - eye) + 'px');
-  }
-
-  function setReading(key, scroll, on) {
-    const page = scroll.closest('.chat-page');
-    if (!page || root.matchMedia('(min-width: 1024px)').matches || page.classList.contains('r2-reading') === on) {
-      return;
-    }
-    const keep = scroll.scrollTop;
-    const before = parseFloat(root.getComputedStyle(scroll).paddingTop);
-    page.classList.toggle('r2-reading', on);
-    state.chatReading[key] = on;
-    scroll.scrollTop = on ? Math.max(1, keep + parseFloat(root.getComputedStyle(scroll).paddingTop) - before) : 0;
-  }
-
   function placeChat(key, scroll, before) {
-    const page = scroll.closest('.chat-page');
-    setLift(page);
-    const narrow = !root.matchMedia('(min-width: 1024px)').matches;
-    page.classList.toggle('r2-reading', narrow && Boolean(state.chatReading[key]));
     // 只有開場白時停在開頭，讓玩家從第一行讀起。
     const openingOnly = scroll.dataset.openingOnly === 'true';
     const toBottom = !openingOnly && (!before || (!state.chatHold && (before.atBottom || state.chatStick)));
@@ -998,14 +969,11 @@
     if (state.chatJump) {
       // 新回覆到達：捲到使用者那則訊息，從回覆開頭讀起。
       state.chatJump = false;
-      setReading(key, scroll, true);
       const own = Array.from(scroll.querySelectorAll('.message--user')).pop();
       if (own) {
         scroll.scrollTop += own.getBoundingClientRect().top - scroll.getBoundingClientRect().top
           - parseFloat(root.getComputedStyle(scroll).paddingTop) - 14;
       }
-    } else if (scroll.scrollTop > 24) {
-      setReading(key, scroll, true);
     }
   }
 
@@ -1211,7 +1179,7 @@
       return { name: 'diary', key: parts[1] };
     }
     if (parts[0] === 'memory' && parts[1]) {
-      return { name: 'memory', key: parts[1] };
+      return { name: 'chat', key: parts[1] };
     }
     return { name: 'home' };
   }
@@ -2588,9 +2556,9 @@
       title.appendChild(el('span', 'level-pill', 'Lv.' + affinity.level + ' ' + affinity.title));
     }
     header.appendChild(title);
-    const memory = el('a', 'memory-link', ta(key) + '記得的事');
-    memory.href = '#/memory/' + key;
-    header.appendChild(memory);
+    const diaryLink = el('a', 'memory-link', ta(key) + '的日記');
+    diaryLink.href = '#/diary/' + key;
+    header.appendChild(diaryLink);
     const top = el('div', 'chat-top');
     top.appendChild(header);
     layer.appendChild(top);
@@ -2608,26 +2576,6 @@
     scroll.tabIndex = 0;
     scroll.setAttribute('role', 'region');
     scroll.setAttribute('aria-label', '對話內容');
-    let touchY = 0;
-    scroll.addEventListener('scroll', () => {
-      if (scroll.scrollTop > 24) {
-        setReading(key, scroll, true);
-      }
-    }, { passive: true });
-    // 在最上方再往下拉，回到開場的大圖。
-    scroll.addEventListener('wheel', (event) => {
-      if (event.deltaY < 0 && scroll.scrollTop <= 1) {
-        setReading(key, scroll, false);
-      }
-    }, { passive: true });
-    scroll.addEventListener('touchstart', (event) => {
-      touchY = event.touches[0].clientY;
-    }, { passive: true });
-    scroll.addEventListener('touchmove', (event) => {
-      if (event.touches[0].clientY - touchY > 40 && scroll.scrollTop <= 1) {
-        setReading(key, scroll, false);
-      }
-    }, { passive: true });
     const list = el('div', 'message-list');
     scroll.dataset.openingOnly = String(thread.messages.length === 1 && thread.messages[0].role === 'assistant');
     let latestReplyIndex = -1;
@@ -2999,7 +2947,6 @@
     const pending = { role: 'system', text: ta(key) + '正在想……', kind: 'pending' };
     thread.messages.push(pending);
     state.chatStick = true;
-    state.chatReading[key] = false;
     render();
 
     const onPart = (part) => {
@@ -3070,7 +3017,6 @@
     thread.pending = true;
     thread.messages.push({ role: 'system', text: ta(key) + '正在想……', kind: 'pending' });
     state.chatStick = true;
-    state.chatReading[key] = false;
     render();
     root.api.repair(key, reason).then((response) => {
       old.id = response.id;
