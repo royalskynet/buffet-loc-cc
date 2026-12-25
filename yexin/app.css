@@ -2551,9 +2551,9 @@ body::after {
 .r2-card { position: relative; display: block; overflow: hidden; aspect-ratio: 3 / 4; border-radius: 8px; background: var(--tone-deep); isolation: isolate; }
 .r2-cast > li:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
 .r2-cast > li:first-child:nth-last-child(odd) .r2-card { aspect-ratio: 366 / 348; }
-.r2-cast > li:first-child:nth-last-child(odd) .r2-art { --head: 0.56; --ty: 0.29; }
+.r2-cast > li:first-child:nth-last-child(odd) .r2-art { --head: 0.4; --ty: 0.24; }
 .r2-cast > li:first-child:nth-last-child(odd) .r2-name { font-size: 28px; }
-.r2-card .r2-art { --head: 0.56; --ty: 0.31; transition: transform 0.9s var(--ease); }
+.r2-card .r2-art { --head: 0.38; --ty: 0.24; transition: transform 0.9s var(--ease); }
 .r2-card::after, .r2-place::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(240, 234, 226, 0.07); pointer-events: none; }
 /* 漸層往上多鋪 --fade，但不算進文字框，外框只量得到字 */
 .r2-cap { --fade: 56px; position: absolute; inset: auto 0 0; z-index: 0; padding: 0 12px 12px; }
@@ -2590,7 +2590,7 @@ body::after {
 .r2-place { position: relative; display: block; height: 168px; overflow: hidden; border-radius: 8px; background: var(--tone-deep); isolation: isolate; }
 .r2-rank li:first-child .r2-place { height: 256px; }
 .r2-place .r2-art { inset: 0 0 0 auto; width: 66%; --tx: 0.56; --ty: 0.3; --head: 0.84; --m: linear-gradient(to right, transparent, rgba(0, 0, 0, 0.12) 14%, rgba(0, 0, 0, 0.5) 30%, rgba(0, 0, 0, 0.88) 45%, #000 56%); -webkit-mask-image: var(--m); mask-image: var(--m); transition: transform 0.9s var(--ease); transform-origin: 60% 40%; }
-.r2-rank li:first-child .r2-art { width: 78%; --head: 0.74; --ty: 0.44; }
+.r2-rank li:first-child .r2-art { width: 78%; --head: 0.6; --ty: 0.36; }
 @media (hover: hover) { .r2-place:hover .r2-art { transform: scale(1.03); } }
 .r2-rank.r2-only .r2-place { height: clamp(168px, calc((100dvh - 188px) * 0.28), 230px); }
 .r2-rank.r2-only li:first-child .r2-place { height: clamp(256px, calc((100dvh - 188px) * 0.42), 360px); }
@@ -2605,7 +2605,10 @@ body::after {
 .r2-row { display: grid; grid-template-columns: 34px 60px minmax(0, 1fr) auto; gap: 12px; align-items: center; height: 92px; border-bottom: 1px solid var(--hair); }
 .r2-row .r2-num { font-size: 20px; text-align: center; color: var(--ink-2); }
 .r2-thumb { position: relative; height: 80px; border-radius: 4px; overflow: hidden; }
-.r2-thumb .r2-art { --head: 0.62; --ty: 0.42; }
+.r2-thumb .r2-art { --head: 0.46; --ty: 0.34; }
+.chat-list-card { grid-template-columns: 60px minmax(0, 1fr) auto; gap: 14px; }
+.chat-list-card .avatar { position: relative; width: 60px; height: 60px; }
+.chat-list-card .avatar .r2-art { --head: 0.52; --ty: 0.36; }
 .r2-row .r2-txt { min-width: 0; }
 .r2-row .r2-name { font-size: 17px; }
 .r2-row .r2-line { font-size: 13px; line-height: 1.5; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2702,7 +2705,7 @@ body::after {
   .r2-cast, .r2-cast[data-density="few"] { grid-template-columns: repeat(3, 1fr); }
   .r2-cast > li:first-child:nth-last-child(odd) { grid-column: auto; }
   .r2-cast > li:first-child:nth-last-child(odd) .r2-card { aspect-ratio: 3 / 4; }
-  .r2-cast > li:first-child:nth-last-child(odd) .r2-art { --head: 0.56; --ty: 0.34; }
+  .r2-cast > li:first-child:nth-last-child(odd) .r2-art { --head: 0.4; --ty: 0.26; }
   .r2-cast > li:first-child:nth-last-child(odd) .r2-name { font-size: 19px; }
   .r2-first { display: grid; grid-template-columns: 38% 1fr; }
   .r2-pic { height: auto; min-height: 220px; }
@@ -2721,7 +2724,7 @@ body::after {
   .r2-home, .r2-ranking { padding-bottom: 32px; }
   .r2-cast[data-density="trio"] { grid-template-columns: repeat(var(--n, 3), 1fr); }
   .r2-cast[data-density="trio"] > li:nth-child(n) .r2-card { aspect-ratio: auto; height: clamp(500px, calc(100dvh - 150px), 780px); }
-  .r2-cast[data-density="trio"] > li:nth-child(n) .r2-art { --head: 0.42; --ty: 0.31; }
+  .r2-cast[data-density="trio"] > li:nth-child(n) .r2-art { --head: 0.36; --ty: 0.25; }
   .r2-cast[data-density="trio"] .r2-cap { --fade: 120px; padding: 0 24px 24px; }
   .r2-cast[data-density="trio"] > li:nth-child(n) .r2-name { font-size: 34px; }
   .r2-cast[data-density="trio"] .r2-card .r2-id { display: block; margin-top: 2px; font-size: 14px; }

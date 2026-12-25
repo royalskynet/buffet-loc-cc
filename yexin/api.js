@@ -53,7 +53,7 @@
     {
       key: 'shen_yan',
       art: { eyeX: 0.353, eyeY: 0.278, crown: 0.01, chin: 0.518, ar: 0.5625 },
-      stage: { eyeX: 0.324, eyeY: 0.377, crown: 0.109, chin: 0.584, ar: 0.5625 },
+      stage: { eyeX: 0.645, eyeY: 0.252, crown: 0.129, chin: 0.404, ar: 0.5625 },
       name: "沈硯",
       age: 32,
       job: "古籍修復師",
@@ -65,7 +65,7 @@
     {
       key: 'han_su',
       art: { eyeX: 0.674, eyeY: 0.385, crown: 0.131, chin: 0.593, ar: 0.5625 },
-      stage: { eyeX: 0.35, eyeY: 0.36, crown: 0.12, chin: 0.513, ar: 0.5625 },
+      stage: { eyeX: 0.532, eyeY: 0.311, crown: 0.158, chin: 0.423, ar: 0.5625 },
       name: "韓宿",
       age: 34,
       job: "雁迴驛驛丞，前起居郎",
