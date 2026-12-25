@@ -53,6 +53,11 @@ export function markSeenArt(key) {
   }
 }
 
+// 解鎖句可以是一句或一組；回傳這行真的命中的那一句
+function matchedPhrase(when, text) {
+  return [when].flat().find((phrase) => phrase && text.includes(phrase)) || '';
+}
+
 export function createCasebook(data) {
   const clueIds = [];
   const factMap = {};
@@ -93,15 +98,16 @@ export function createCasebook(data) {
     const text = String(line || '');
     const found = [];
     for (const clue of data.clues || []) {
-      if (!clueIds.includes(clue.id) && clue.when && text.includes(clue.when)) {
+      const phrase = clueIds.includes(clue.id) ? '' : matchedPhrase(clue.when, text);
+      if (phrase) {
         clueIds.unshift(clue.id);
-        if (!forgotten.has(clue.id)) found.push(clue);
+        if (!forgotten.has(clue.id)) found.push({ ...clue, when: phrase });
       }
     }
     for (const person of data.people || []) {
       const list = factMap[person.id] || [];
       (person.facts || []).forEach((fact, index) => {
-        if (!list.includes(index) && fact.when && text.includes(fact.when)) list.push(index);
+        if (!list.includes(index) && matchedPhrase(fact.when, text)) list.push(index);
       });
       if (list.length) factMap[person.id] = list;
     }
