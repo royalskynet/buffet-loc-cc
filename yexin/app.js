@@ -12,23 +12,53 @@
       }
     }
 
-    while (cursor < source.length) {
-      const open = source.indexOf('「', cursor);
-      if (open === -1) {
-        push('narration', source.slice(cursor));
-        break;
+    // 找最外層的收尾」；巢狀沒收齊時退回第一個」。
+    function closeOf(open) {
+      let depth = 0;
+      for (let i = open; i < source.length; i += 1) {
+        if (source[i] === '「') {
+          depth += 1;
+        } else if (source[i] === '」') {
+          depth -= 1;
+          if (depth === 0) {
+            return i;
+          }
+        }
       }
-
-      const close = source.indexOf('」', open + 1);
-      if (close === -1) {
-        push('narration', source.slice(cursor));
-        break;
-      }
-
-      push('narration', source.slice(cursor, open));
-      push('dialogue', source.slice(open, close + 1));
-      cursor = close + 1;
+      return source.indexOf('」', open + 1);
     }
+
+    function isDialogue(open, close) {
+      const last = source[close - 1] === '』' ? source[close - 2] : source[close - 1];
+      if ('。！？!?…—～~，'.includes(last)) {
+        return true;
+      }
+      const lineStart = source.lastIndexOf('\n', open) + 1;
+      const lineEnd = source.indexOf('\n', close);
+      const line = source.slice(lineStart, lineEnd === -1 ? source.length : lineEnd);
+      return line.trim() === source.slice(open, close + 1);
+    }
+
+    let search = 0;
+    while (search < source.length) {
+      const open = source.indexOf('「', search);
+      if (open === -1) {
+        break;
+      }
+
+      const close = closeOf(open);
+      if (close === -1) {
+        break;
+      }
+
+      if (isDialogue(open, close)) {
+        push('narration', source.slice(cursor, open));
+        push('dialogue', source.slice(open, close + 1));
+        cursor = close + 1;
+      }
+      search = close + 1;
+    }
+    push('narration', source.slice(cursor));
 
     return parts;
   }
@@ -66,6 +96,7 @@
   const announcer = doc.getElementById('announcer');
   const svgNs = 'http:' + '//www.w3.org/2000/svg';
   const draftKey = 'aic-web-ui.create-draft.v1';
+  const cardKey = 'aic-web-ui.create-card.v1';
   const settingsKey = 'aic-web-ui.settings.v1';
   const settings = readSettings();
   const personaKey = 'aic-web-ui.persona.v1';
@@ -124,6 +155,9 @@
     walletTab: 'spent',
     rewardTab: 'daily',
     createStep: 0,
+    createCard: null,
+    changelog: null,
+    scorecard: null,
     draftClearAsk: false,
     draftCleared: false,
     wallet: null
@@ -298,6 +332,10 @@
     const slot = half ? key + '-stage' : key;
     const wrapper = el('div', 'portrait portrait--' + key);
     wrapper.appendChild(el('span', 'portrait-initial', character.name.slice(0, 1)));
+    if (character.custom) {
+      wrapper.classList.add('portrait--custom', 'portrait--missing');
+      return wrapper;
+    }
     if (state.artStatus[slot] === 'missing') {
       wrapper.classList.add('portrait--missing');
       return wrapper;
@@ -328,6 +366,10 @@
   // 眼線對齊裁切：五個數字跟著角色資料走，版位的值留在 CSS。
   function r2Art(character, lazy, half) {
     const art = el('div', 'r2-art');
+    if (character.custom) {
+      art.appendChild(el('span', 'custom-initial', character.name.slice(0, 1)));
+      return art;
+    }
     const crop = half ? character.stage : character.art;
     const names = { eyeX: '--eye-x', eyeY: '--eye-y', crown: '--crown', chin: '--chin', ar: '--ar' };
     Object.keys(names).forEach((name) => art.style.setProperty(names[name], String(crop[name])));
@@ -543,8 +585,8 @@
     const own = asObject(stored.byCharacter)[key];
     const current = asObject(own || stored.shared);
     openDialog('主控設定', (body) => {
-      body.appendChild(el('p', 'form-note', live ? '他會參考這份設定。所有角色共用。'
-        : '內測版先存在這台裝置。接上真的 AI 後，他才會照這份設定認識妳。'));
+      body.appendChild(el('p', 'form-note', live ? ta(key) + '會參考這份設定。所有角色共用。'
+        : '內測版先存在這台裝置。接上真的 AI 後，' + ta(key) + '才會照這份設定認識妳。'));
       const field = (label, id, input, max, value) => {
         const wrap = el('div', 'field');
         const labelRow = el('label', 'field-label', label);
@@ -614,6 +656,101 @@
           showToast(ok ? '已儲存' : '無法寫入這台裝置，只在這次瀏覽有效');
         }]
       ]);
+    });
+  }
+
+  function openStyle(key) {
+    openDialog('文風與格式', (body) => {
+      body.appendChild(el('p', 'form-note', '只影響寫法；' + ta(key) + '的底線、記憶與關係階段不會因此改變。'));
+      const wrap = el('div', 'field');
+      const label = el('label', 'field-label', '字數、格式、狀態欄、內心獨白、要不要代寫台詞');
+      label.setAttribute('for', 'style-text');
+      const input = el('textarea', 'textarea');
+      input.id = 'style-text';
+      input.maxLength = 300;
+      wrap.appendChild(label);
+      wrap.appendChild(input);
+      body.appendChild(wrap);
+      const presets = el('div', 'style-presets');
+      body.appendChild(presets);
+      let loaded = false;
+      root.api.stylePresets().then((list) => list.forEach((preset) => {
+        const button = el('button', 'secondary-button', preset.label);
+        button.type = 'button';
+        button.addEventListener('click', () => {
+          const now = input.value.trim();
+          if (!loaded) {
+            showToast('舊設定還在載入，請稍候');
+          } else if (now.includes(preset.text)) {
+            showToast('已經加過了');
+          } else if ((now + '\n' + preset.text).length > input.maxLength) {
+            showToast('超過 300 字，請先刪短');
+          } else {
+            input.value = now ? now + '\n' + preset.text : preset.text;
+          }
+        });
+        presets.appendChild(button);
+      }), () => {});
+      dialogActions(body, [
+        ['取消', 'secondary-button', () => closeDialog(true)],
+        ['儲存', 'primary-button', () => {
+          // 舊設定還沒讀到前不存，免得用空白蓋掉。
+          if (!loaded) {
+            return;
+          }
+          root.api.saveStyle(key, input.value.trim()).then(() => {
+            closeDialog(true);
+            showToast('已儲存');
+          }, (error) => showToast(error.message));
+        }]
+      ]);
+      root.api.style(key).then((data) => {
+        input.value = data.text || '';
+        loaded = true;
+      }, (error) => showToast(error.message));
+    });
+  }
+
+  function openVersion(key) {
+    openDialog('版本', (body) => {
+      const close = () => dialogActions(body, [['關閉', 'secondary-button', () => closeDialog(true)]]);
+      const draw = (data) => {
+        // 回應回來時對話框可能已經關掉。
+        if (!body.isConnected) {
+          return;
+        }
+        body.replaceChildren();
+        [['這段對話目前使用', data.pinned], ['最新版本', data.current]].forEach(([title, info]) => {
+          const card = el('div', 'memory-card');
+          card.appendChild(el('h3', '', title));
+          card.appendChild(el('p', '', '模型：' + info.chat_model));
+          card.appendChild(el('p', '', '規則：' + info.rules));
+          body.appendChild(card);
+        });
+        const mode = el('p', 'form-note mode-note');
+        body.appendChild(mode);
+        root.api.mode(key).then((info) => {
+          mode.textContent = info.text;
+          mode.hidden = !info.text;
+        }, () => mode.remove());
+        if (data.upgradable) {
+          body.appendChild(el('p', 'form-note', '不升級就維持原本的模型與規則。'));
+          dialogActions(body, [['升級到新版', 'primary-button', () => {
+            root.api.upgradeVersion(key).then(draw, (error) => showToast(error.message));
+          }]]);
+        } else {
+          body.appendChild(el('p', 'form-note', '已經是最新版'));
+        }
+        close();
+        focusDialog();
+      };
+      body.appendChild(el('p', 'form-note', '載入中…'));
+      close();
+      root.api.version(key).then(draw, (error) => {
+        if (body.isConnected) {
+          body.firstElementChild.textContent = error.message;
+        }
+      });
     });
   }
 
@@ -711,6 +848,8 @@
         { text: '回溯', disabled: () => state.chatThreads[key].pending, run: () => openRewind(key) },
         { text: '主控設定', run: () => openPersona(key) },
         { text: '收藏夾', run: () => openSavedReplies(key) },
+        { text: '文風與格式', run: () => openStyle(key) },
+        { text: '版本', run: () => openVersion(key) },
         { text: '角色書', href: '#/character/' + key },
         { text: '記憶', href: '#/memory/' + key },
         { text: '心動日記', href: '#/diary/' + key }
@@ -800,9 +939,10 @@
     page.classList.toggle('r2-reading', narrow && Boolean(state.chatReading[key]));
     // 只有開場白時停在開頭，讓玩家從第一行讀起。
     const openingOnly = scroll.dataset.openingOnly === 'true';
-    const toBottom = !openingOnly && (!before || before.atBottom || state.chatStick);
+    const toBottom = !openingOnly && (!before || (!state.chatHold && (before.atBottom || state.chatStick)));
     scroll.scrollTop = toBottom ? scroll.scrollHeight : (before ? before.top : 0);
     state.chatStick = false;
+    state.chatHold = false;
     if (state.chatJump) {
       // 新回覆到達：捲到使用者那則訊息，從回覆開頭讀起。
       state.chatJump = false;
@@ -821,11 +961,45 @@
     return (state.cast || []).find((character) => character.key === key) || null;
   }
 
+  // 介面提到角色時用的代稱。
+  function ta(key) {
+    const character = findCharacter(key);
+    return character && character.gender === '女性' ? '她' : '他';
+  }
+
+  // 自訂角色沒有立繪與標籤，補齊畫面需要的欄位。
+  function customCharacter(item) {
+    return {
+      key: item.key,
+      custom: true,
+      name: item.name,
+      gender: item.gender,
+      age: item.age,
+      job: item.job || '',
+      opening: item.opening || '',
+      tagline: item.intro || '',
+      identity: [item.job, item.age + '歲'].filter(Boolean).join('・'),
+      tags: Array.isArray(item.tags) ? item.tags : [],
+      hearts: 0,
+      comments: 0,
+      textCost: 5
+    };
+  }
+
   function ensureCast() {
     if (!state.castPromise) {
-      state.castPromise = root.api.cast().then((cast) => {
-        state.cast = cast;
-        return cast;
+      let missingOwn = false;
+      const own = live ? root.api.myCharacters().catch(() => {
+        missingOwn = true;
+        return [];
+      }) : Promise.resolve([]);
+      state.castPromise = Promise.all([root.api.cast(), own]).then(([cast, mine]) => {
+        state.cast = cast.concat(mine.map(customCharacter));
+        // 自訂角色沒讀到時，下次換頁再讀一次。
+        if (missingOwn) {
+          state.castPromise = null;
+        }
+        return state.cast;
       }, (error) => {
         state.castPromise = null;
         throw error;
@@ -920,6 +1094,8 @@
   function forgetCached() {
     state.memoryData = {};
     state.memoryPromises = {};
+    state.diaryData = {};
+    state.diaryPromises = {};
     state.affinityData = {};
     state.affinityPromises = {};
     state.wallet = null;
@@ -948,6 +1124,9 @@
     }
     if (parts[0] === 'create') {
       return { name: 'create' };
+    }
+    if (parts[0] === 'changelog') {
+      return { name: 'changelog' };
     }
     if (parts[0] === 'me') {
       return { name: 'me' };
@@ -1033,6 +1212,19 @@
       }
       if (route.name === 'memory') {
         tasks.push(ensureKeyedData('memory', route.key));
+      }
+      if (route.name === 'changelog') {
+        // 兩個檔各自失敗，不擋住另一區。
+        tasks.push(root.api.changelog().then((data) => {
+          state.changelog = data;
+        }, () => {
+          state.changelog = null;
+        }));
+        tasks.push(root.api.scorecard().then((data) => {
+          state.scorecard = data;
+        }, () => {
+          state.scorecard = null;
+        }));
       }
       return Promise.all(tasks);
     });
@@ -1168,6 +1360,8 @@
       renderCreate();
     } else if (route.name === 'me') {
       renderMe();
+    } else if (route.name === 'changelog') {
+      renderChangelog();
     } else if (route.name === 'character') {
       renderCharacter(route.key);
     } else if (route.name === 'ranking') {
@@ -1332,6 +1526,10 @@
   }
 
   function sceneImage(key, className) {
+    const character = findCharacter(key);
+    if (character && character.custom) {
+      return el('span', 'custom-initial', character.name.slice(0, 1));
+    }
     const image = el('img', className);
     image.alt = '';
     image.loading = 'lazy';
@@ -1413,9 +1611,9 @@
     if (state.menuOpen) {
       const panel = el('div', 'utility-panel');
       panel.appendChild(el('strong', '', '內測選單'));
-      panel.appendChild(el('p', '', '三位首發角色已開放。配樂、語音與正式儲值尚未開放。'));
+      panel.appendChild(el('p', '', '六位角色已開放。配樂、語音與正式儲值尚未開放。'));
       (state.cast || []).forEach((character) => {
-        const diaryLink = el('a', 'text-link', '查看' + character.name + '的上鎖日記');
+        const diaryLink = el('a', 'text-link', '查看' + character.name + (root.COMPANION_LIVE ? '的日記' : '的上鎖日記'));
         diaryLink.href = '#/diary/' + character.key;
         panel.appendChild(diaryLink);
       });
@@ -1494,7 +1692,7 @@
   }
 
   function appendFirstLines(page) {
-    page.appendChild(el('h2', 'r2-heading', '他的第一句話'));
+    page.appendChild(el('h2', 'r2-heading', '第一句話'));
     const list = el('div', 'r2-firsts');
     (state.cast || []).slice(0, 6).forEach((character) => {
       const card = el('a', 'r2-first');
@@ -1571,10 +1769,15 @@
     page.appendChild(shelf);
   }
 
+  // 開站角色照指定順序排前面，自訂角色接在後面，不會被排序吃掉。
+  function reorder(cast, first) {
+    return first.map((index) => cast[index]).concat(cast.slice(3)).filter(Boolean);
+  }
+
   function homeOrder() {
     const cast = state.cast || [];
     if (state.homeTab === 'explore') {
-      return [cast[2], cast[0], cast[1]].filter(Boolean);
+      return reorder(cast, [2, 0, 1]);
     }
     return cast;
   }
@@ -1593,10 +1796,10 @@
   function miniOrder() {
     const cast = state.cast || [];
     if (state.homeSegment === 'following') {
-      return [cast[1], cast[2], cast[0]].filter(Boolean);
+      return reorder(cast, [1, 2, 0]);
     }
     if (state.homeSegment === 'creators') {
-      return [cast[2], cast[0], cast[1]].filter(Boolean);
+      return reorder(cast, [2, 0, 1]);
     }
     return cast;
   }
@@ -1832,7 +2035,7 @@
 
     (state.collections || []).forEach((collection, index) => {
       const block = el('section', 'collection-block');
-      const banner = sceneBlock('collection-cover', ['lu_chengyuan', 'gu_yelan'][index % 2]);
+      const banner = sceneBlock('collection-cover', ['lu_chengyuan', 'gu_yelan', 'song_zhiwei'][index % 3]);
       banner.appendChild(el('h2', 'collection-title', collection.title));
       block.appendChild(banner);
       block.appendChild(el('p', 'collection-intro', collection.intro));
@@ -1935,11 +2138,68 @@
     });
     panels[0].appendChild(imageLabel);
 
+    const cardInput = doc.createElement('input');
+    cardInput.type = 'file';
+    cardInput.accept = '.json';
+    cardInput.hidden = true;
+    const cardButton = el('button', 'secondary-button', '匯入角色卡');
+    cardButton.type = 'button';
+    cardButton.addEventListener('click', () => cardInput.click());
+    if (!state.createCard) {
+      try {
+        const kept = JSON.parse(root.localStorage.getItem(cardKey) || 'null');
+        state.createCard = kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : null;
+      } catch (error) {
+        state.createCard = null;
+      }
+    }
+    const cardNote = el('p', 'form-note', state.createCard ? '已匯入角色卡' : '可匯入 JSON 角色卡');
+    cardNote.setAttribute('aria-live', 'polite');
+    cardInput.addEventListener('change', () => {
+      const file = cardInput.files && cardInput.files[0];
+      if (!file) {
+        return;
+      }
+      const reader = new root.FileReader();
+      const fail = () => {
+        cardNote.textContent = '讀不到角色卡：請選擇合法的 JSON 檔。';
+        announce(cardNote.textContent);
+      };
+      reader.addEventListener('error', fail);
+      reader.addEventListener('load', () => {
+        let card;
+        try {
+          card = JSON.parse(reader.result);
+        } catch (error) {
+          fail();
+          return;
+        }
+        if (!card || typeof card !== 'object' || Array.isArray(card)) {
+          fail();
+          return;
+        }
+        state.createCard = card;
+        try {
+          root.localStorage.setItem(cardKey, JSON.stringify(card));
+        } catch (error) {
+          // 存不下（卡太大或瀏覽器擋）就只留在這次頁面，不影響建立。
+        }
+        fillFromCard(asObject(card.data || card));
+        cardNote.textContent = '已匯入角色卡：' + file.name;
+        saveLocalDraft();
+      });
+      reader.readAsText(file);
+      cardInput.value = '';
+    });
+    panels[0].appendChild(cardButton);
+    panels[0].appendChild(cardInput);
+    panels[0].appendChild(cardNote);
+
     const fields = {};
     fields.nickname = countedInput('角色暱稱', 'nickname', 15, draft.nickname || '', true);
     fields.job = countedInput('職業／身份', 'job', 30, draft.job || '', true);
     fields.intro = countedTextarea('公開簡介', 'intro', 200, draft.intro || '', true, false);
-    fields.setting = countedTextarea('設定', 'setting', 30000, draft.setting || '', false, true);
+    fields.setting = countedTextarea('設定', 'setting', live ? 2000 : 30000, draft.setting || '', false, true);
     fields.core = countedTextarea('性格基石', 'core', 1000, draft.core || '', false, false);
     ['nickname', 'job', 'intro', 'setting', 'core'].forEach((key) => {
       panels[0].appendChild(fields[key].wrap);
@@ -1960,9 +2220,12 @@
     panels[1].appendChild(fields.examples.wrap);
 
     fields.boundary = countedTextarea('底線', 'boundary', 1000, draft.boundary || '', false, false);
-    addFieldNote(fields.boundary, '他絕不會做的事');
+    addFieldNote(fields.boundary, '角色絕不會做的事');
     fields.hidden = countedTextarea('隱藏劇情', 'hidden', 3000, draft.hidden || '', false, true);
     addFieldNote(fields.hidden, '玩家聊到才會揭開');
+    if (live) {
+      [fields.core, fields.examples, fields.boundary].forEach((field) => addFieldNote(field, '一行一項，最多 10 項，每項最多 200 字'));
+    }
     panels[2].appendChild(fields.boundary.wrap);
     panels[2].appendChild(fields.hidden.wrap);
 
@@ -2006,13 +2269,13 @@
         }
       });
       previous.hidden = index === 0;
-      next.textContent = index === panels.length - 1 ? '完成草稿' : '下一步';
+      next.textContent = index === panels.length - 1 ? (live ? '完成' : '完成草稿') : '下一步';
       alert.textContent = '';
     }
 
     function firstStepError() {
       if (!(Number(age.value) >= 18)) {
-        return { message: '角色必須年滿 18 歲', input: age };
+        return { message: '角色必須年滿 18 歲。', input: age };
       }
       const missing = ['nickname', 'job', 'intro'].find((key) => !fields[key].input.value.trim());
       return missing ? { message: '請填寫角色暱稱、職業／身份與公開簡介', input: fields[missing].input } : null;
@@ -2036,9 +2299,73 @@
         goToStep(state.createStep + 1);
         return;
       }
+      if (live) {
+        submitCharacter();
+        return;
+      }
       status.textContent = writeCreateDraft(collectForm()) ? '草稿已存在這台裝置' : '暫存失敗：瀏覽器無法寫入本機儲存。';
     });
     showStep(state.createStep);
+
+    // 角色卡只補還沒填的欄位。
+    function fillFromCard(data) {
+      [['nickname', data.name], ['intro', data.description], ['setting', data.description], ['opening', data.first_mes]].forEach(([name, value]) => {
+        const field = fields[name];
+        if (typeof value === 'string' && !field.input.value.trim()) {
+          field.input.value = Array.from(value).slice(0, field.max).join('');
+        }
+      });
+    }
+
+    function submitCharacter() {
+      // 草稿可能在年齡改小後直接停在最後一步，送出前再擋一次。
+      const invalid = firstStepError();
+      if (invalid) {
+        goToStep(0);
+        alert.textContent = invalid.message;
+        invalid.input.focus();
+        return;
+      }
+      const lines = (name) => fields[name].input.value.split('\n').map((line) => line.trim()).filter(Boolean);
+      const data = {
+        name: fields.nickname.input.value.trim(),
+        age: Number(age.value),
+        job: fields.job.input.value.trim(),
+        traits: lines('core'),
+        limits: lines('boundary'),
+        voice: lines('examples'),
+        world: fields.setting.input.value.trim(),
+        opening: fields.opening.input.value.trim(),
+        intro: fields.intro.input.value.trim(),
+        hidden: fields.hidden.input.value.trim(),
+        tags: fields.tags.input.value.split(/[\s,，、#]+/).map((tag) => tag.trim().slice(0, 12)).filter(Boolean).slice(0, 5),
+        gender: gender.value
+      };
+      if (state.createCard) {
+        data.card = state.createCard;
+      }
+      next.disabled = true;
+      alert.textContent = '';
+      status.textContent = '建立中…';
+      root.api.createCharacter(data).then((made) => {
+        state.createCard = null;
+        state.createStep = 0;
+        try {
+          root.localStorage.removeItem(draftKey);
+          root.localStorage.removeItem(cardKey);
+        } catch (error) {
+          // 草稿清不掉不影響已建立的角色。
+        }
+        // 清單要重讀，新角色的聊天頁才找得到。
+        state.castPromise = null;
+        root.location.hash = '#/chat/' + made.key;
+      }, (error) => {
+        next.disabled = false;
+        status.textContent = '';
+        alert.textContent = error.message;
+        announce(error.message);
+      });
+    }
 
     function collectForm() {
       const data = {
@@ -2192,7 +2519,9 @@
     page.dataset.page = 'chat';
     page.dataset.textSize = settings.textSize;
 
-    const waiting = thread.messages.find((message) => message.kind === 'pending');
+    const pending = thread.messages.find((message) => message.kind === 'pending');
+    // 收到開頭段後就離開等待畫面，照一般回覆排版。
+    const waiting = pending && !pending.partial ? pending : null;
     page.dataset.tone = key;
     const light = el('div', 'r2-light');
     light.setAttribute('aria-hidden', 'true');
@@ -2216,7 +2545,7 @@
       title.appendChild(el('span', 'level-pill', 'Lv.' + affinity.level + ' ' + affinity.title));
     }
     header.appendChild(title);
-    const memory = el('a', 'memory-link', '他記得的事');
+    const memory = el('a', 'memory-link', ta(key) + '記得的事');
     memory.href = '#/memory/' + key;
     header.appendChild(memory);
     const top = el('div', 'chat-top');
@@ -2274,7 +2603,7 @@
     // 等待時只留妳剛送出的那一則。
     const own = thread.messages.filter((message) => message.role === 'user').pop();
     thread.messages.forEach((message, index) => {
-      if (message === waiting) {
+      if (message === pending) {
         return;
       }
       const bubble = chatMessageNode(key, character, thread, message, index === latestReplyIndex);
@@ -2286,6 +2615,14 @@
       list.appendChild(bubble);
     });
     thread.fresh = null;
+    if (pending && pending.partial) {
+      list.appendChild(chatMessageNode(key, character, thread,
+        { role: 'assistant', kind: 'partial', text: pending.partial }, false));
+      const typing = el('p', 'reply-typing');
+      typing.setAttribute('role', 'status');
+      typing.appendChild(el('span', 'thinking', pending.text));
+      list.appendChild(typing);
+    }
     scroll.appendChild(list);
     if (waiting) {
       scroll.appendChild(waitPanel(thread, waiting));
@@ -2404,7 +2741,7 @@
       const turn = Math.floor(elapsed / 6000);
       if (replay && turn !== shown) {
         shown = turn;
-        replay.replaceChildren(el('small', '', '他說過'), el('q', '', lines[turn % lines.length]));
+        replay.replaceChildren(el('small', '', '說過的話'), el('q', '', lines[turn % lines.length]));
       }
       const next = 6000 - (elapsed % 6000);
       waitTimer = root.setTimeout(tick, elapsed < 20000 ? Math.min(next, 20000 - elapsed) : next);
@@ -2474,7 +2811,23 @@
     return state.chatDrafts[key] || '';
   }
 
+  function crisisCard(text, kind) {
+    const card = el('article', 'message');
+    card.classList.add('crisis-card');
+    card.appendChild(el('p', 'crisis-text', text));
+    // 未成年提示用同一種卡片，但不放求助電話。
+    (kind === 'underage' ? [] : [['tel:1925', '撥 1925 安心專線'], ['tel:119', '撥 119']]).forEach(([href, label]) => {
+      const link = el('a', 'crisis-call', label);
+      link.href = href;
+      card.appendChild(link);
+    });
+    return card;
+  }
+
   function chatMessageNode(key, character, thread, message, isLatestReply) {
+    if (message.kind === 'crisis' || message.kind === 'underage') {
+      return crisisCard(message.text, message.kind);
+    }
     const roleClass = message.role === 'user' ? 'message--user' : message.role === 'system' ? 'message--system' : 'message--assistant';
     const bubble = el('article', 'message ' + roleClass);
     if (message.role === 'assistant') {
@@ -2496,7 +2849,7 @@
       }
     }
 
-    if (message.role === 'assistant') {
+    if (message.role === 'assistant' && message.kind !== 'partial') {
       const copyRow = el('div', 'copy-row');
       copyRow.appendChild(copyButton(message.text));
       copyRow.appendChild(saveButton(key, message.text));
@@ -2528,15 +2881,15 @@
     const rewriteCost = Math.ceil((character ? character.textCost : 1) / 2);
     const options = [
       ['memory', '忘記或記錯　免費'],
-      ['persona', '不像他　免費'],
+      ['persona', '不像' + ta(key) + '　免費'],
       ['broken', '斷掉、亂碼、太短　免費'],
-      ['image', '圖片不像他　免費'],
+      ['image', '圖片不像' + ta(key) + '　免費'],
       ['rewrite', '只想換個說法 ' + rewriteCost + ' 點']
     ];
     if (live) {
       options.splice(0, options.length,
         ['forgot', '忘記或記錯\u3000免費'],
-        ['persona', '不像他\u3000免費'],
+        ['persona', '不像' + ta(key) + '\u3000免費'],
         ['error', '斷掉、亂碼、太短\u3000免費']);
     }
     let selected = options[0][1];
@@ -2619,7 +2972,7 @@
     return response.cost ? response.cost + ' 點' : '免費';
   }
 
-  function settleThread(key, thread) {
+  function settleThread(key, thread, streamed) {
     removePending(thread);
     thread.pending = false;
     if (live) {
@@ -2628,6 +2981,8 @@
     const route = routeInfo();
     if ((route.name === 'chat' && route.key === key) || (live && route.name === 'feed')) {
       state.chatJump = route.name === 'chat' && Boolean(thread.fresh);
+      // 開頭段已經在畫面上：接上後文時停在原位。
+      state.chatHold = route.name === 'chat' && Boolean(streamed);
       render();
     }
   }
@@ -2638,12 +2993,36 @@
     const own = thread.messages[thread.messages.length - 1];
     thread.pending = true;
     thread.pendingSince = Date.now();
-    thread.messages.push({ role: 'system', text: '他正在想……', kind: 'pending' });
+    const pending = { role: 'system', text: ta(key) + '正在想……', kind: 'pending' };
+    thread.messages.push(pending);
     state.chatStick = true;
     state.chatReading[key] = false;
     render();
 
-    root.api.send(key, text).then((response) => {
+    const onPart = (part) => {
+      // 斷線重試可能再收到一次開頭段。
+      if (pending.partial || thread.messages.indexOf(pending) === -1) {
+        return;
+      }
+      pending.partial = part;
+      const route = routeInfo();
+      if (route.name === 'chat' && route.key === key) {
+        state.chatJump = true;
+        render();
+      }
+    };
+
+    root.api.send(key, text, onPart).then((response) => {
+      // 求助卡不是角色的台詞：後端沒存這句、沒扣點，也不播進場動畫。
+      if (response.kind === 'crisis' || response.kind === 'underage') {
+        thread.messages.push({ role: 'system', kind: response.kind, text: response.text });
+        thread.lastCost = '';
+        thread.fresh = null;
+        state.chatStick = true;
+        announce(response.text);
+        settleThread(key, thread);
+        return;
+      }
       const reply = { role: 'assistant', text: response.text, kind: 'normal' };
       if (live) {
         own.id = response.player_id;
@@ -2652,9 +3031,17 @@
         thread.lastCost = reply.costLabel;
       }
       thread.messages.push(reply);
-      thread.fresh = reply;
-      announce(response.text);
-      settleThread(key, thread);
+      // 分段顯示過的回覆不再播進場動畫，開頭段才不會閃。
+      thread.fresh = pending.partial ? null : reply;
+      // 斷線重試後整則重寫：開頭對不上時要講明，不默默換字。
+      const notice = pending.partial && !response.text.startsWith(pending.partial)
+        ? '連線中斷過，這則重新寫過。' : '';
+      if (notice) {
+        showToast(notice);
+      }
+      // 朗讀區只留最後一次內容，提示要和回覆一起念。
+      announce(notice + response.text);
+      settleThread(key, thread, pending.partial);
     }, (error) => {
       state.chatDrafts[key] = state.chatDrafts[key] || text;
       if (live) {
@@ -2679,7 +3066,7 @@
     state.repairOpen[key] = false;
     thread.pending = true;
     thread.pendingSince = Date.now();
-    thread.messages.push({ role: 'system', text: '他正在想……', kind: 'pending' });
+    thread.messages.push({ role: 'system', text: ta(key) + '正在想……', kind: 'pending' });
     state.chatStick = true;
     state.chatReading[key] = false;
     render();
@@ -2780,6 +3167,9 @@
     progress.appendChild(fill);
     copy.appendChild(progress);
     copy.appendChild(el('p', 'progress-text', data.score + '/' + data.goal));
+    if (data.next) {
+      copy.appendChild(el('p', 'affinity-next', data.next));
+    }
     hero.appendChild(copy);
     const top = el('div', 'affinity-top');
     top.appendChild(hero);
@@ -2795,6 +3185,21 @@
     });
     top.appendChild(stages);
     page.appendChild(top);
+
+    const history = el('section', 'affinity-changes');
+    history.appendChild(el('h2', '', '最近的變動'));
+    const changes = data.changes || [];
+    const rows = el('ul');
+    changes.forEach((change) => {
+      const delta = change.delta > 0 ? '+' + change.delta : change.delta === 0 ? '±0' : String(change.delta);
+      const row = el('li');
+      row.appendChild(el('span', '', '第 ' + change.day + ' 天'));
+      row.appendChild(el('strong', '', delta));
+      row.appendChild(el('span', '', change.reason));
+      rows.appendChild(row);
+    });
+    history.appendChild(changes.length ? rows : el('p', 'empty-text', '聊滿一批對話後，這裡會列出每次好感變動的原因。'));
+    page.appendChild(history);
 
     const rewards = el('div', 'reward-list');
     const nextReward = data.rewards.find((reward) => reward.locked);
@@ -2853,7 +3258,7 @@
     const data = state.memoryData[key];
     const page = el('section', 'memory-page');
     page.dataset.page = 'memory';
-    const header = lightHeader('他記得的事', '#/chat/' + key);
+    const header = lightHeader(ta(key) + '記得的事', '#/chat/' + key);
     const search = iconButton('搜尋記憶', 'search');
     search.setAttribute('aria-expanded', String(state.memorySearchOpen));
     search.addEventListener('click', () => {
@@ -2905,7 +3310,7 @@
 
     const panel = el('div', 'memory-panel');
     panel.setAttribute('role', 'tabpanel');
-    panel.appendChild(el('p', 'form-note', live ? '他目前記得的事。' : '內測假資料；這裡的新增與修改只保存在本次畫面。'));
+    panel.appendChild(el('p', 'form-note', live ? ta(key) + '目前記得的事。' : '內測假資料；這裡的新增與修改只保存在本次畫面。'));
     if (live && ((state.memoryTab === 'facts' && !data.facts.length) || (state.memoryTab === 'events' && !data.events.length))) {
       panel.appendChild(el('p', 'empty-text', '目前還沒有內容'));
     }
@@ -2946,6 +3351,8 @@
   function changeMemory(key, action, id) {
     root.api.memoryAction(key, action, id).then((data) => {
       state.memoryData[key] = data;
+      delete state.diaryData[key];
+      delete state.diaryPromises[key];
       state.memoryDeleteId = null;
       render();
     }, (error) => showToast(error.message));
@@ -2978,7 +3385,7 @@
         card.appendChild(actions);
       } else if (state.memoryDeleteId === fact.id) {
         card.appendChild(el('h3', '', '永久刪除這則記憶？'));
-        card.appendChild(el('p', '', live ? '他會忘記「' + fact.text + '」。對話內容會保留。'
+        card.appendChild(el('p', '', live ? ta(key) + '會忘記「' + fact.text + '」。對話內容會保留。'
           : '將刪除原話「' + fact.text + '」、衍生事實與重算摘要。'));
         const actions = el('div', 'memory-actions');
         const cancel = el('button', 'small-action', '取消');
@@ -3003,7 +3410,8 @@
         card.appendChild(actions);
       } else {
         card.appendChild(el('h3', '', (fact.pinned ? '釘選・' : '') + fact.text));
-        card.appendChild(el('p', '', live ? fact.date : fact.date + ' 起・看原話 ›'));
+        card.appendChild(el('p', '', live ? [fact.date, fact.recalled && ta(key) + '在' + fact.recalled + '想起過', fact.muted && ta(key) + '會少提'].filter(Boolean).join('・')
+          : fact.date + ' 起・看原話 ›'));
         const actions = el('div', 'memory-actions');
         const pin = el('button', 'small-action', fact.pinned ? '取消釘選' : '釘選');
         pin.type = 'button';
@@ -3028,7 +3436,12 @@
           render();
         });
         actions.appendChild(pin);
-        if (!live) {
+        if (live) {
+          const mute = el('button', 'small-action', fact.muted ? '可以再提' : '少提這件');
+          mute.type = 'button';
+          mute.addEventListener('click', () => changeMemory(key, fact.muted ? 'unmute' : 'mute', fact.id));
+          actions.appendChild(mute);
+        } else {
           actions.appendChild(edit);
         }
         actions.appendChild(remove);
@@ -3043,12 +3456,12 @@
     }
 
     const addCard = el('article', 'memory-card');
-    addCard.appendChild(el('h3', '', '告訴他一件事'));
+    addCard.appendChild(el('h3', '', '告訴' + ta(key) + '一件事'));
     const input = el('input', 'text-input');
     input.type = 'text';
     input.placeholder = '例如：妳怕打雷';
-    input.setAttribute('aria-label', '新增一件他想記住的事');
-    const add = el('button', 'small-action', '＋ 告訴他一件事');
+    input.setAttribute('aria-label', '新增一件要' + ta(key) + '記住的事');
+    const add = el('button', 'small-action', '＋ 告訴' + ta(key) + '一件事');
     add.type = 'button';
     add.addEventListener('click', () => {
       const value = input.value.trim();
@@ -3135,6 +3548,125 @@
     app.appendChild(page);
   }
 
+  function openTransfer() {
+    openDialog('帳號轉移', (body) => {
+      const result = el('div', 'transfer-result');
+      result.setAttribute('aria-live', 'polite');
+      const fail = (error) => {
+        result.replaceChildren(el('p', 'form-alert', error.message));
+      };
+      const makeCode = () => {
+        root.api.transferCode().then((data) => {
+          result.replaceChildren(
+            el('p', 'transfer-code', data.code),
+            el('p', 'form-note', '10 分鐘內有效，只能用一次。'),
+            el('p', 'form-note', '在新裝置的同一個畫面輸入這組碼'));
+        }, fail);
+      };
+      const enterCode = () => {
+        const wrap = el('div', 'field');
+        const label = el('label', 'field-label', '轉移碼');
+        label.setAttribute('for', 'transfer-input');
+        const input = el('input', 'text-input');
+        input.id = 'transfer-input';
+        input.autocomplete = 'off';
+        wrap.appendChild(label);
+        wrap.appendChild(input);
+        const confirm = el('button', 'primary-button', '確認');
+        confirm.type = 'button';
+        confirm.addEventListener('click', () => {
+          const code = input.value.trim();
+          if (!code) {
+            input.focus();
+            return;
+          }
+          confirm.disabled = true;
+          root.api.claimTransfer(code).then(() => {
+            showToast('已換成原本的帳號');
+            // 留一下讓提示看得到。
+            root.setTimeout(() => root.location.reload(), 1200);
+          }, (error) => {
+            confirm.disabled = false;
+            showToast(error.message);
+          });
+        });
+        result.replaceChildren(wrap, confirm);
+        input.focus();
+      };
+      dialogActions(body, [
+        ['產生轉移碼', 'secondary-button', makeCode],
+        ['輸入轉移碼', 'secondary-button', enterCode]
+      ]);
+      body.appendChild(result);
+      dialogActions(body, [['關閉', 'secondary-button', () => closeDialog(true)]]);
+    });
+  }
+
+  function renderChangelog() {
+    const page = el('section', 'me-page');
+    page.dataset.page = 'changelog';
+    page.appendChild(lightHeader('改版紀錄與已知問題', '#/me'));
+    const panel = el('div', 'memory-panel changelog-panel');
+    const section = (title) => {
+      panel.appendChild(el('h2', 'changelog-heading', title));
+    };
+    const card = (title) => {
+      const node = el('article', 'memory-card');
+      node.appendChild(el('h3', '', title));
+      panel.appendChild(node);
+      return node;
+    };
+    const note = (text) => panel.appendChild(el('p', 'empty-text', text));
+    const log = state.changelog || {};
+
+    section('改版紀錄');
+    if (Array.isArray(log.versions)) {
+      log.versions.forEach((version) => {
+        const node = card(version.date + '　' + version.title);
+        const list = el('ul');
+        (version.changes || []).forEach((change) => list.appendChild(el('li', '', change)));
+        node.appendChild(list);
+      });
+    } else {
+      note('讀取失敗');
+    }
+
+    section('已知問題');
+    if (Array.isArray(log.issues)) {
+      log.issues.forEach((issue) => card(issue.title).appendChild(el('p', '', issue.status)));
+    } else {
+      note('讀取失敗');
+    }
+
+    section('記憶成績單');
+    const report = state.scorecard || {};
+    if (report.status === 'unpublished') {
+      note('尚未公布');
+      if (report.reason) {
+        note(report.reason);
+      }
+    } else if (report.status === 'published' && Array.isArray(report.groups)) {
+      note(report.date + '　版本 ' + report.version);
+      report.groups.forEach((group) => {
+        const node = card(group.method + '・' + group.chat_model);
+        node.appendChild(el('p', '', '判定：' + group.verdict));
+        const list = el('ul');
+        (group.items || []).forEach((item) => {
+          const value = typeof item.value === 'number' && item.value >= 0 && item.value <= 1
+            ? Math.round(item.value * 1000) / 10 + '%' : item.value === null ? '—' : String(item.value);
+          list.appendChild(el('li', '', item.label + '：' + value + '（' + item.n + ' 題，' + item.verdict + '）'));
+        });
+        node.appendChild(list);
+      });
+    } else {
+      note('讀取失敗');
+    }
+
+    page.appendChild(panel);
+    page.appendChild(bottomNav('me'));
+    app.appendChild(page);
+  }
+
   function renderSettings() {
     const page = el('section', 'me-page');
     page.dataset.page = 'settings';
@@ -3197,6 +3729,7 @@
         state.draftClearAsk = false;
         try {
           root.localStorage.removeItem(draftKey);
+          root.localStorage.removeItem(cardKey);
           state.draftCleared = true;
           state.createStep = 0;
           announce('草稿已清除');
@@ -3215,6 +3748,11 @@
     }
     drafts.appendChild(actions);
     panel.appendChild(drafts);
+
+    const transfer = el('button', 'small-action', '帳號轉移');
+    transfer.type = 'button';
+    transfer.addEventListener('click', openTransfer);
+    panel.appendChild(transfer);
 
     page.appendChild(panel);
     page.appendChild(bottomNav('me'));
@@ -3244,6 +3782,7 @@
       ['#/wallet', '錢包', 'wallet'],
       ['#/rewards', '任務', 'gift']
     ]));
+    page.appendChild(linkList('改版紀錄與已知問題', [['#/changelog', '改版紀錄與已知問題', 'clock']]));
 
     const tabs = el('div', 'memory-tabs');
     tabs.setAttribute('role', 'tablist');

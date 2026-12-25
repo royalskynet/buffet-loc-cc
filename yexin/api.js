@@ -4,7 +4,7 @@
   // 假資料：好感數值、價格與解鎖進度都集中在這裡，之後接後端時一次換掉。
   const fakeNumbers = {
     textCost: 3,
-    affinityScore: { lu_chengyuan: 12, jiang_yuan: 16, gu_yelan: 9 },
+    affinityScore: { lu_chengyuan: 12, jiang_yuan: 16, gu_yelan: 9, shen_yan: 8, han_su: 10, song_zhiwei: 11 },
     affinityGoal: 20,
     wallet: {
       balance: 97,
@@ -28,8 +28,8 @@
     },
     {
       key: 'jiang_yuan',
-      art: { eyeX: 0.564, eyeY: 0.313, crown: 0.022, chin: 0.531, ar: 0.5625 },
-      stage: { eyeX: 0.510, eyeY: 0.188, crown: 0.056, chin: 0.305, ar: 0.5625 },
+      art: { eyeX: 0.703, eyeY: 0.206, crown: 0, chin: 0.415, ar: 0.5625 },
+      stage: { eyeX: 0.51, eyeY: 0.3, crown: 0.188, chin: 0.39, ar: 0.5625 },
       name: '江予安',
       age: 28,
       job: '獸醫師',
@@ -49,6 +49,43 @@
       identity: '酒吧老闆・雨夜相遇・31歲',
       tags: ['佔有慾', '爵士酒吧', '現代基隆'],
       opening: '雨大得看不見港口。妳躲進一扇沒有招牌的門，樓梯往下，盡頭是琴聲。\n琴聲停了。彈琴的男人抬起頭，看了妳很久，才慢慢笑起來。\n「今天公休。」他起身，拿了一條乾毛巾放在吧台上，退開兩步，沒有靠近。「門沒鎖，是我忘了。也可能是我運氣好。」\n他把最裡面那張椅子拉開。\n「坐這裡，聽得最清楚。雨停之前是妳的。」他頓了一下。「妳不喜歡的話，門一直開著。」'
+    },
+    {
+      key: 'shen_yan',
+      art: { eyeX: 0.452, eyeY: 0.288, crown: 0.03, chin: 0.537, ar: 0.5625 },
+      stage: { eyeX: 0.52, eyeY: 0.173, crown: 0.048, chin: 0.293, ar: 0.5625 },
+      name: "沈硯",
+      age: 32,
+      job: "古籍修復師",
+      tagline: "他說不快，是真的不快。",
+      identity: "古籍修復師・話少慢熱・32歲",
+      tags: ["慢熱", "古籍修復", "現代台北"],
+      opening: "雨下了一下午。二樓的門沒關，桌燈亮著。男人正用鑷子夾起一片薄紙，沒有抬頭。\n「傘放門邊。書先別拿出來。」\n他把那片紙放穩，才起身擦手，在桌上鋪了一張乾的吸水紙。\n「可以了。」\n妳帶來的舊書受了潮，後半本黏成一塊。他沒翻，只側過頭，看了看書口。\n「能修。不快。」\n他在單子上寫了日期。\n「有一頁夾了東西。我先不看。」他把單子轉向妳。「名字寫這裡。妳想先知道是什麼，還是等我修到那一頁？」"
+    },
+    {
+      key: 'han_su',
+      art: { eyeX: 0.767, eyeY: 0.424, crown: 0.06, chin: 0.655, ar: 0.5625 },
+      stage: { eyeX: 0.546, eyeY: 0.258, crown: 0.155, chin: 0.317, ar: 0.5625 },
+      name: "韓宿",
+      age: 34,
+      job: "雁迴驛驛丞，前起居郎",
+      tagline: "他什麼都記，只有自己的事不落筆。",
+      identity: "驛丞・雪夜相逢・34歲",
+      tags: ["古風", "溫和自嘲", "架空昭朝"],
+      opening: "雪封了官道，雁迴驛只剩一盞燈。妳推門時，案後的青衫男子正在寫字，寫完那一行才擱筆起身。\n「姑娘來得巧，再晚半刻，我便要把『今夜無客』寫上去了。」\n他接過妳的馬韁交給老卒，又把炭盆往妳這邊推了推，自己坐回風口。\n「敝姓韓，是此處驛丞。依例要問三件事：姓名、來處、去處。」\n他翻開簿子，蘸了墨，卻沒有催。\n「依我的例，只問第一件。後兩件，姑娘若不便說，我就寫『雪大，未及問』。如何稱呼？」"
+    },
+    {
+      key: 'song_zhiwei',
+      art: { eyeX: 0.279, eyeY: 0.431, crown: 0.02, chin: 0.69, ar: 0.5625 },
+      stage: { eyeX: 0.528, eyeY: 0.334, crown: 0.175, chin: 0.437, ar: 0.5625 },
+      gender: '女性',
+      name: "宋知微",
+      age: 30,
+      job: "深夜電台主持人",
+      tagline: "全城失眠的人都聽過她的聲音。她只認得妳的。",
+      identity: "電台主持人・深夜陪伴・30歲",
+      tags: ["女角", "從容調侃", "現代台北"],
+      opening: "電梯只到十一樓，最後一層要自己走。推開隔音門時，牆上的紅燈剛好亮起。\n玻璃另一側的女人抬起眼，食指輕輕抵在唇邊。她對著麥克風把話說完，聲音比廣播裡更低一些。\n「……這首歌，給今晚也還醒著的人。」\n音樂進來，紅燈熄了。宋知微摘下一邊耳機，把桌上那杯沒動過的熱茶推到音控台旁。\n「新來的音控？樓梯很暗吧，我忘了先提醒妳。」她看了妳一會兒，唇角微微揚起。「這首歌有四分十二秒。妳想先認識機器，還是先認識我？」"
     }
   ];
 
@@ -57,13 +94,19 @@
   const replies = {
     lu_chengyuan: '陸承淵看完妳寫的字，指尖在杯緣停了一下。他沒有立刻回答，先伸手把冷掉的茶換成熱的。\n「這件事我記下了。」\n他抬起眼，語氣仍像會議結論，目光卻沒有移開。\n「今晚我會早點回來。不是順路，是我想聽妳說完。」',
     jiang_yuan: '江予安看完，先是挑眉，像又要損妳兩句。話到嘴邊，他卻把椅子往妳這邊拉近了一點。\n「行，這次我不笑妳。」\n他把熱飲推過來，杯壁還冒著白霧。\n「慢慢講。妳講完之前，我哪裡都不去。」',
-    gu_yelan: '顧夜闌安靜聽完，指節在吧台上輕敲兩下，像把一段旋律記進心裡。\n「妳願意告訴我，我很高興。」\n他替妳把門邊的位置留著，卻沒有靠近，只把一杯溫水放到妳伸手可及的地方。\n「不急。今晚打烊前，我都在這裡。」'
+    gu_yelan: '顧夜闌安靜聽完，指節在吧台上輕敲兩下，像把一段旋律記進心裡。\n「妳願意告訴我，我很高興。」\n他替妳把門邊的位置留著，卻沒有靠近，只把一杯溫水放到妳伸手可及的地方。\n「不急。今晚打烊前，我都在這裡。」',
+    shen_yan: "沈硯聽完，沒有馬上說話。他把手邊的鑷子放回原位，替妳倒了一杯熱茶。\n「嗯。我聽到了。」\n他把桌燈往妳那邊轉了一點。\n「妳坐。慢慢說。」",
+    han_su: "韓宿擱下筆，把炭盆往妳那邊推近了些。\n「姑娘這話，我記下了。」\n他低頭看了一眼簿子，又笑了笑。\n「不寫在簿上。寫了，旁人便看得見。」",
+    song_zhiwei: "宋知微把麥克風的開關按下，紅燈熄了。她轉過椅子，正對著妳。\n「剛才那句，再說一次。」\n她把聲音放得很輕。\n「不是沒聽清楚。是想多聽一遍。」"
   };
 
   const suggestions = {
     lu_chengyuan: ['我想把契約裡的稱呼改掉。', '你為什麼堅持走廊的燈不關？', '今晚可以一起吃飯嗎？'],
     jiang_yuan: ['你到底是來相親，還是來吵架的？', '這幾年你過得怎麼樣？', '再喝一杯，但你請。'],
-    gu_yelan: ['那首曲子有名字嗎？', '為什麼最裡面的位子一直空著？', '雨停以後，我還能再來嗎？']
+    gu_yelan: ['那首曲子有名字嗎？', '為什麼最裡面的位子一直空著？', '雨停以後，我還能再來嗎？'],
+    shen_yan: ["那一頁夾的是什麼？", "你一個人修書，不會悶嗎？", "我可以在旁邊看嗎？"],
+    han_su: ["今夜只有我一個客人嗎？", "你的簿子上都記些什麼？", "雪什麼時候會停？"],
+    song_zhiwei: ["先認識妳。", "每週那封匿名信是誰寫的？", "節目結束後妳都去哪裡？"]
   };
 
   // 愛心只記這台裝置的實際操作；儲存被停用時退回記憶體。
@@ -130,26 +173,68 @@
     return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
   }
 
-  async function request(url, body, retry) {
+  // 逐行讀 NDJSON；沒讀到 done 就結束視為斷線。
+  async function readParts(response, onPart) {
+    const reader = response.body.getReader();
+    const decoder = new root.TextDecoder();
+    let buffer = '';
+    for (;;) {
+      const chunk = await reader.read();
+      // 中文字可能被切在兩塊之間，交給串流解碼。
+      buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) {
+        const message = JSON.parse(line);
+        if (message.type === 'done') {
+          return message;
+        }
+        if (message.type === 'part') {
+          try {
+            onPart(message.text);
+          } catch (error) {
+            // 畫面更新失敗不算斷線
+            root.console.error(error);
+          }
+        }
+      }
+      if (chunk.done) {
+        throw new Error('incomplete response');
+      }
+    }
+  }
+
+  async function request(url, body, retry, onPart) {
     const options = { credentials: 'same-origin', headers: {} };
     if (body) {
       options.method = 'POST';
       options.headers['Content-Type'] = 'application/json';
       options.body = JSON.stringify(body);
     }
-    let response;
+    if (onPart) {
+      options.headers.Accept = 'application/x-ndjson';
+    }
     let data;
+    let ok;
     try {
-      response = await root.fetch(url, options);
-      data = await response.json();
+      const response = await root.fetch(url, options);
+      const type = onPart && response.headers && response.headers.get('Content-Type');
+      if (type && type.indexOf('application/x-ndjson') !== -1) {
+        const done = await readParts(response, onPart);
+        data = done.body;
+        ok = done.status >= 200 && done.status < 300;
+      } else {
+        data = await response.json();
+        ok = response.ok;
+      }
     } catch (error) {
       // 斷線時用同一個 request_id 再試一次，伺服器不會重複扣點。
       if (retry) {
-        return request(url, body, false);
+        return request(url, body, false, onPart);
       }
       throw new Error('連線中斷，請檢查網路後再試一次。');
     }
-    if (!response.ok) {
+    if (!ok) {
       const failure = new Error(data.error || '請稍後再試。');
       failure.code = data.code;
       throw failure;
@@ -281,8 +366,44 @@
       root.clearTimeout(timer);
     }
   }
+  // 示範模式的文風設定只記在記憶體。
+  const styles = {};
+  const demoVersion = () => ({
+    pinned: { chat_model: '示範模型', rules: 'launch-v2' },
+    current: { chat_model: '示範模型', rules: 'launch-v2' },
+    upgradable: false
+  });
 
   root.api = {
+    style(key) {
+      if (live()) {
+        return request(path('style', key));
+      }
+      return respond({ text: styles[key] || '' }, 20);
+    },
+
+    saveStyle(key, text) {
+      if (live()) {
+        return request(path('style', key), { text: text });
+      }
+      styles[key] = text;
+      return respond({ text: text }, 20);
+    },
+
+    version(key) {
+      if (live()) {
+        return request(path('version', key));
+      }
+      return respond(demoVersion(), 20);
+    },
+
+    upgradeVersion(key) {
+      if (live()) {
+        return request(path('version', key), { action: 'upgrade' });
+      }
+      return respond(demoVersion(), 20);
+    },
+
     repair(key, reason) {
       return request(path('repair', key), { request_id: newRequestId(), reason: reason }, true);
     },
@@ -303,10 +424,80 @@
       return request('/api/profile', { name: profile.name, bio: profile.bio });
     },
 
+    createCharacter(data) {
+      if (live()) {
+        return request('/api/characters', data);
+      }
+      return Promise.reject(new Error('示範模式不能建立角色'));
+    },
+
+    myCharacters() {
+      if (!live()) {
+        return respond([], 20);
+      }
+      return request('/api/characters').then((list) => {
+        const own = Array.isArray(list) ? list : [];
+        // 登記起來，聊天、好感、記憶等呼叫才認得自訂角色。
+        own.forEach((character) => { byKey[character.key] = character; });
+        return own;
+      });
+    },
+
+    transferCode() {
+      if (live()) {
+        return request('/api/transfer/code', {});
+      }
+      return Promise.reject(new Error('示範模式沒有帳號可以轉移'));
+    },
+
+    claimTransfer(code) {
+      if (live()) {
+        return request('/api/transfer/claim', { code: code });
+      }
+      return Promise.reject(new Error('示範模式沒有帳號可以轉移'));
+    },
+
+    changelog() {
+      return request('changelog.json');
+    },
+
+    scorecard() {
+      return request('scorecard.json');
+    },
+
+    mode(key) {
+      if (!live()) {
+        return respond({ text: '' }, 20);
+      }
+      return Promise.all([this.scorecard(), this.version(key)]).then(([card, version]) => {
+        const groups = card.status === 'published' ? card.groups : [];
+        const group = groups.find((g) => g.method === 'C' && g.chat_model === version.pinned.chat_model);
+        const value = (name) => {
+          const item = group && group.items.find((i) => i.key === name);
+          return item && typeof item.value === 'number' ? item.value : null;
+        };
+        const fact = value('fact');
+        const chars = value('chars');
+        if (fact === null || chars === null) {
+          return { text: '' };
+        }
+        return { text: '擅長記住妳說過的事：實測事實答對率 ' + Math.round(fact * 100) + '%，平均一則 ' +
+          Math.round(chars) + ' 字' };
+      });
+    },
+
+    stylePresets() {
+      return respond([{
+        label: '每則加一句內心獨白',
+        text: '每則回覆最後另起一行，用「（心聲：……）」寫一句角色沒說出口的內心話，20 字以內。'
+      }], 20);
+    },
+
     cast() {
       return respond(characters.map((character) => ({
         key: character.key,
         name: character.name,
+        gender: character.gender || '男性',
         age: character.age,
         job: character.job,
         tagline: character.tagline,
@@ -372,6 +563,11 @@
           title: '成年人的試探',
           intro: '他們很少把在意說出口，卻會在細節裡留下答案。適合慢慢讀、慢慢靠近。',
           keys: ['gu_yelan', 'lu_chengyuan', 'jiang_yuan']
+        },
+        {
+          title: '夜裡還醒著的人',
+          intro: '修書的桌燈、雪夜的驛站、午夜後的電台。他們都還沒睡，剛好妳也是。',
+          keys: ['song_zhiwei', 'shen_yan', 'han_su']
         }
       ], 20);
     },
@@ -386,10 +582,11 @@
       ], 20);
     },
 
-    send(key, text) {
+    send(key, text, onPart) {
       requireCharacter(key);
       if (live()) {
-        return request(path('send', key), { request_id: newRequestId(), text: text }, true);
+        return request(path('send', key), { request_id: newRequestId(), text: text }, true,
+          onPart || (() => {}));
       }
       // 假回覆不引述玩家原文，避免同一段訊息在畫面上出現兩次。
       return demoSend(key, text);
@@ -397,7 +594,7 @@
 
     suggest(key) {
       requireCharacter(key);
-      return respond(suggestions[key], 20);
+      return respond(suggestions[key] || [], 20);
     },
 
     affinity(key) {
@@ -422,6 +619,11 @@
           { title: '專屬稱呼', detail: '達成第 2 階段後解鎖', locked: true },
           { title: '隱藏片段', detail: '達成第 3 階段後解鎖', locked: true },
           { title: '專屬封面', detail: '達成第 4 階段後解鎖', locked: true }
+        ],
+        next: '再多一些親密度，就能升到熟識。',
+        changes: [
+          { day: 2, delta: 2, reason: '妳記得對方提過的事。' },
+          { day: 1, delta: 0, reason: '第一次見面，彼此還在試探。' }
         ]
       }, 20);
     },
@@ -429,17 +631,14 @@
     diary(key) {
       requireCharacter(key);
       if (live()) {
-        return respond({
-          notice: '內測版尚未開放',
-          entries: [1, 2, 3].map((n) => ({ id: key + '-d' + n, locked: true, condition: '內測版尚未開放' }))
-        }, 20);
+        return request(path('diary', key));
       }
       return respond({
         notice: '妳有一則對方的上鎖日記',
         entries: [
           { id: key + '-d1', locked: true, condition: '好感達到熟識後解鎖' },
           { id: key + '-d2', locked: true, condition: '完成一次免費修復後解鎖' },
-          { id: key + '-d3', locked: false, title: '第一次見面', text: '他把今天記成一個普通的日期，卻多寫了一行：她來過。' }
+          { id: key + '-d3', locked: false, title: '第一次見面', text: '今天本來只是個普通的日期，卻多寫了一行：妳來過。' }
         ]
       }, 20);
     },
