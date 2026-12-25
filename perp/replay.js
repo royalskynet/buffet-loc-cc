@@ -1,8 +1,8 @@
 // 近期真實行情回放：固定規則取樣，用同一套規則計算。純展示，不進引擎、不是任何人的交易。
-import { P } from './core/params.js?v=17';
-import { getJson, klines } from './core/feed.js?v=17';
-import { feeRateFromVar, minuteVar, revived } from './core/pricing.js?v=17';
-import { M } from './core/msg.js?v=17';
+import { P } from './core/params.js?v=18';
+import { getJson, klines } from './core/feed.js?v=18';
+import { feeRateFromVar, minuteVar, revived } from './core/pricing.js?v=18';
+import { M } from './core/msg.js?v=18';
 const MIN = P.MIN, H = P.HOUR, r2 = (x) => Math.round(x * 100) / 100, avg = (a, b) => (a + b) / 2;
 export const RULE = { dist: .015, want: 10, maxDays: 14 };
 
@@ -43,10 +43,10 @@ export async function load(now = Date.now()) {
   const end = Math.floor(now / MIN) * MIN, top = Math.floor(now / H) * H, bn = { BTC: [], ETH: [] }, cb = { BTC: [], ETH: [] }; let have = { bn: end, cb: end };
   for (let days = 2; ; days++) {
     const start = top - days * P.DAY, bs = start - P.DAY - 2 * MIN, jobs = (a, z, n, f) => { const l = []; for (let t = a; t < z; t += n * MIN) l.push(() => f(t, Math.min(z, t + n * MIN) - MIN)); return l; };
-    const res = await Promise.all(P.MARKETS.flatMap((m) => [pool(jobs(bs, have.bn, 1500, (a, z) => klines(m + 'USDC', { startTime: a, endTime: z, limit: 1500 }))), pool(jobs(start, have.cb, 300, (a, z) => getJson(`https://api.exchange.coinbase.com/products/${m}-USD/candles?granularity=60&start=${iso(a)}&end=${iso(z)}`)), 2)]));
-    P.MARKETS.forEach((m, i) => { bn[m] = [...res[i * 2], ...bn[m]].sort((a, b) => a[0] - b[0]); cb[m] = [...res[i * 2 + 1], ...cb[m]]; }); have = { bn: bs, cb: start };
-    const s = P.MARKETS.map((m) => scan(m, merge(bn[m], cb[m]), new Map(bn[m].map((k) => [k[0], +k[4]])), start)), r = pick(s.flatMap((x) => x.rows), start);
-    if (group(r.rows).length >= RULE.want || days >= RULE.maxDays) return { at: end, from: start + P.DAY, ...r, latest: Object.fromEntries(P.MARKETS.map((m) => [m, s[P.MARKETS.indexOf(m)].rows.sort((a, b) => b.trigAt - a.trigAt)[0] ?? null])) };
+    const res = await Promise.all(P.COINS.flatMap((m) => [pool(jobs(bs, have.bn, 1500, (a, z) => klines(m + 'USDC', { startTime: a, endTime: z, limit: 1500 }))), pool(jobs(start, have.cb, 300, (a, z) => getJson(`https://api.exchange.coinbase.com/products/${m}-USD/candles?granularity=60&start=${iso(a)}&end=${iso(z)}`)), 2)]));
+    P.COINS.forEach((m, i) => { bn[m] = [...res[i * 2], ...bn[m]].sort((a, b) => a[0] - b[0]); cb[m] = [...res[i * 2 + 1], ...cb[m]]; }); have = { bn: bs, cb: start };
+    const s = P.COINS.map((m) => scan(m, merge(bn[m], cb[m]), new Map(bn[m].map((k) => [k[0], +k[4]])), start)), r = pick(s.flatMap((x) => x.rows), start);
+    if (group(r.rows).length >= RULE.want || days >= RULE.maxDays) return { at: end, from: start + P.DAY, ...r, latest: Object.fromEntries(P.COINS.map((m) => [m, s[P.COINS.indexOf(m)].rows.sort((a, b) => b.trigAt - a.trigAt)[0] ?? null])) };
   }
 }
 /** 給 K 線圖用的標示，格式與 view.js 的 overlayOf 相同。 */

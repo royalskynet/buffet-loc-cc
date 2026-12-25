@@ -1,19 +1,20 @@
-import { M, tr, $t, lang, setLang, first, onLang, LANGS } from './i18n.js?v=17';
-import { P, BACKTEST } from './core/params.js?v=17';
-import { Sim } from './core/sim.js?v=17';
-import { KEY, readSave, saveNote } from './save.js?v=17';
-import { Feed } from './core/feed.js?v=17';
-import { checkAddress, parseCsv, enrich } from './core/checker.js?v=17';
+import { CODES, hasRevive, loadSchedule } from './markets.js?v=18';
+import { M, tr, $t, lang, setLang, first, onLang, LANGS } from './i18n.js?v=18';
+import { P, BACKTEST, SPEC } from './core/params.js?v=18';
+import { Sim } from './core/sim.js?v=18';
+import { KEY, readSave, saveNote } from './save.js?v=18';
+import { Feed } from './core/feed.js?v=18';
+import { checkAddress, parseCsv, enrich } from './core/checker.js?v=18';
 import { INTENT_URL, MACRO, MACRO_UNTIL } from './config.js';
-import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf, defAmt, closeInfo, closedPnl, ledger, focusOf } from './view.js?v=17';
-import { Market } from './market.js?v=17';
-import { load as loadReplay, group, RULE } from './replay.js?v=17';
-import { BRAND } from './brand.js?v=17';
-import { createPhone } from './phone.js?v=17';
-import { createDesk } from './desk.js?v=17';
-import { createEarn, lpToast } from './earn.js?v=17';
-import { createModel } from './model.js?v=17';
-import { createMenu } from './menu.js?v=17';
+import { SIDE, WHY, usd, signed, px, pct, blockReason, overlayOf, defAmt, closeInfo, closedPnl, ledger, focusOf } from './view.js?v=18';
+import { Market } from './market.js?v=18';
+import { load as loadReplay, group, RULE } from './replay.js?v=18';
+import { BRAND } from './brand.js?v=18';
+import { createPhone } from './phone.js?v=18';
+import { createDesk } from './desk.js?v=18';
+import { createEarn, lpToast } from './earn.js?v=18';
+import { createModel } from './model.js?v=18';
+import { createMenu } from './menu.js?v=18';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 /** 會一直留在畫面上的文字：記住代碼，換語言時原地重寫。 */
@@ -35,7 +36,7 @@ const NAMES = ['trade', 'assets', 'earn', 'check', 'more'], ALIAS = { agent: 'pg
 const ui = () => (wide.matches ? desk : phone);
 /** 桌面與手機共用網址；手機的「更多」在桌面是交易頁；舊網址 #pos 開「我的資產」。own：畫面自己切的，不再通知它。 */
 function show(n, push = true, own) {
-  n = ALIAS[n] ?? n; const deep = /^(trade|earn|assets):(\w+)$/.exec(n); if (deep) { n = deep[1]; if (n === 'trade') { rp = null; form.elements.mkt.value = deep[2]; } else earn.X[n === 'earn' ? 'view' : 'tab'] = deep[2]; }
+  n = ALIAS[n] ?? n; const deep = /^(trade|earn|assets):(\w+)$/.exec(n); if (deep) { n = deep[1]; if (n === 'trade') { rp = null; if (deep[2] === 'all') setTimeout(() => dispatchEvent(new Event('pickmkt')), 60); else form.elements.mkt.value = deep[2]; } else earn.X[n === 'earn' ? 'view' : 'tab'] = deep[2]; }
   const d = tabNow = n === 'more' ? 'trade' : n; for (const k of ['log', 'rules']) $('#v-' + k).hidden = d !== 'pg:' + k; if (push && location.hash !== '#' + n) history.pushState(null, '', '#' + n); if (!push || d !== 'trade') scrollTo(0, 0); if (!own) ui().go(n);
   if (d !== 'check') startLive(); if (chart) chart.active = d === 'trade'; if (d === 'trade') openChart(); if (d === 'pg:risk') mk.snapFile().then((s) => { snapData = s; render(); }); if (d === 'pg:rules' && !$('#lp-out').firstChild) $('#lp-demo').click(); render();
 }
@@ -114,7 +115,7 @@ async function startLive() {
   if (live || locked) return; locked = true; const run = async () => {
     const z = readSave(store.get, store.set), note = saveNote(z.from); log = z.log;
     feed = new Feed({ onPair: (x) => { if (!sim) return; const { t, ...q } = x; sim.do({ type: 'pair', ...q, t }); if (sim.e.open().length || Object.keys(sim.e.s.orders).length) dirty = true; }, onVol: (x) => sim?.do({ type: 'vol', ...x }), onRate: (x) => sim?.do({ type: 'fundingRate', ...x }), onFunding: (x) => { if (sim && !sim.e.s.funding.done[x.mkt + x.time]) sim.do({ type: 'funding', ...x }); }, onStatus: (n, up) => { net[n] = up; } });
-    newSim(z.sim ?? undefined); live = true; { const f = form.elements.notional, cap = sim.e.room(ME, form.elements.mkt.value).cap; if (+f.value > cap) f.value = defAmt(cap); } dirty = true; persist(); if (note) toast(note, 'save', true); if (fine(focusOf(sim.e, ME, form.elements.mkt.value, focusId))) { tf = '1m'; openChart(); } setInterval(render, 500); render(); setInterval(persist, 2000); addEventListener('pagehide', persist); await feed.start();
+    newSim(z.sim ?? undefined); live = true; { const f = form.elements.notional, cap = sim.e.room(ME, form.elements.mkt.value).cap; if (+f.value > cap) f.value = defAmt(cap); } dirty = true; persist(); if (note) toast(note, 'save', true); if (fine(focusOf(sim.e, ME, form.elements.mkt.value, focusId))) { tf = '1m'; openChart(); } mk.peek(); loadSchedule(); setInterval(() => mk.peek(), 60_000); setInterval(loadSchedule, 3_600_000); setInterval(render, 500); render(); setInterval(persist, 2000); addEventListener('pagehide', persist); await feed.start();
   };
   if (navigator.locks) navigator.locks.request('wick-sim', { ifAvailable: true }, async (l) => { if (!l) { notice = M('模擬帳戶已在另一個分頁執行。請先關閉該分頁再重新整理。'); setInterval(render, 1000); render(); return; } await run(); return new Promise(() => {}); }); else run();
 }
@@ -156,9 +157,9 @@ const val = () => {
   const f = new FormData(form), mkt = f.get('mkt'), side = +f.get('side'), p = sim?.e.px(mkt), dist = +f.get('dist') / 100, type = f.get('type'), lim = type === 'lim' ? cents(num(f.get('price'))) : null, base = type === 'lim' ? lim : p, k = f.get('tp');
   return { mkt, side, notional: +f.get('notional'), lev: +f.get('lev'), dist, px: p, type, lim, base, stop: base ? cents(base * (1 - side * dist)) : null, tpk: k, tp: k === 'c' ? cents(num(f.get('tpx'))) : +k ? (base ? cents(base * (1 + side * k / 100)) : null) : null };
 };
-const isCover = () => form.elements.method.value === 'cover';
+const isCover = () => form.elements.method.value === 'cover' && hasRevive(form.elements.mkt.value);
 const changed = () => render();
-const pickMkt = (m) => { if (form.elements.mkt.value !== m) { form.elements.price.value = ''; form.elements.tpx.value = ''; if (form.elements.tp.value === 'c') form.elements.tp.value = '0'; } form.elements.mkt.value = m; focusId = null; msg(''); if (demoOn) stopDemo(); else openChart(); changed(); };
+const pickMkt = (m) => { if (form.elements.mkt.value !== m) { form.elements.price.value = ''; form.elements.tpx.value = ''; if (form.elements.tp.value === 'c') form.elements.tp.value = '0'; } form.elements.mkt.value = m; const f = form.elements, cap = sim ? sim.e.room(ME, m).cap : Infinity; if (+f.lev.value > SPEC[m].maxLev) f.lev.value = SPEC[m].maxLev; if (+f.notional.value > cap) f.notional.value = defAmt(cap); focusId = null; msg(''); if (demoOn) stopDemo(); else openChart(); history.replaceState(null, '', '#trade:' + m); changed(); };
 /** 切換市價／限價；第一次切到限價時先帶入現價，使用者再改。 */
 const setType = (k) => { const f = form.elements; f.type.value = k; if (k === 'lim' && !f.price.value) { const p = sim?.e.px(f.mkt.value); if (p) f.price.value = p.toFixed(2); } msg(''); changed(); };
 /** 止盈選「自訂」時先帶入原本的價格，沒有就用 2%。 */
@@ -176,9 +177,9 @@ function place(cover) {
 let chart, charts = {}, chartJob = {}, tries = 0, tf = '5m', demoOn = false;
 const kState = (x) => ui()?.state(x);
 /** 圖表另外載入：圖表庫壞掉時，下單與判定照常。 */
-const spare = async (m, f) => (snapData = await mk.snapFile())?.markets[m].klines[f], getChart = () => {
+const spare = async (m, f) => (snapData = await mk.snapFile())?.markets?.[m]?.klines?.[f], getChart = () => {
   const d = wide.matches, k = d ? 'd' : 'p', st = (x) => { if (chart === charts[k]) kState(x); };
-  return chartJob[k] ??= import((d ? './desk-chart.js?v=17' : './phone-chart.js?v=17') + (tries ? '&r=' + tries : '')).then((X) => {
+  return chartJob[k] ??= import((d ? './desk-chart.js?v=18' : './phone-chart.js?v=18') + (tries ? '&r=' + tries : '')).then((X) => {
     const u = d ? desk : phone; charts[k] = new (d ? X.DeskChart : X.PhoneChart)(u.plot, { onBar: () => u.bar(), onState: st, fallback: spare, ind: u.ind });
     if (wide.matches === d) { chart = charts[k]; u.setChart(chart); }
   }).catch((e) => { chartJob[k] = null; tries++; console.warn('圖表載入失敗', e.message); if (wide.matches === d) kState('error'); });
@@ -265,14 +266,14 @@ $('#lp-demo').onclick = () => {
   $('#lp-out').replaceChildren(h('ol', { class: 'p-list' }, rows.map(([n, m]) => h('li', {}, M('第 {0} 天：{1}', n, m)))), h('p', { class: 'p-small' }, M('示範價格固定，實際上每份價格會隨 BTC、ETH 漲跌。虧損緩衝金和自有資金都用完後，SBLP 持有人就會虧損，不保本。')));
 };
 
-$('#bt').append(h('thead', {}, h('tr', {}, ...[M('組別'), M('24 小時觸發'), M('首次復活'), M('復活後又碰止損'), M('平均收費')].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, ...P.MARKETS.flatMap((m) => [1, 2].map((d) => { const b = BACKTEST[m][d]; return h('tr', {}, h('td', {}, `${m} ${d}%`), ...[b.trig, b.revive, b.retouch].map((x) => h('td', {}, pct(x, 1))), h('td', {}, pct(b.fee))); }))));
+$('#bt').append(h('thead', {}, h('tr', {}, ...[M('組別'), M('24 小時觸發'), M('首次復活'), M('復活後又碰止損'), M('平均收費')].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, ...P.MARKETS.filter((m) => BACKTEST[m]).flatMap((m) => [1, 2].map((d) => { const b = BACKTEST[m][d]; return h('tr', {}, h('td', {}, `${m} ${d}%`), ...[b.trig, b.revive, b.retouch].map((x) => h('td', {}, pct(x, 1))), h('td', {}, pct(b.fee))); }))));
 
 // ---- 畫面：手機在 phone.js、桌面在 desk.js，共用同一套狀態與操作 ----
 const pages = { log: $('#v-log'), rules: $('#v-rules'), out: $('#check-out') }, slots = { out: pages.out, demo: $('#demo-out'), intent: $('#intent'), lp: $('#lp-card') };
 /** 沒有顯示的共用區塊放回原位。 */
 const home = (k, el) => $(`[data-home="${k}"]`).append(el);
 let earn; const ctx = {
-  form, mk, wide, ME, toasts: $('#toasts'), net, pages, slots, home, now, val, isCover, changed, act, place: () => place(isCover()), ops, tpWhy, run: (cmd) => { const r = sim.do({ id: id(), acct: ME, ...cmd, t: now() }); dirty = true; persist(); return r; }, cancelOrder, dropOrder, lookAt, lookReplay: (k) => { const x = rpData?.rows.find((r) => r.id === k); if (x) lookReplay(x); }, rpEnd: (x) => rpEnd(x), openChart, setTf, pickMkt, setType, setTp, notifyOn, tpl: template, checkAddr: runCheck, theme: flip, runDemo, stopDemo,
+  form, mk, wide, ME, toasts: $('#toasts'), net, pages, slots, home, now, val, isCover, changed, act, place: (cover) => place(cover ?? isCover()), ops, tpWhy, run: (cmd) => { const r = sim.do({ id: id(), acct: ME, ...cmd, t: now() }); dirty = true; persist(); return r; }, cancelOrder, dropOrder, lookAt, lookReplay: (k) => { const x = rpData?.rows.find((r) => r.id === k); if (x) lookReplay(x); }, rpEnd: (x) => rpEnd(x), openChart, setTf, pickMkt, setType, setTp, notifyOn, tpl: template, checkAddr: runCheck, theme: flip, runDemo, stopDemo,
   get sim() { return live ? sim : null; }, get feed() { return feed; }, get log() { return log; }, get notice() { return tr(notice); }, get focusId() { return focusId; }, get tf() { return tf; }, get rp() { return rp; }, get rpData() { return rpData; }, get rpFail() { return rpFail; }, get snapData() { return snapData; }, get demo() { return demoOn ? demoView : null; },
   get checked() { return !!pages.out.dataset.used; }, get asked() { return !!once.choice || !log.some((l) => l.type === 'opened'); },
   msg: () => ({ text: tr($('#order-msg').firstChild?._m ?? ''), bad: $('#order-msg').classList.contains('bad') }), clear: () => msg(''), show: (n) => show(n, true, true), leaveReplay, unuse: () => { delete pages.out.dataset.used; pages.out.replaceChildren(); render(); },
@@ -285,7 +286,7 @@ const speak = () => { each((n) => { if (n._m !== undefined) n.data = tr(n._m); i
 ctx.setLang = async (k) => { if (!await setLang(k)) toast(M('語言檔沒有載入，請確認網路後再試一次。'), 'lang', true); };
 onLang(() => { last = {}; speak(); for (const u of [phone, desk]) u?.relang?.(); for (const x of Object.values(charts)) x.relang?.(); if (tabNow === 'trade' || !live) ui()?.render(); render(); });
 ctx.EM = createModel(ctx); ctx.menu = createMenu(ctx); earn = ctx.earn = createEarn(ctx); phone = createPhone(ctx); desk = createDesk(ctx);
-const hash = () => { const n = location.hash.slice(1), k = ALIAS[n] ?? n; return NAMES.includes(k) || ctx.menu.has(k) ? k : null; };
+const hash = () => { const n = location.hash.slice(1), k = ALIAS[n] ?? n, t = /^trade:(\w+)$/.exec(n); if (t && CODES.includes(t[1])) { form.elements.mkt.value = t[1]; return 'trade'; } return NAMES.includes(k) || ctx.menu.has(k) ? k : null; };
 /** 寬度跨過 1000px：停掉另一邊的圖表，把共用區塊搬回來。 */
 const layout = () => { for (const [k, el] of Object.entries({ ...pages, ...slots })) home(k, el); };
 wide.addEventListener('change', () => { if (demoOn) { clearInterval(demoTimer); demoOn = false; demoView = null; } const o = chart; if (o) { ++o.seq; clearTimeout(o.timer); o.src = null; } chart = charts[wide.matches ? 'd' : 'p']; if (chart) ui().setChart(chart); last = {}; layout(); show(hash() ?? 'trade', false); });

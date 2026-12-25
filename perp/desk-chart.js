@@ -1,7 +1,7 @@
 // 桌面版 K 線：沿用 phone-chart.js 的指標與價格標籤，加上判定過程的標示。只畫已經發生的事，不畫未來。
-import { PhoneChart, PhoneMarks, FONT, num } from './phone-chart.js?v=17';
-import { css } from './chart.js?v=17';
-import { $t, tr } from './i18n.js?v=17';
+import { PhoneChart, PhoneMarks, FONT, num } from './phone-chart.js?v=18';
+import { css } from './chart.js?v=18';
+import { $t, tr } from './i18n.js?v=18';
 const hm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 const pen = (g, c, W) => {

@@ -1,0 +1,56 @@
+/* 多市場：選單、休市提示、沒有插針復活的下單說明 */
+/* 市場鈕（桌面） */
+#d .msel{display:flex;align-items:center;gap:10px;height:48px;padding:0 10px 0 10px;margin:-2px 0;border-radius:10px;background:var(--raise);text-align:left;flex:none}
+#d .msel:hover{background:color-mix(in srgb,var(--raise) 86%,var(--text))}
+#d .msel svg:not(.i){flex:none}#d .msel b{display:block;font-size:17px;line-height:21px;font-weight:600}#d .msel small{display:block;font-size:12px;line-height:16px;color:var(--secondary);white-space:nowrap}
+#d .msel .i{width:16px;height:16px;color:var(--secondary);transition:transform .16s}#d .msel[aria-expanded=true] .i{transform:rotate(180deg)}
+#d .fh .msel{height:36px;margin:0}#d .fh .msel small{display:none}
+/* 價格下方小字鈕 */
+:is(#d,#m) .mkt-i{display:inline-flex;align-items:center;gap:3px;font-size:12px;line-height:18px;color:var(--muted);white-space:nowrap;position:relative}
+:is(#d,#m) .mkt-i .i{width:14px;height:14px}:is(#d,#m) .mkt-i.off{color:var(--sim)}
+#d .mkt-i::after{content:"";position:absolute;inset:-5px -6px}#d .mkt-i:hover{color:var(--text)}#d .mkt-i.off:hover{color:var(--sim);text-decoration:underline;text-underline-offset:3px}
+#m .mkt-i{height:51px;padding:0 8px;margin-left:auto;justify-content:center;min-width:36px}#m .mkt-i+.mk-r{margin-left:0}
+#m .mkt-i .i{width:17px;height:17px}
+/* 選單本體 */
+#d .hb .pop.mpop{left:12px;right:auto;top:66px!important;width:440px;padding:12px 0 0;display:flex;flex-direction:column;max-height:min(650px,calc(100dvh - 190px))}
+#d .fsc .pop.mpop{left:12px;right:auto;top:52px!important;width:440px;padding:12px 0 0;display:flex;flex-direction:column;max-height:calc(100dvh - 72px)}
+#m .sheet.msheet{display:flex;flex-direction:column;padding-left:0;padding-right:0}#m .msheet .sh{padding:0 14px;flex:none}
+:is(#d,#m) .mkt-s{display:flex;align-items:center;gap:8px;height:40px;margin:0 12px;padding:0 10px;border-radius:10px;background:var(--raise);border:1px solid transparent;flex:none}
+:is(#d,#m) .mkt-s:focus-within{border-color:var(--accent-text)}:is(#d,#m) .mkt-s>.i{width:18px;height:18px;color:var(--muted);flex:none}
+:is(#d,#m) .mkt-s input{flex:1;min-width:0;height:38px;border:0;background:none;color:var(--text);font:inherit;font-size:16px;outline:0;padding:0}#d .mkt-s input{font-size:14px}:is(#d,#m) .mkt-s input::placeholder{color:var(--muted);opacity:1}
+:is(#d,#m) .mkt-x{width:32px;height:38px;display:grid;place-items:center;color:var(--secondary);margin-right:-8px}#m .mkt-x{width:44px}
+:is(#d,#m) .mkt-t{display:flex;gap:4px;padding:8px 12px 6px;flex:none}
+:is(#d,#m) .mkt-t button{height:30px;padding:0 10px;border-radius:8px;font-size:13px;color:var(--secondary);white-space:nowrap}:is(#d,#m) .mkt-t [aria-selected=true]{background:var(--raise);color:var(--text);font-weight:600}
+#m .mkt-t{padding:4px 8px;gap:0}#m .mkt-t button{height:44px;padding:0 12px;position:relative;isolation:isolate}#m .mkt-t [aria-selected=true]{background:none}#m .mkt-t [aria-selected=true]::before{content:"";position:absolute;inset:6px 2px;border-radius:8px;background:var(--raise);z-index:-1}
+:is(#d,#m) .mkt-col,:is(#d,#m) .mkt-r{display:grid;grid-template-columns:minmax(0,1fr) 92px 72px;column-gap:8px;align-items:center;padding:0 16px}
+:is(#d,#m) .mkt-col{font-size:12px;line-height:20px;color:var(--muted);flex:none;padding-bottom:2px}:is(#d,#m) .mkt-col span+span{text-align:right}
+:is(#d,#m) .mkt-l{overflow-y:auto;overscroll-behavior:contain;flex:1 1 auto;min-height:0;padding:0 0 6px}
+:is(#d,#m) .mkt-h{font-size:12px;line-height:18px;color:var(--muted);padding:8px 16px 2px;margin:0}
+:is(#d,#m) .mkt-r{width:100%;grid-template-columns:28px minmax(0,1fr) 92px 72px;height:40px;text-align:left;font-size:14px;color:var(--text)}
+:is(#d,#m) .mkt-r:hover,:is(#d,#m) .mkt-r.hi{background:var(--raise)}:is(#d,#m) .mkt-r[aria-selected=true]{background:var(--accent-bg)}:is(#d,#m) .mkt-r.hi{box-shadow:inset 2px 0 var(--accent-text)}
+:is(#d,#m) .mkt-n{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}:is(#d,#m) .mkt-n b{font-weight:600}:is(#d,#m) .mkt-n small{font-size:13px;color:var(--secondary);overflow:hidden;text-overflow:ellipsis;order:1}:is(#d,#m) .mkt-n i{font-style:normal;order:2;flex:none}
+:is(#d,#m) .mkt-n .bd{font-size:12px;line-height:18px;padding:0 6px}:is(#d,#m) .mkt-n .off{font-size:12px;line-height:18px;color:var(--sim)}
+:is(#d,#m) .mkt-p,:is(#d,#m) .mkt-c{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}:is(#d,#m) .mkt-p{font-weight:600}:is(#d,#m) .mkt-c{font-size:13px;color:var(--secondary)}:is(#d,#m) .mkt-c.up{color:var(--up)}:is(#d,#m) .mkt-c.down{color:var(--down)}
+#m .mkt-r{height:52px;font-size:15px;padding:0 14px;column-gap:10px;grid-template-columns:30px minmax(0,1fr) auto}#m .mkt-col{padding:0 14px 2px;grid-template-columns:minmax(0,1fr) auto auto;column-gap:4px}#m .mkt-col span+span+span::before{content:"／"}
+#m .mkt-r svg:not(.i){grid-row:1/3}#m .mkt-r{grid-template-rows:22px 18px;align-content:center;row-gap:0}#m .mkt-n{grid-row:1/3;display:grid;grid-template-columns:auto auto 1fr;grid-template-rows:22px 18px;column-gap:6px;align-items:center;justify-items:start}#m .mkt-n small{grid-column:1/-1;grid-row:2;font-size:12px;line-height:18px;max-width:100%}#m .mkt-n i{grid-row:1}
+#m .mkt-p{line-height:22px}#m .mkt-c{font-size:12px;line-height:18px;grid-column:3;grid-row:2}#m .mkt-h{padding:8px 14px 0}
+:is(#d,#m) .mkt-f{margin:0!important;padding:8px 16px 10px!important;border-top:1px solid var(--line);font-size:12px;line-height:17px;color:var(--muted);flex:none;text-wrap:pretty}#m .mkt-f{padding:8px 14px 0!important}
+:is(#d,#m) .mkt-e{padding:28px 16px;display:grid;gap:6px;justify-items:center;text-align:center;font-size:13px;color:var(--secondary)}:is(#d,#m) .mkt-e b{font-size:15px;color:var(--text)}:is(#d,#m) .mkt-e button{margin-top:8px}#m .mkt-e button{height:44px;padding:0 16px}
+/* ⓘ 說明 */
+#d .pop.ipop{left:12px;right:auto;top:66px!important;width:352px;padding:14px 16px}
+:is(#d,#m) .mkt-ih{display:flex;align-items:center;gap:10px;font-size:16px;line-height:20px;font-weight:600;margin:0 0 8px}:is(#d,#m) .mkt-ih small{display:block;font-size:12px;line-height:16px;font-weight:400;color:var(--secondary)}
+#m .isheet .sh h2{display:none}#m .isheet .sh{height:0;position:relative}#m .isheet .sh .x{position:absolute;right:0;top:-4px}#m .isheet{padding-top:14px}
+:is(#d,#m) .mkt-ic{margin:0 0 6px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--sim) 13%,transparent);font-size:13px;line-height:19px;color:var(--text)}:is(#d,#m) .mkt-ic b{color:var(--sim)}:is(#d,#m) .mkt-ic ul{margin:4px 0 0;padding:0 0 0 16px;list-style:disc}:is(#d,#m) .mkt-ic p{margin:6px 0 0;color:var(--secondary)}
+:is(#d,#m) :is(.ipop,.isheet) .dl{align-items:baseline;gap:16px}:is(#d,#m) :is(.ipop,.isheet) .dl span{flex:none;white-space:nowrap}:is(#d,#m) :is(.ipop,.isheet) .dl b{font-weight:500;text-align:right}
+/* 下單欄：沒有插針復活 */
+:is(#d,#m) .mkt-nr{padding:9px 12px;border-radius:10px;border:1px solid var(--line);font-size:13px;line-height:19px}:is(#d,#m) .mkt-nr p{margin:0;display:flex;justify-content:space-between;gap:10px;align-items:baseline}:is(#d,#m) .mkt-nr p>b{font-weight:600;white-space:nowrap}:is(#d,#m) .mkt-nr span{color:var(--secondary);white-space:nowrap}:is(#d,#m) .mkt-nr span b{color:var(--text);font-size:16px}:is(#d,#m) .mkt-nr .mkt-nrd{display:block;color:var(--secondary);font-size:12px;line-height:18px;margin-top:2px}
+#m .mkt-nr{margin-top:2px}
+/* 七個週期 */
+@media (max-width:999px){#m .tools .tf{flex:1 1 auto;max-width:360px}#m .tools .tf button{flex:1 1 auto;min-width:0;padding:0}#m .tools .tf span{padding:4px 5px;white-space:nowrap}}
+@media (max-width:359px){#m .tools .t2{min-width:38px;gap:0;font-size:0}#m .tools .tf span{padding:4px 3px;font-size:12.5px}#m .mkt-t button{padding:0 9px}#m .mk-l{gap:8px}#m .mkt-i{padding:0 4px;min-width:30px}}
+/* 搜尋框與說明 */
+#d #mq:focus-visible,#m #mq:focus-visible{outline:0}
+#m .mkt-n b{grid-column:1;grid-row:1}#m .mkt-n i{grid-column:2}
+#m .mkt-n{row-gap:0}#m .mkt-n b{line-height:22px}:is(#d,#m) .mkt-r[aria-selected=true] .bd{background:var(--panel)}
+#d .pop.ipop .mkt-ih,#m .isheet .mkt-ih{line-height:20px;height:auto;min-height:0;padding:0;margin:0 0 10px}:is(#d,#m) .mkt-ih span{display:block;line-height:20px}:is(#d,#m) .mkt-ih small{margin:0;padding:0}
+:is(#d,#m) :is(.ipop,.isheet) .dl{align-items:center}

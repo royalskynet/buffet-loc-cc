@@ -1,7 +1,7 @@
 // 把真引擎的狀態整理成畫面要用的一份資料 L。這裡只讀，不改帳；沒有紀錄就是 0 或空，不補示意數字。
-import { P } from './core/params.js?v=17';
-import { md, hm } from './time.js?v=17';
-import { $t, live } from './i18n.js?v=17';
+import { P } from './core/params.js?v=18';
+import { md, hm } from './time.js?v=18';
+import { $t, live } from './i18n.js?v=18';
 
 const DAY = P.DAY, FEE = .0006, WAIT = 30 * DAY, sum = (a, k = 'sh') => a.reduce((x, y) => x + y[k], 0);
 export const c2 = (x) => Math.round((x + Math.sign(x) * 1e-9) * 100) / 100;
@@ -28,8 +28,8 @@ export function make(e, me, now) {
   const on = !!(k.last && now < k.to && k.last.shares > 0), paidLog = h.log.filter((x) => x.k === 'lpPaid'), ser = [...(s.ser ?? []).filter((x) => x[0] < now), [now, n.price, nc]];
   return {
     paused: e.lpWhyNot(), held, since: held ? l.since ?? null : null, start: hist[0]?.t ?? null, own: n.own, ext: n.ext, px: n.price, nc, ser, year: held ? yearOf(hist, l.since ?? 0) : null,
-    // btc、eth 幣價漲跌；fee 市場手續費加買賣費用；bc 撥給虧損緩衝金；hedge 對沖誤差與壞帳；rva、rvb 復活費與賠付；bp 虧損緩衝金補進來
-    bk: { btc: e.coinPnl('BTC'), eth: e.coinPnl('ETH'), fee: src.BTC.a + src.ETH.a + l.tf, bc: -(l.top + n.top), hedge: src.BTC.b + src.ETH.b, rva: src.cover.a, rvb: src.cover.b, bp: l.bufIn + n.bU }, old: src.old,
+    // btc、eth 幣價漲跌；fee 全部市場手續費加買賣費用；bc 撥給虧損緩衝金；hedge 全部市場對沖誤差與壞帳；rva、rvb 復活費與賠付；bp 虧損緩衝金補進來
+    bk: { btc: e.coinPnl('BTC'), eth: e.coinPnl('ETH'), fee: sum(P.MARKETS, (m) => src[m]?.a ?? 0) + l.tf, bc: -(l.top + n.top), hedge: sum(P.MARKETS, (m) => src[m]?.b ?? 0), rva: src.cover.a, rvb: src.cover.b, bp: l.bufIn + n.bU }, old: src.old,
     buy: h.log.filter((x) => x.k === 'lpIssued').reduce((a, x) => a + x.amt, 0), sold: sum(paidLog, 'shares'), paid: sum(paidLog, 'amt'),
     sh: h.sellable + h.queued, st: h.st, rate: h.rate || 1, units: h.shares, h,
     lw: k.last ?? null, rw: on ? k.last.shares : 0, prog: on ? Math.min(1, Math.max(0, 1 - v.left / k.last.shares)) : 0, wkA: k.to - 7 * DAY, wkB: k.to,

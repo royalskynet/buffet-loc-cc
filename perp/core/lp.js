@@ -3,9 +3,9 @@
 // 記帳方式：每份價格 px 直接保存。幣價漲跌、買賣費與盈餘由全部份數按比例分；當日的經營淨虧損依序由
 // 緩衝層 → 自有資金（註銷份數，不動每份價格）→ 外部持有人承擔。當日虧損回補時照相反順序還回去，
 // 所以價格來回跳動不會讓任何一方白拿或白付。每日 08:00 把這一天的結果定案，緩衝層實際撥款。
-import { M } from './msg.js?v=17';
-import { P } from './params.js?v=17';
-import { r6 } from './pricing.js?v=17';
+import { M } from './msg.js?v=18';
+import { P } from './params.js?v=18';
+import { r6 } from './pricing.js?v=18';
 const EPS = 1e-9, sum = (a, f) => a.reduce((s, x) => s + f(x), 0), nextDay = (t) => (Math.floor(t / P.DAY) + 1) * P.DAY;
 export const LP = { protocolCut: .25, acctCap: .02 };
 /** 每份損益的來源；相加等於每份價格的變動。 */
@@ -58,10 +58,11 @@ export const lpMethods = {
   },
 
   // ---- 買賣 ----
-  /** 買賣能不能進行：兩個市場都有合格價格、來源差距沒超過 0.3%、沒有暫停或對帳異常。 */
+  /** 買賣能不能進行：兩個市場都有合格價格、來源差距沒超過 0.3%、沒有暫停或對帳異常。BTC、ETH 必須新鮮；其他市場只在有未平倉部位時才要求。 */
   lpWhyNot() {
     const f = this.s.flags; if (f.frozen || f.pause) return M('目前暫停買賣'); if (P.MARKETS.some((m) => this.s.dev[m] > P.maxDevPause)) return M('兩個價格來源差距超過 0.3%，暫停買賣');
-    return P.MARKETS.every((m) => this.fresh(m)) ? null : M('沒有合格價格，暫停買賣');
+    const need = (m) => P.COINS.includes(m) || this.open((p) => p.mkt === m).length > 0;
+    return P.MARKETS.every((m) => !need(m) || this.fresh(m)) ? null : M('沒有合格價格，暫停買賣');
   },
   /** 可以動用的現金：先留住復活鎖定款、欠交易者的錢與協議分成。 */
   spare() { const s = this.s; return Math.max(0, s.pool.cash - s.pool.feesPayable - sum(s.payouts, (x) => x.amt) - Math.max(0, this.poolUpnl()) - this.lockedCash()); },
@@ -110,7 +111,7 @@ export const lpMethods = {
   },
   /** 每次有合格價格時依序處理：每日定案、到期排隊、再輪到新的買賣。 */
   lpRun() {
-    const s = this.s, l = s.lp; if (!l || this.lpWhyNot()) return; const after = (t) => P.MARKETS.every((m) => s.qp[m].t >= t); this.arrange(); if (l.due !== null) this.lpStrike();
+    const s = this.s, l = s.lp; if (!l || this.lpWhyNot()) return; const need = (m) => P.COINS.includes(m) || this.open((p) => p.mkt === m).length > 0; const after = (t) => P.MARKETS.every((m) => !need(m) || (s.qp[m]?.t ?? -Infinity) >= t); this.arrange(); if (l.due !== null) this.lpStrike();
     for (const x of this.dueList()) {
       if (!after(x.due)) continue; const px = this.lpNow().price, have = this.spare(), all = this.worth(x, px); let n = x.shares;
       if (all > have + .005) { if (!x.late) { x.late = s.t; this.emit('lpLate', { acct: x.acct, id: x.id, shares: x.shares }); } n = have >= 100 ? Math.floor(have / all * x.shares * 100) / 100 : 0; } // 不夠就先付一部分（至少 $100），其餘照到期先後等補款
@@ -138,15 +139,15 @@ export const lpMethods = {
   /** 配置池內 BTC、ETH：第一次補到目標；之後偏離 5 個百分點，或要備款時才動。買幣不動用付款合約、鎖定款與待付款。 */
   arrange() {
     const s = this.s, c = s.coin, soon = this.dueSoon(), nav = this.nav(), base = nav - soon; if (!(base > 0)) return; const owe = sum(s.payouts, (x) => x.amt), out = {};
-    const short = soon + owe + this.lockedCash() + s.pool.feesPayable - s.pool.cash - s.pool.inTransit, gap = (m) => P.mix[m] * base - this.coinWorth(m), off = P.MARKETS.some((m) => Math.abs(gap(m)) >= P.mixOff * base - 1e-9);
+    const short = soon + owe + this.lockedCash() + s.pool.feesPayable - s.pool.cash - s.pool.inTransit, gap = (m) => P.mix[m] * base - this.coinWorth(m), off = P.COINS.some((m) => Math.abs(gap(m)) >= P.mixOff * base - 1e-9);
     const old = this.dueList()[0], stuck = short > 1 && ((old && s.t - old.due > 5 * P.MIN) || (s.payouts[0] && s.t - s.payouts[0].at >= P.payoutMaxWait));
     if (!c.ready || off || short > 1) {
       const cost = c.ready ? P.coinCost : 0; let free = Math.max(0, s.pool.cash - s.lp.liq - soon - owe - this.lockedCash() - s.pool.feesPayable);
-      for (const m of P.MARKETS) { const g = gap(m); if (g < -1 && this.coinWorth(m) > 0) { this.swap(m, g, cost); out[m] = g; free -= g; } }
-      if (short <= 1) for (const m of P.MARKETS) { const g = Math.min(gap(m), free / (1 + cost)); if (g > (c.ready ? .01 * base : 1)) { this.swap(m, g, cost); out[m] = g; free -= g * (1 + cost); } }
+      for (const m of P.COINS) { const g = gap(m); if (g < -1 && this.coinWorth(m) > 0) { this.swap(m, g, cost); out[m] = g; free -= g; } }
+      if (short <= 1) for (const m of P.COINS) { const g = Math.min(gap(m), free / (1 + cost)); if (g > (c.ready ? .01 * base : 1)) { this.swap(m, g, cost); out[m] = g; free -= g * (1 + cost); } }
       c.ready = true;
     }
-    if (stuck) { const v = this.coinValue(), x = Math.min(v, short); if (x > 1) for (const m of P.MARKETS) { const g = -x * this.coinWorth(m) / v; if (g < -.01) { this.swap(m, g, P.coinCost); out[m] = (out[m] ?? 0) + g; } } }
+    if (stuck) { const v = this.coinValue(), x = Math.min(v, short); if (x > 1) for (const m of P.COINS) { const g = -x * this.coinWorth(m) / v; if (g < -.01) { this.swap(m, g, P.coinCost); out[m] = (out[m] ?? 0) + g; } } }
     if (Object.keys(out).length) this.emit('rebalance', { BTC: r6(out.BTC ?? 0), ETH: r6(out.ETH ?? 0) });
   },
 
