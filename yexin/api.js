@@ -152,6 +152,41 @@
     });
   }
 
+  // 玩家性別：正式模式以伺服器為準，這裡留一份給畫面文字用；沒選過照「妳」。
+  const genderKey = 'aic-web-ui.gender.v1';
+  let gender = '';
+  try {
+    gender = root.localStorage.getItem(genderKey) || '';
+  } catch (error) {
+    // 無法讀取儲存空間
+  }
+
+  function keepGender(value) {
+    gender = value === '男性' || value === '女性' ? value : '';
+    try {
+      root.localStorage.setItem(genderKey, gender);
+    } catch (error) {
+      // 無法寫入儲存空間
+    }
+  }
+
+  // 把寫給玩家看的文字換成對應稱呼；物件與陣列逐層處理。
+  function forPlayer(value) {
+    if (gender !== '男性') {
+      return value;
+    }
+    if (typeof value === 'string') {
+      return value.replace(/妳/g, '你').replace(/姑娘/g, '公子');
+    }
+    if (Array.isArray(value)) {
+      return value.map(forPlayer);
+    }
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, forPlayer(item)]));
+    }
+    return value;
+  }
+
   function requireCharacter(key) {
     if (!byKey[key]) {
       throw new Error('unknown character: ' + key);
@@ -263,7 +298,7 @@
     dialog.setAttribute('aria-labelledby', 'ai-consent-title');
     // 焦點放在標題，送出訊息的 Enter 才不會順手按下同意。
     dialog.innerHTML = '<h2 id="ai-consent-title" tabindex="-1" autofocus>開始聊天之前</h2>' +
-      '<p>回覆由第三方免費 AI 產生。妳輸入的內容會送到對方伺服器，可能被留存或用來訓練模型。請不要填真實姓名、電話、地址等個人資料。</p>' +
+      '<p>回覆由第三方免費 AI 產生。輸入的內容會送到對方伺服器，可能被留存或用來訓練模型。請不要填真實姓名、電話、地址等個人資料。</p>' +
       '<p>角色都是 AI，不是真人。限年滿 18 歲使用。</p>' +
       '<button type="button" data-ai="yes">我已滿 18 歲，開始聊天</button>' +
       '<button type="button" data-ai="no">只看預錄範例</button>';
@@ -333,16 +368,16 @@
   }
 
   async function demoSend(key, text) {
-    const canned = (note) => respond({ text: replies[key] + (note ? '\n\n' + note : ''), cost: fakeNumbers.textCost }, 120);
+    const canned = (note) => respond({ text: forPlayer(replies[key]) + (note ? '\n\n' + note : ''), cost: fakeNumbers.textCost }, 120);
     if (await consent() !== 'yes') {
       return canned();
     }
     if (!takeQuota()) {
-      return canned(NOTE_DEVICE);
+      return canned(forPlayer(NOTE_DEVICE));
     }
     const turns = aiTurns[key] || (aiTurns[key] = []);
     const message = String(text).trim().slice(0, 500);
-    const history = [{ role: 'character', text: byKey[key].opening }, ...turns.slice(-11)]
+    const history = [{ role: 'character', text: forPlayer(byKey[key].opening) }, ...turns.slice(-11)]
       .map((turn) => ({ role: turn.role, text: turn.text.slice(0, 1500) }));
     const controller = new root.AbortController();
     const timer = root.setTimeout(() => controller.abort(), 45000);
@@ -350,7 +385,7 @@
       const response = await root.fetch(AI_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: key, text: message, history: history }),
+        body: JSON.stringify({ key: key, text: message, history: history, gender: root.api.playerGender() }),
         credentials: 'omit',
         signal: controller.signal
       });
@@ -416,6 +451,18 @@
       return request(path('memory', key), { action: action, id: id });
     },
 
+    forPlayer: forPlayer,
+
+    playerGender() {
+      return gender || '女性';
+    },
+
+    savePlayerGender(value) {
+      return (live() ? request('/api/profile', { gender: value }) : respond({}, 20)).then(() => {
+        keepGender(value);
+      });
+    },
+
     profile() {
       return request('/api/profile');
     },
@@ -439,7 +486,7 @@
         const own = Array.isArray(list) ? list : [];
         // 登記起來，聊天、好感、記憶等呼叫才認得自訂角色。
         own.forEach((character) => { byKey[character.key] = character; });
-        return own;
+        return forPlayer(own);
       });
     },
 
@@ -481,7 +528,7 @@
         if (fact === null || chars === null) {
           return { text: '' };
         }
-        return { text: '擅長記住妳說過的事：實測事實答對率 ' + Math.round(fact * 100) + '%，平均一則 ' +
+        return { text: forPlayer('擅長記住妳') + '說過的事：實測事實答對率 ' + Math.round(fact * 100) + '%，平均一則 ' +
           Math.round(chars) + ' 字' };
       });
     },
@@ -493,8 +540,12 @@
       }], 20);
     },
 
-    cast() {
-      return respond(characters.map((character) => ({
+    async cast() {
+      if (live()) {
+        // 讀不到就沿用這台裝置記得的性別
+        await request('/api/profile').then((profile) => keepGender(profile.gender), () => {});
+      }
+      return respond(characters.map((character) => forPlayer({
         key: character.key,
         name: character.name,
         gender: character.gender || '男性',
@@ -553,7 +604,7 @@
     },
 
     collections() {
-      return respond([
+      return respond(forPlayer([
         {
           title: '三種靠近方式',
           intro: '契約、重逢與雨夜。三段關係都從距離開始，也都把選擇權留在妳手上。',
@@ -569,7 +620,7 @@
           intro: '修書的桌燈、雪夜的驛站、午夜後的電台。他們都還沒睡，剛好妳也是。',
           keys: ['song_zhiwei', 'shen_yan', 'han_su']
         }
-      ], 20);
+      ]), 20);
     },
 
     history(key) {
@@ -578,7 +629,7 @@
         return request(path('history', key));
       }
       return respond([
-        { role: 'assistant', text: character.opening, kind: 'opening' }
+        { role: 'assistant', text: forPlayer(character.opening), kind: 'opening' }
       ], 20);
     },
 
@@ -622,7 +673,7 @@
         ],
         next: '再多一些親密度，就能升到熟識。',
         changes: [
-          { day: 2, delta: 2, reason: '妳記得對方提過的事。' },
+          { day: 2, delta: 2, reason: forPlayer('妳記得對方提過的事。') },
           { day: 1, delta: 0, reason: '第一次見面，彼此還在試探。' }
         ]
       }, 20);
@@ -634,11 +685,11 @@
         return request(path('diary', key));
       }
       return respond({
-        notice: '妳有一則對方的上鎖日記',
+        notice: forPlayer('妳有一則對方的上鎖日記'),
         entries: [
           { id: key + '-d1', locked: true, condition: '好感達到熟識後解鎖' },
           { id: key + '-d2', locked: true, condition: '完成一次免費修復後解鎖' },
-          { id: key + '-d3', locked: false, title: '第一次見面', text: '今天本來只是個普通的日期，卻多寫了一行：妳來過。' }
+          { id: key + '-d3', locked: false, title: '第一次見面', text: forPlayer('今天本來只是個普通的日期，卻多寫了一行：妳來過。') }
         ]
       }, 20);
     },
@@ -651,12 +702,12 @@
       return respond({
         facts: [
           { id: 'fact-1', text: '第一次見面是在' + character.job + '相關的場景', pinned: true, date: '12/23' },
-          { id: 'fact-2', text: '妳正在確認彼此的相處界線', pinned: false, date: '12/23' }
+          { id: 'fact-2', text: forPlayer('妳正在確認彼此的相處界線'), pinned: false, date: '12/23' }
         ],
         relation: [
-          { label: '稱呼', value: '妳' },
+          { label: '稱呼', value: forPlayer('妳') },
           { label: '目前階段', value: '陌生' },
-          { label: '約定', value: '重大選擇先問過妳' }
+          { label: '約定', value: forPlayer('重大選擇先問過妳') }
         ],
         events: [
           { title: '第一次對話', date: '12/23', detail: '開場白已寫入大事記。' }

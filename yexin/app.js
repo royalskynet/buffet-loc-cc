@@ -394,7 +394,6 @@
     }
   }
 
-  let waitTimer = null;
   let toastTimer = null;
   let toast = null;
 
@@ -580,13 +579,71 @@
     parent.appendChild(actions);
   }
 
+  // 換性別後，已載入的稱呼全部重讀。
+  function refreshAddress() {
+    state.castPromise = null;
+    state.collectionsPromise = null;
+    ['affinity', 'diary', 'memory'].forEach((kind) => {
+      state[kind + 'Data'] = {};
+      state[kind + 'Promises'] = {};
+    });
+    Object.keys(state.chatThreads).forEach((key) => {
+      const thread = state.chatThreads[key];
+      if (thread.pending) {
+        return;
+      }
+      if (live || thread.messages.length === 1) {
+        delete state.chatThreads[key];
+        delete state.chatThreadPromises[key];
+        return;
+      }
+      root.api.history(key).then((messages) => {
+        thread.messages[0].text = messages[0].text;
+      });
+    });
+    return Promise.all([ensureCast(), ensureCollections()]).then(render, render);
+  }
+
+  // 性別選了就存；主控設定與設定頁共用。
+  function genderField() {
+    const group = el('fieldset', 'memory-card settings-group');
+    const legend = root.api.forPlayer('妳的性別');
+    group.appendChild(el('legend', 'visually-hidden', legend));
+    const title = el('h3', '', legend);
+    title.setAttribute('aria-hidden', 'true');
+    group.appendChild(title);
+    const radios = [['女性', '女生，角色稱呼「妳」'], ['男性', '男生，角色稱呼「你」']].map(([value, text]) => {
+      const label = el('label', 'settings-option');
+      const radio = doc.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'player-gender';
+      radio.value = value;
+      radio.checked = root.api.playerGender() === value;
+      radio.addEventListener('change', () => {
+        root.api.savePlayerGender(value).then(() => {
+          showToast('已儲存，接下來的回覆會用「' + root.api.forPlayer('妳') + '」');
+          return refreshAddress();
+        }, (error) => {
+          radios.forEach((item) => { item.checked = item.value === root.api.playerGender(); });
+          showToast(error.message);
+        });
+      });
+      label.appendChild(radio);
+      label.appendChild(doc.createTextNode(text));
+      group.appendChild(label);
+      return radio;
+    });
+    return group;
+  }
+
   function openPersona(key) {
     const stored = asObject(readStore(personaKey));
     const own = asObject(stored.byCharacter)[key];
     const current = asObject(own || stored.shared);
     openDialog('主控設定', (body) => {
       body.appendChild(el('p', 'form-note', live ? ta(key) + '會參考這份設定。所有角色共用。'
-        : '內測版先存在這台裝置。接上真的 AI 後，' + ta(key) + '才會照這份設定認識妳。'));
+        : '內測版先存在這台裝置。接上真的 AI 後，' + ta(key) + root.api.forPlayer('才會照這份設定認識妳。')));
+      body.appendChild(genderField());
       const field = (label, id, input, max, value) => {
         const wrap = el('div', 'field');
         const labelRow = el('label', 'field-label', label);
@@ -599,8 +656,8 @@
         body.appendChild(wrap);
         return input;
       };
-      const name = field('妳的稱呼', 'persona-name', el('input', 'text-input'), live ? 20 : 15, live ? '' : current.name);
-      const about = field('關於妳', 'persona-about', el('textarea', 'textarea'), 500, live ? '' : current.about);
+      const name = field(root.api.forPlayer('妳的稱呼'), 'persona-name', el('input', 'text-input'), live ? 20 : 15, live ? '' : current.name);
+      const about = field(root.api.forPlayer('關於妳'), 'persona-about', el('textarea', 'textarea'), 500, live ? '' : current.about);
       if (live) {
         let loaded = false;
         dialogActions(body, [
@@ -930,11 +987,6 @@
   function placeChat(key, scroll, before) {
     const page = scroll.closest('.chat-page');
     setLift(page);
-    if (page.classList.contains('r2-waiting')) {
-      scroll.scrollTop = 0;
-      state.chatStick = false;
-      return;
-    }
     const narrow = !root.matchMedia('(min-width: 1024px)').matches;
     page.classList.toggle('r2-reading', narrow && Boolean(state.chatReading[key]));
     // 只有開場白時停在開頭，讓玩家從第一行讀起。
@@ -1296,7 +1348,6 @@
       state.draftCleared = false;
     }
     markSideNav(route);
-    root.clearTimeout(waitTimer);
     app.classList.toggle('r2-wide', ['home', 'ranking', 'character', 'chat'].indexOf(route.name) !== -1);
     // 同一頁重繪時保留舊畫面，不換成載入頁，捲動與焦點才留得住。
     if (state.shownRoute !== routeId) {
@@ -2520,16 +2571,8 @@
     page.dataset.textSize = settings.textSize;
 
     const pending = thread.messages.find((message) => message.kind === 'pending');
-    // 收到開頭段後就離開等待畫面，照一般回覆排版。
-    const waiting = pending && !pending.partial ? pending : null;
     page.dataset.tone = key;
-    const light = el('div', 'r2-light');
-    light.setAttribute('aria-hidden', 'true');
-    r2Stage(page, character).appendChild(light);
-    if (waiting) {
-      page.classList.add('r2-waiting');
-      page.style.setProperty('--waited', (thread.pendingSince - Date.now()) + 'ms');
-    }
+    r2Stage(page, character);
 
     const layer = el('div', 'chat-layer');
     const header = el('header', 'chat-header');
@@ -2567,7 +2610,7 @@
     scroll.setAttribute('aria-label', '對話內容');
     let touchY = 0;
     scroll.addEventListener('scroll', () => {
-      if (!waiting && scroll.scrollTop > 24) {
+      if (scroll.scrollTop > 24) {
         setReading(key, scroll, true);
       }
     }, { passive: true });
@@ -2600,14 +2643,11 @@
         latestReplyIndex = -1;
       }
     }
-    // 等待時只留妳剛送出的那一則。
-    const own = thread.messages.filter((message) => message.role === 'user').pop();
     thread.messages.forEach((message, index) => {
       if (message === pending) {
         return;
       }
       const bubble = chatMessageNode(key, character, thread, message, index === latestReplyIndex);
-      bubble.hidden = Boolean(waiting) && message !== own;
       if (message === thread.fresh) {
         bubble.classList.add('r2-fresh');
         bubble.querySelectorAll('.novel-line, .note-slip').forEach((line, n) => line.style.setProperty('--n', String(n)));
@@ -2622,11 +2662,18 @@
       typing.setAttribute('role', 'status');
       typing.appendChild(el('span', 'thinking', pending.text));
       list.appendChild(typing);
+    } else if (pending) {
+      const bubble = el('article', 'message message--assistant message--typing');
+      bubble.setAttribute('role', 'status');
+      bubble.appendChild(el('span', 'message-meta', character.name));
+      bubble.appendChild(el('span', 'visually-hidden', pending.text));
+      const dots = el('span', 'typing-dots');
+      dots.setAttribute('aria-hidden', 'true');
+      dots.append(el('i'), el('i'), el('i'));
+      bubble.appendChild(dots);
+      list.appendChild(bubble);
     }
     scroll.appendChild(list);
-    if (waiting) {
-      scroll.appendChild(waitPanel(thread, waiting));
-    }
     layer.appendChild(scroll);
 
     const composerWrap = el('div', 'chat-composer-wrap');
@@ -2705,49 +2752,6 @@
     page.appendChild(layer);
     app.appendChild(page);
 
-  }
-
-  // 重播只取這段對話裡他真的說過的「」台詞，最近四句。
-  function saidLines(messages) {
-    return [].concat(...messages.filter((message) => message.role === 'assistant')
-      .map((message) => splitNovel(message.text).filter((part) => part.type === 'dialogue').map((part) => part.text)))
-      .slice(-4).reverse();
-  }
-
-  function waitPanel(thread, pending) {
-    const box = el('section', 'r2-wait');
-    const status = el('p', 'r2-wait-state');
-    status.setAttribute('role', 'status');
-    const pulse = el('span', 'r2-pulse');
-    pulse.setAttribute('aria-hidden', 'true');
-    status.appendChild(pulse);
-    const text = el('span', 'thinking', pending.text);
-    status.appendChild(text);
-    box.appendChild(status);
-
-    const lines = saidLines(thread.messages);
-    let replay = null;
-    if (lines.length) {
-      replay = el('div', 'r2-replay');
-      replay.setAttribute('aria-hidden', 'true');
-      box.appendChild(replay);
-    }
-    let shown = -1;
-    const tick = () => {
-      const elapsed = Date.now() - thread.pendingSince;
-      if (elapsed >= 20000) {
-        text.textContent = '還在寫，訊息已經送到了';
-      }
-      const turn = Math.floor(elapsed / 6000);
-      if (replay && turn !== shown) {
-        shown = turn;
-        replay.replaceChildren(el('small', '', '說過的話'), el('q', '', lines[turn % lines.length]));
-      }
-      const next = 6000 - (elapsed % 6000);
-      waitTimer = root.setTimeout(tick, elapsed < 20000 ? Math.min(next, 20000 - elapsed) : next);
-    };
-    tick();
-    return box;
   }
 
   // 有選取文字時包進符號裡，不覆蓋掉。
@@ -2834,7 +2838,7 @@
       bubble.appendChild(el('span', 'message-meta', character.name + (message.costLabel ? '・' + message.costLabel : '')));
       appendNovel(bubble, message.text, true);
     } else if (message.role === 'user') {
-      bubble.appendChild(el('span', 'message-meta', '妳'));
+      bubble.appendChild(el('span', 'message-meta', root.api.forPlayer('妳')));
       bubble.style.whiteSpace = 'pre-line';
       bubble.appendChild(doc.createTextNode(message.text));
     } else {
@@ -2992,7 +2996,6 @@
     thread.messages = thread.messages.filter((message) => message.kind !== 'error');
     const own = thread.messages[thread.messages.length - 1];
     thread.pending = true;
-    thread.pendingSince = Date.now();
     const pending = { role: 'system', text: ta(key) + '正在想……', kind: 'pending' };
     thread.messages.push(pending);
     state.chatStick = true;
@@ -3065,7 +3068,6 @@
     const old = thread.messages.filter((message) => message.role === 'assistant').pop();
     state.repairOpen[key] = false;
     thread.pending = true;
-    thread.pendingSince = Date.now();
     thread.messages.push({ role: 'system', text: ta(key) + '正在想……', kind: 'pending' });
     state.chatStick = true;
     state.chatReading[key] = false;
@@ -3459,7 +3461,7 @@
     addCard.appendChild(el('h3', '', '告訴' + ta(key) + '一件事'));
     const input = el('input', 'text-input');
     input.type = 'text';
-    input.placeholder = '例如：妳怕打雷';
+    input.placeholder = root.api.forPlayer('例如：妳怕打雷');
     input.setAttribute('aria-label', '新增一件要' + ta(key) + '記住的事');
     const add = el('button', 'small-action', '＋ 告訴' + ta(key) + '一件事');
     add.type = 'button';
@@ -3672,6 +3674,7 @@
     page.dataset.page = 'settings';
     page.appendChild(lightHeader('設定', '#/me'));
     const panel = el('div', 'memory-panel');
+    panel.appendChild(genderField());
 
     const sizes = el('fieldset', 'memory-card settings-group');
     sizes.appendChild(el('legend', 'visually-hidden', '聊天文字大小'));
