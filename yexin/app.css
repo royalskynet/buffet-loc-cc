@@ -2670,8 +2670,6 @@ body::after {
   -webkit-mask-image: linear-gradient(to bottom, transparent calc(var(--cut) - 10px), #000 calc(var(--cut) + 12px));
   mask-image: linear-gradient(to bottom, transparent calc(var(--cut) - 10px), #000 calc(var(--cut) + 12px));
 }
-.r2-reading .message-scroll { --cut: 212px; }
-.chat-page.r2-reading .r2-stage { transform: translateY(var(--lift, -110px)); --fade: linear-gradient(to bottom, #000 calc(150px - var(--lift, -110px)), transparent calc(236px - var(--lift, -110px))); }
 .message-scroll > * { flex: none; width: 100%; max-width: 640px; margin-inline: auto; }
 .message-list { display: flex; flex-direction: column; gap: 26px; }
 .message[hidden] { display: none; }
