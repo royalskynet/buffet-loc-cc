@@ -3,7 +3,7 @@ import { createAudio } from './audio.js';
 import { createAmbience } from './ambience.js';
 import { createTalkUI } from './talk-ui.js';
 import * as store from './save.js';
-import { createMenu, showClueToast, showToast } from './menu.js';
+import { createMenu, notifyStorageFailure, showClueToast, showToast } from './menu.js';
 import {
   createCasebook,
   hashLine,
@@ -55,6 +55,7 @@ let hubSeen = false;
 let talkWho = null;
 let endInfo = null;
 let lastRoll = null;
+let musicKey = null;
 
 let typing = false;
 let typeTimer = null;
@@ -65,6 +66,10 @@ let checkRemaining = 0;
 let checkEndsAt = 0;
 let choosing = false;
 let choiceLock = false;
+let choicesLocked = false;
+let choiceShownAt = 0;
+let choiceUnlockTimer = null;
+let lastInputAt = 0;
 
 let autoOn = false;
 let autoTimer = null;
@@ -76,8 +81,40 @@ const clueToastQueue = [];
 let clueToastPlaying = false;
 let clueToastToken = 0;
 
+store.setStorageFailureHandler(notifyStorageFailure);
+
 const NOTICE_KEY = 'coastline-notice-v1';
 let noticeAction = null;
+
+function noteInput() {
+  lastInputAt = performance.now();
+}
+
+function updateChoiceLock() {
+  clearTimeout(choiceUnlockTimer);
+  choiceUnlockTimer = null;
+  if (!choicesLocked) return;
+  const now = performance.now();
+  const wait = Math.max(choiceShownAt + 500, lastInputAt + 350) - now;
+  if (wait <= 0) {
+    choicesLocked = false;
+    view.unlockChoices();
+    return;
+  }
+  choiceUnlockTimer = setTimeout(updateChoiceLock, wait + 8);
+}
+
+function armChoices() {
+  choicesLocked = true;
+  choiceShownAt = performance.now();
+  updateChoiceLock();
+}
+
+function disarmChoices() {
+  choicesLocked = false;
+  clearTimeout(choiceUnlockTimer);
+  choiceUnlockTimer = null;
+}
 
 function setSceneArt(key) {
   const changed = view.setArt(key, artKeys);
@@ -215,6 +252,15 @@ function setDarkMode(on) {
   if (!on) flushClueToasts();
 }
 
+function displaySan() {
+  const grasp = Number(story?.variablesState?.grasp ?? NaN);
+  return Number.isFinite(grasp) ? Math.max(0, 60 - grasp * 6) : san;
+}
+
+function refreshSan() {
+  view.setSan(displaySan());
+}
+
 function setClueDot(on) {
   const dot = $('btn-clues')?.querySelector('.dot');
   if (dot) dot.hidden = !on;
@@ -262,6 +308,7 @@ function resetVisuals() {
   setAuto(false);
   stopSkip();
   clearClueToasts();
+  disarmChoices();
   setClueDot(false);
   casebook?.reset();
   setDarkMode(false);
@@ -277,7 +324,7 @@ function resetVisuals() {
   view.setWho('', '');
   view.setTalkVisible(false);
   talkUI.clear();
-  view.setSan(san);
+  view.setSan(60);
   view.setClock(80, false);
   view.showDrop(false);
 }
@@ -297,6 +344,7 @@ function captureSave() {
     endInfo,
     doc: docEntries,
     rngState: rng.state(),
+    music: musicKey,
     artKey: $('art').dataset.key || titleArtKey(),
     who: { name: $('who-name').textContent, role: $('who-role').textContent },
     clues: casebook?.serialize(),
@@ -320,13 +368,18 @@ function applyTags(tags) {
       setSceneArt(value, artKeys);
       markSeenArt(value);
     } else if (key === 'music') {
+      musicKey = value;
       audio.setMusic(value);
     } else if (key === 'who') {
       const parts = value.split('／');
+      meta.who = parts[0] || '';
       view.setWho(parts[0] || '', parts.slice(1).join('／') || '');
     } else if (key === 'san') {
       san = Math.max(0, Math.min(60, san + Number(value || 0)));
-      view.setSan(san);
+    } else if (key === 'forget') {
+      if (casebook?.forgetClue(value)) meta.noteChange = true;
+    } else if (key === 'rewrite') {
+      if (casebook?.rewriteClue(value)) meta.noteChange = true;
     } else if (key === 'fx') {
       if (value === 'dark') meta.dark = true;
       else view.fx(value);
@@ -348,6 +401,7 @@ function applyTags(tags) {
       meta.check = value;
     }
   }
+  refreshSan();
   return meta;
 }
 
@@ -383,7 +437,7 @@ function finishTyping() {
   if (current) {
     const hash = markSeenLine(current.raw);
     seenHashes.add(hash);
-    logEntries.push({ kind: 'line', text: current.raw });
+    logEntries.push({ kind: 'line', text: current.raw, who: current.who || '' });
     refreshTrail();
     if (current.tags?.includes('doc')) docEntries.push(current.raw);
     unlockCurrentLine();
@@ -462,7 +516,8 @@ function nextLine() {
     return;
   }
   const meta = applyTags(tags);
-  current = { raw, tags };
+  current = { raw, tags, who: meta.who || '' };
+  if (meta.noteChange) setClueDot(true);
   targetMirrorEl = null;
   setDarkMode(Boolean(meta.dark));
   if (meta.chat) {
@@ -490,6 +545,7 @@ function nextLine() {
       }
     }
   }
+  updateUndoButton();
   if (meta.check) presentCheck(meta.check);
   else beginType();
 }
@@ -513,7 +569,9 @@ function showChoices() {
   setDarkMode(false);
   view.setState('choosing');
   view.renderChoices(visibleChoices, pickChoice);
+  armChoices();
   writeSave();
+  updateUndoButton();
   view.refreshTextMore?.();
 }
 
@@ -533,6 +591,7 @@ function showEnding() {
   const seenCount = endingData.filter((ending) => seen.has(ending.name)).length;
   view.showEnding(endInfo, seenCount, endingData.length, startNew, toTitle, backToLastChoice, Boolean(loadUsableLastChoice()));
   writeSave();
+  updateUndoButton();
 }
 
 function afterLine() {
@@ -548,8 +607,9 @@ function afterLine() {
 }
 
 function pickChoice(choice) {
-  if (choiceLock || view.logIsOpen() || menu?.isOpen() || !story) return;
+  if (choicesLocked || choiceLock || view.logIsOpen() || menu?.isOpen() || !story) return;
   choiceLock = true;
+  disarmChoices();
   ambience.play('choice');
   if (visibleChoices.length >= 2) {
     const lastChoice = captureSave();
@@ -564,6 +624,7 @@ function pickChoice(choice) {
   view.setState('reading');
   choiceLock = false;
   nextLine();
+  updateUndoButton();
 }
 
 function advance(fromAuto = false) {
@@ -590,6 +651,7 @@ function startNew() {
   store.clearLastChoice();
   resetVisuals();
   story = makeStory(null);
+  refreshSan();
   view.showGame();
   view.setState('reading');
   nextLine();
@@ -623,6 +685,10 @@ function restoreGame(data) {
   hubSeen = Boolean(data.hubSeen);
   talkWho = data.talkWho || null;
   endInfo = data.endInfo || null;
+  if (typeof data.music === 'string') {
+    musicKey = data.music;
+    audio.setMusic(musicKey);
+  }
   current = data.line || null;
   docEntries = Array.isArray(data.doc) ? data.doc : [];
   casebook?.restore(data.clues, logEntries);
@@ -630,7 +696,7 @@ function restoreGame(data) {
 
   setSceneArt(data.artKey || titleArtKey(), artKeys);
   view.setWho(data.who?.name || '', data.who?.role || '');
-  view.setSan(san);
+  refreshSan();
   readMinutes(false);
   if (current) {
     if (chatEntries.length) restoreChat();
@@ -649,6 +715,7 @@ function restoreGame(data) {
     view.setState('reading');
     view.showDrop(Boolean(story.canContinue || atEnd));
   }
+  updateUndoButton();
   view.refreshTextMore?.();
   return true;
 }
@@ -670,9 +737,30 @@ function loadUsableLastChoice() {
   }
 }
 
-function backToLastChoice() {
+function updateUndoButton() {
+  const button = $('btn-undo');
+  if (!button) return;
+  const state = document.body.dataset.state;
+  const inTalk = Boolean(talkWho) || !$('talkzone').hidden;
+  const inDoc = Boolean(current?.tags?.includes('doc')) || !$('doc').hidden;
+  const canUndo = Boolean(store.loadLastChoice()) && ['reading', 'choosing'].includes(state) && !inTalk && !inDoc;
+  button.hidden = !canUndo;
+}
+
+function undoLastChoice() {
   const data = loadUsableLastChoice();
-  if (data) restoreGame(data);
+  if (!data) {
+    store.clearLastChoice();
+    updateUndoButton();
+    return;
+  }
+  store.clearLastChoice();
+  restoreGame(data);
+  updateUndoButton();
+}
+
+function backToLastChoice() {
+  undoLastChoice();
 }
 
 function loadData(data) {
@@ -685,6 +773,7 @@ function toTitle() {
   stopSkip();
   setSceneArt(titleArtKey(), artKeys);
   view.showTitle(Boolean(store.loadSave()), store.hasManualSlots());
+  updateUndoButton();
 }
 
 function trustSnapshot() {
@@ -882,6 +971,7 @@ function bindMenu() {
       casebook,
       san,
       trust: trustSnapshot(),
+      log: logEntries,
     }),
     captureSave,
     loadData,
@@ -895,6 +985,9 @@ function bindMenu() {
 
 function bind() {
   window.__coastlineAppBound = true;
+  for (const type of ['pointerdown', 'touchstart', 'click', 'keydown']) {
+    document.addEventListener(type, noteInput, { capture: true, passive: true });
+  }
   document.addEventListener('pointerdown', unlockAudio, { once: true });
   document.addEventListener('keydown', unlockAudio, { once: true });
   $('notice-ok').addEventListener('click', acceptNotice);
@@ -912,10 +1005,14 @@ function bind() {
   $('start').addEventListener('click', () => withNotice(() => runWhenReady(startNew)));
   $('title-stories').addEventListener('click', () => openMenu('stories'));
   $('resume').addEventListener('click', () => withNotice(() => runWhenReady(resumeGame)));
-  $('title-load').addEventListener('click', () => openMenu('load'));
+  $('title-load').addEventListener('click', () => openMenu('save'));
   $('title-gallery').addEventListener('click', () => openMenu('gallery'));
   $('title-settings').addEventListener('click', () => openMenu('settings'));
-  $('title-help').addEventListener('click', () => openMenu('help'));
+  $('title-help').addEventListener('click', () => openMenu('settings'));
+  $('btn-undo').addEventListener('click', (event) => {
+    event.stopPropagation();
+    undoLastChoice();
+  });
   $('btn-log').addEventListener('click', () => {
     if (view.logIsOpen()) {
       view.closeLog();
@@ -932,7 +1029,7 @@ function bind() {
   $('btn-auto').addEventListener('click', () => setAuto(!autoOn));
   $('btn-skip').addEventListener('click', startSkip);
   $('btn-clues').addEventListener('click', () => openMenu('clues'));
-  $('btn-menu').addEventListener('click', () => openMenu('status'));
+  $('btn-menu').addEventListener('click', () => openMenu('people'));
   $('timecard').addEventListener('click', (event) => {
     event.stopPropagation();
     view.hideTimecard();
@@ -960,7 +1057,7 @@ function bind() {
     if ((event.key === 'm' || event.key === 'M') && document.body.dataset.state !== 'title') {
       event.preventDefault();
       if (menu?.isOpen()) menu.close();
-      else openMenu('status');
+      else openMenu('people');
       return;
     }
     if (menu?.isOpen()) {

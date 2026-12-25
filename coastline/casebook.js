@@ -2,6 +2,7 @@ import { storagePrefix, titleArtKey } from './story-pack.js';
 
 const SEEN_KEY = () => `${storagePrefix()}-seen-v1`;
 const ART_KEY = () => `${storagePrefix()}-art-v1`;
+const NOTES_KEY = () => `${storagePrefix()}-notes-v1`;
 
 export function hashLine(text) {
   let hash = 2166136261;
@@ -55,6 +56,38 @@ export function markSeenArt(key) {
 export function createCasebook(data) {
   const clueIds = [];
   const factMap = {};
+  const clueById = new Map((data.clues || []).map((clue) => [clue.id, clue]));
+  const clueByName = new Map((data.clues || []).filter((clue) => typeof clue.name === 'string').map((clue) => [clue.name, clue]));
+  const forgotten = new Set();
+  const rewritten = new Map();
+
+  function persistNotes() {
+    try {
+      localStorage.setItem(NOTES_KEY(), JSON.stringify({
+        forgotten: [...forgotten],
+        rewritten: Object.fromEntries(rewritten),
+      }));
+    } catch {}
+  }
+
+  function loadNotes() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(NOTES_KEY()) || 'null');
+      if (!raw || typeof raw !== 'object') return;
+      if (Array.isArray(raw.forgotten)) {
+        for (const id of raw.forgotten) {
+          if (typeof id === 'string' && clueById.has(id)) forgotten.add(id);
+        }
+      }
+      if (raw.rewritten && typeof raw.rewritten === 'object' && !Array.isArray(raw.rewritten)) {
+        for (const [id, text] of Object.entries(raw.rewritten)) {
+          if (clueById.has(id) && typeof text === 'string') rewritten.set(id, text);
+        }
+      }
+    } catch {}
+  }
+
+  loadNotes();
 
   function unlockLine(line) {
     const text = String(line || '');
@@ -62,7 +95,7 @@ export function createCasebook(data) {
     for (const clue of data.clues || []) {
       if (!clueIds.includes(clue.id) && clue.when && text.includes(clue.when)) {
         clueIds.unshift(clue.id);
-        found.push(clue);
+        if (!forgotten.has(clue.id)) found.push(clue);
       }
     }
     for (const person of data.people || []) {
@@ -75,15 +108,38 @@ export function createCasebook(data) {
     return found;
   }
 
+  function forgetClue(name) {
+    const clue = clueByName.get(name);
+    if (!clue || !clueIds.includes(clue.id) || forgotten.has(clue.id)) return false;
+    forgotten.add(clue.id);
+    persistNotes();
+    return true;
+  }
+
+  function rewriteClue(value) {
+    const parts = String(value || '').split('／');
+    const clue = clueByName.get(parts[0]);
+    if (!clue || !clueIds.includes(clue.id) || forgotten.has(clue.id)) return false;
+    rewritten.set(clue.id, parts.slice(1).join('／'));
+    persistNotes();
+    return true;
+  }
+
   function serialize() {
     const facts = {};
     for (const [id, list] of Object.entries(factMap)) facts[id] = [...list];
-    return { clues: [...clueIds], facts };
+    return {
+      clues: [...clueIds],
+      facts,
+      notes: { forgotten: [...forgotten], rewritten: Object.fromEntries(rewritten) },
+    };
   }
 
   function restore(saved, fallbackLog = []) {
     clueIds.length = 0;
     for (const key of Object.keys(factMap)) delete factMap[key];
+    forgotten.clear();
+    rewritten.clear();
     const validIds = new Set((data.clues || []).map((clue) => clue.id));
     const validPeople = new Map((data.people || []).map((person) => [person.id, (person.facts || []).length]));
     if (saved && typeof saved === 'object') {
@@ -97,9 +153,23 @@ export function createCasebook(data) {
           factMap[id] = [...new Set(list.filter((x) => Number.isInteger(x) && x >= 0 && x < count))];
         }
       }
-      return;
+      const notes = saved.notes;
+      if (notes && typeof notes === 'object') {
+        if (Array.isArray(notes.forgotten)) {
+          for (const id of notes.forgotten) {
+            if (validIds.has(id)) forgotten.add(id);
+          }
+        }
+        if (notes.rewritten && typeof notes.rewritten === 'object' && !Array.isArray(notes.rewritten)) {
+          for (const [id, text] of Object.entries(notes.rewritten)) {
+            if (validIds.has(id) && typeof text === 'string') rewritten.set(id, text);
+          }
+        }
+      }
+    } else {
+      for (const entry of fallbackLog) unlockLine(entry?.text || '');
     }
-    for (const entry of fallbackLog) unlockLine(entry?.text || '');
+    persistNotes();
   }
 
   function reset() {
@@ -108,7 +178,7 @@ export function createCasebook(data) {
   }
 
   function clues() {
-    return clueIds.map((id) => (data.clues || []).find((clue) => clue.id === id)).filter(Boolean);
+    return clueIds.map((id) => clueById.get(id)).filter(Boolean);
   }
 
   function people() {
@@ -123,6 +193,11 @@ export function createCasebook(data) {
   return {
     data,
     unlockLine,
+    forgetClue,
+    rewriteClue,
+    isForgotten: (id) => forgotten.has(id),
+    isRewritten: (id) => rewritten.has(id),
+    rewrittenText: (id) => rewritten.get(id),
     serialize,
     restore,
     reset,

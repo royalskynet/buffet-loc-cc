@@ -1,5 +1,15 @@
 import { storagePrefix } from './story-pack.js';
 
+let failureHandler = null;
+
+export function setStorageFailureHandler(handler) {
+  failureHandler = typeof handler === 'function' ? handler : null;
+}
+
+function reportWriteFailure() {
+  try { failureHandler?.(); } catch {}
+}
+
 function key(suffix) {
   return `${storagePrefix()}-${suffix}`;
 }
@@ -27,6 +37,7 @@ export function writeSave(data) {
     localStorage.setItem(key('save-v1'), JSON.stringify(data));
     return true;
   } catch {
+    reportWriteFailure();
     return false;
   }
 }
@@ -48,6 +59,7 @@ export function writeLastChoice(data) {
     localStorage.setItem(key('last-choice-v1'), JSON.stringify(data));
     return true;
   } catch {
+    reportWriteFailure();
     return false;
   }
 }
@@ -69,6 +81,7 @@ export function writeSlot(slot, data) {
     localStorage.setItem(key(`slot-${slot}`), JSON.stringify(data));
     return true;
   } catch {
+    reportWriteFailure();
     return false;
   }
 }
@@ -93,7 +106,7 @@ export function addEnding(name) {
   const seen = new Set(loadEndings());
   if (name) seen.add(name);
   const list = [...seen];
-  try { localStorage.setItem(key('endings-v1'), JSON.stringify(list)); } catch {}
+  try { localStorage.setItem(key('endings-v1'), JSON.stringify(list)); } catch { reportWriteFailure(); }
   return list;
 }
 

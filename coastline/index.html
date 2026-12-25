@@ -92,6 +92,7 @@
     <div id="clock" hidden>10:40</div>
     <nav id="quickbar" aria-label="遊戲功能">
       <span class="qb-top">
+        <button id="btn-undo" type="button" hidden>退回</button>
         <button id="btn-log" type="button">回顧</button>
         <button id="btn-clues" type="button">線索<span class="dot" hidden></span></button>
         <button id="btn-menu" type="button">選單</button>
@@ -154,7 +155,7 @@
       <div id="menu-panel">
         <header id="menu-head"><h2 id="menu-title">選單</h2><button id="menu-close" type="button" aria-label="關閉選單"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button></header>
         <nav id="menu-tabs" role="tablist" aria-label="選單分頁"></nav>
-        <div id="menu-body" data-tab="status" tabindex="0" role="region" aria-label="選單內容"></div>
+        <div id="menu-body" data-tab="people" tabindex="0" role="region" aria-label="選單內容"></div>
         <footer id="menu-actions"><button id="to-title" type="button">回到標題</button><button id="menu-restart" type="button">重新開始</button></footer>
       </div>
     </section>

@@ -16,8 +16,22 @@ const phoneEl = $('phone');
 const timecardEl = $('timecard');
 const water = createWater();
 let artTimer = null;
+let artRequest = 0;
 let timeTimer = null;
 let moreFrame = 0;
+
+function syncBrokenImage(img) {
+  if (!(img instanceof HTMLImageElement)) return;
+  if (img.getAttribute('src') && img.complete && !img.naturalWidth) img.classList.add('img-missing');
+}
+
+document.addEventListener('error', (event) => {
+  if (event.target instanceof HTMLImageElement) syncBrokenImage(event.target);
+}, true);
+document.addEventListener('load', (event) => {
+  if (event.target instanceof HTMLImageElement) event.target.classList.remove('img-missing');
+}, true);
+for (const img of [art, oldArt, mirror]) syncBrokenImage(img);
 
 function updateTextMore() {
   const wrap = $('text-wrap');
@@ -166,26 +180,44 @@ export function setTrail(lines) {
 export function setArt(key, available) {
   if (!available.has(key)) return false;
   const src = artPath(key);
-  mirror.src = src;
   if (art.dataset.key === key && art.src === new URL(src, location.href).href) {
+    syncBrokenImage(art);
     water.request();
     return true;
   }
-  clearTimeout(artTimer);
-  oldArt.src = art.src;
-  oldArt.hidden = false;
-  art.style.opacity = '0';
-  art.src = src;
-  art.dataset.key = key;
-  requestAnimationFrame(() => {
-    art.style.opacity = '1';
+  const request = ++artRequest;
+  const probe = new Image();
+  probe.addEventListener('load', () => {
+    if (request !== artRequest) return;
+    clearTimeout(artTimer);
+    mirror.classList.remove('img-missing');
+    mirror.src = src;
+    if (art.getAttribute('src') && !art.classList.contains('img-missing') && art.naturalWidth) {
+      oldArt.classList.remove('img-missing');
+      oldArt.src = art.src;
+      oldArt.hidden = false;
+    } else {
+      oldArt.hidden = true;
+      oldArt.removeAttribute('src');
+    }
+    art.classList.remove('img-missing');
+    art.style.opacity = '0';
+    art.src = src;
+    art.dataset.key = key;
+    requestAnimationFrame(() => {
+      art.style.opacity = '1';
+      water.request();
+    });
+    artTimer = setTimeout(() => {
+      oldArt.hidden = true;
+      art.style.opacity = '';
+    }, reduced() ? 0 : 650);
     water.request();
-  });
-  artTimer = setTimeout(() => {
-    oldArt.hidden = true;
-    art.style.opacity = '';
-  }, reduced() ? 0 : 650);
-  water.request();
+  }, { once: true });
+  probe.addEventListener('error', () => {
+    if (request === artRequest) water.request();
+  }, { once: true });
+  probe.src = src;
   return true;
 }
 
@@ -280,6 +312,7 @@ export function renderChoices(choices, onPick) {
   choicesEl.dataset.n = String(choices.length);
   choicesEl.dataset.count = String(choices.length);
   choicesEl.classList.remove('done');
+  choicesEl.classList.add('locked');
   choices.forEach((choice, index) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -292,12 +325,6 @@ export function renderChoices(choices, onPick) {
     no.textContent = String(index + 1);
     const label = document.createElement('span');
     label.className = 'choice-text';
-    if (mad) {
-      const tag = document.createElement('span');
-      tag.className = 'tag';
-      tag.textContent = '〔失常〕';
-      label.append(tag);
-    }
     label.append(document.createTextNode(choice.text));
     button.append(no, label);
     if (choice.label && !mad) {
@@ -305,6 +332,7 @@ export function renderChoices(choices, onPick) {
       small.textContent = /\d$/.test(choice.label) ? `${choice.label}%` : choice.label;
       button.append(small);
     }
+    button.disabled = true;
     button.addEventListener('click', (event) => {
       event.stopPropagation();
       if (choicesEl.classList.contains('done')) return;
@@ -321,9 +349,16 @@ export function renderChoices(choices, onPick) {
   });
 }
 
+export function unlockChoices() {
+  choicesEl.classList.remove('locked');
+  for (const item of choicesEl.children) item.disabled = false;
+  refreshTextMore();
+}
+
 export function clearChoices() {
   choicesEl.replaceChildren();
   choicesEl.classList.remove('done');
+  choicesEl.classList.remove('locked');
   delete choicesEl.dataset.n;
   delete choicesEl.dataset.count;
   refreshTextMore();
@@ -390,7 +425,7 @@ export function openLog(entries) {
       const no = document.createElement('b');
       no.textContent = String(ticket);
       const text = document.createElement('span');
-      text.textContent = entry.text;
+      text.textContent = String(entry.text || '').replace(/^〔[^〕]+〕\s*/u, '');
       stub.append(no, text);
       body.append(stub);
     } else {

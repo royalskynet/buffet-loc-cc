@@ -3,21 +3,23 @@ import { loadSeenArt } from './casebook.js';
 import { ART, artPath, currentStoryId, storyList, titleArtKey } from './story-pack.js';
 import { loadEndings, loadSave, loadSlot, writeSlot } from './save.js';
 
-const TABS = [
-  ['status', '狀態'],
-  ['stories', '故事'],
+const GAME_TABS = [
+  ['people', '人物'],
   ['clues', '線索'],
-  ['save', '存檔'],
-  ['load', '讀檔'],
+  ['save', '進度'],
   ['gallery', '收藏'],
   ['settings', '設定'],
-  ['help', '說明'],
-  ['about', '關於'],
 ];
-const TITLE_TABS = ['stories', 'load', 'gallery', 'settings', 'help', 'about'];
+const TITLE_TABS = [
+  ['stories', '故事'],
+  ['save', '進度'],
+  ['gallery', '收藏'],
+  ['settings', '設定'],
+];
 const $ = (id) => document.getElementById(id);
 let toastTimer = null;
 let aboutPromise = null;
+let storageNoticeShown = false;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -46,6 +48,12 @@ export function showToast(text) {
   }, 2000);
 }
 
+export function notifyStorageFailure() {
+  if (storageNoticeShown) return;
+  storageNoticeShown = true;
+  showToast('進度存不進去，關掉就會不見。可以到設定匯出進度。');
+}
+
 export function showClueToast(clue) {
   const toast = $('toast');
   if (!toast || !clue) return;
@@ -67,26 +75,40 @@ export function showClueToast(clue) {
   }, 2600);
 }
 
-function askConfirm(host, message, onYes) {
-  host.querySelector('.confirm')?.remove();
+function askConfirm(host, message, onYes, yesLabel = '好') {
+  for (const oldBox of document.querySelectorAll('#menu .confirm')) oldBox.remove();
+  for (const oldHost of document.querySelectorAll('#menu .asking')) oldHost.classList.remove('asking');
   const box = el('div', 'confirm');
   const text = el('p', '', message);
-  const yes = el('button', '', '好');
+  const actionsRow = el('div', 'confirm-actions');
+  const yes = el('button', '', yesLabel);
   const no = el('button', '', '不要');
   yes.type = 'button';
   no.type = 'button';
   yes.dataset.yes = '1';
   no.dataset.no = '1';
+  const close = () => {
+    box.remove();
+    host.classList.remove('asking');
+  };
   no.addEventListener('click', (event) => {
     event.stopPropagation();
-    box.remove();
+    close();
   });
   yes.addEventListener('click', (event) => {
     event.stopPropagation();
-    box.remove();
+    close();
     onYes();
   });
-  box.append(text, yes, no);
+  box.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  });
+  actionsRow.append(yes, no);
+  box.append(text, actionsRow);
+  host.classList.add('asking');
   host.append(box);
   no.focus();
 }
@@ -213,7 +235,18 @@ async function importProgress(file, host) {
       return;
     }
     location.reload();
-  });
+  }, '匯入');
+}
+
+function quotesFor(personName, log) {
+  const quotes = [];
+  for (const entry of log || []) {
+    if (entry?.kind !== 'line' || entry.who !== personName) continue;
+    for (const match of String(entry.text || '').matchAll(/「([^」]*)」/g)) {
+      if (match[1]) quotes.push(match[1]);
+    }
+  }
+  return quotes.slice(-3);
 }
 
 export function createMenu(actions) {
@@ -222,20 +255,22 @@ export function createMenu(actions) {
   const tabsEl = $('menu-tabs');
   const footer = $('menu-actions');
   let open = false;
-  let currentTab = 'status';
+  let currentTab = 'people';
+  let saveMode = 'save';
   let opener = null;
   let fromTitle = false;
-  let includeStoryTab = false;
   let syncSettings = null;
 
   function visibleTabs() {
-    const allowed = fromTitle ? TITLE_TABS : TABS.map(([id]) => id);
-    return TABS.filter(([id]) => allowed.includes(id) && (id !== 'stories' || (fromTitle && includeStoryTab && storyList().length > 1)));
+    const list = fromTitle ? TITLE_TABS : GAME_TABS;
+    return list.filter(([id]) => id !== 'stories' || storyList().length > 1);
   }
 
   function renderTabs() {
     tabsEl.replaceChildren();
-    for (const [id, label] of visibleTabs()) {
+    const list = visibleTabs();
+    tabsEl.dataset.count = String(list.length);
+    for (const [id, label] of list) {
       const button = el('button', '', label);
       button.type = 'button';
       button.dataset.tab = id;
@@ -252,7 +287,7 @@ export function createMenu(actions) {
   }
 
   function showTab(id) {
-    if (!visibleTabs().some(([tab]) => tab === id)) return;
+    if (id !== 'stories' && !visibleTabs().some(([tab]) => tab === id)) return;
     currentTab = id;
     body.dataset.tab = id;
     renderTabs();
@@ -260,8 +295,7 @@ export function createMenu(actions) {
     scrollTabIntoView();
   }
 
-  function openMenu(tab = 'status') {
-    if (tab === 'stories') includeStoryTab = true;
+  function openMenu(tab = 'people') {
     if (open) {
       showTab(tab);
       return;
@@ -269,7 +303,8 @@ export function createMenu(actions) {
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     fromTitle = document.body.dataset.state === 'title';
     currentTab = tab;
-    if (!visibleTabs().some(([id]) => id === currentTab)) currentTab = visibleTabs()[0]?.[0] || 'load';
+    if (tab !== 'stories' && !visibleTabs().some(([id]) => id === currentTab)) currentTab = visibleTabs()[0]?.[0] || 'save';
+    saveMode = fromTitle ? 'load' : 'save';
     actions.onOpen?.();
     footer.hidden = fromTitle;
     root.hidden = false;
@@ -285,7 +320,6 @@ export function createMenu(actions) {
   function closeMenu() {
     if (!open) return;
     open = false;
-    includeStoryTab = false;
     root.hidden = true;
     root.classList.remove('open');
     actions.onClose?.();
@@ -304,6 +338,16 @@ export function createMenu(actions) {
       event.stopPropagation();
       closeMenu();
       return;
+    }
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const list = visibleTabs();
+      const index = list.findIndex(([id]) => id === currentTab);
+      if (index >= 0) {
+        const delta = event.key === 'ArrowRight' ? 1 : -1;
+        showTab(list[(index + delta + list.length) % list.length][0]);
+        event.preventDefault();
+        return;
+      }
     }
     if (event.key !== 'Tab') return;
     const list = focusables();
@@ -328,112 +372,131 @@ export function createMenu(actions) {
     viewer.hidden = false;
   }
 
-  function renderStatus() {
+  function renderPeople() {
     const snap = actions.snapshot();
     const sheet = snap.casebook.data.sheet;
-    const article = el('article', 'sheet');
-    const portrait = el('div', 'sheet-portrait');
-    portrait.setAttribute('role', 'img');
-    portrait.setAttribute('aria-label', sheet.name);
+    const hero = el('article', 'sheet hero');
+    const portrait = el('button', 'hero-img');
+    portrait.type = 'button';
+    portrait.setAttribute('aria-label', `放大${sheet.name}的圖片`);
+    const heroArt = (typeof sheet.art === 'string' && sheet.art) ? sheet.art : titleArtKey();
+    const heroImg = document.createElement('img');
+    heroImg.src = artPath(heroArt);
+    heroImg.alt = '';
+    applyArtFocus(heroImg, heroArt);
+    portrait.append(heroImg);
+    portrait.addEventListener('click', () => showImage(artPath(heroArt), sheet.name));
     const main = el('div', 'sheet-main');
     main.append(el('h3', '', sheet.name), el('p', 'sheet-role', sheet.role), el('p', 'sheet-about', sheet.about));
-    article.append(portrait, main);
-    const san = el('section', 'sanity');
-    san.append(el('h4', '', '理智'));
-    const bar = el('div', 'sanbar');
-    const fill = el('span');
-    fill.style.setProperty('--h', `${Math.max(0, Math.min(100, (snap.san / 60) * 100))}%`);
-    bar.append(fill, el('b', '', `${snap.san}／60`));
-    san.append(bar);
-    const skills = el('section', 'skills');
-    skills.append(el('h4', '', '技能'));
-    for (const skill of sheet.skills || []) {
-      const row = el('div', 'skill-row');
-      row.append(el('strong', '', skill.name), el('span', 'skill-value', `${skill.value}%`), el('p', '', skill.note));
-      skills.append(row);
+    hero.append(portrait, main);
+    body.append(hero);
+    if (Array.isArray(sheet.skills) && sheet.skills.length) {
+      const skills = el('section', 'skills');
+      skills.append(el('h4', '', '技能'));
+      for (const skill of sheet.skills) {
+        const row = el('div', 'skill-row');
+        row.append(el('strong', '', skill.name), el('span', 'skill-value', `${skill.value}%`), el('p', '', skill.note));
+        skills.append(row);
+      }
+      body.append(skills);
     }
-    const trust = el('section', 'trust');
-    trust.append(el('h4', '', '信任'));
-    for (const person of snap.casebook.data.people || []) {
-      if (!person.trust || !snap.casebook.isPersonUnlocked(person.id)) continue;
-      const value = Math.max(0, Math.min(2, Number(snap.trust?.[person.trust]) || 0));
-      const row = el('div', 'trust-row');
-      row.append(el('strong', '', person.name || person.id), el('span', '', sheet.trust[value]));
-      trust.append(row);
+    const known = snap.casebook.people();
+    if (known.length) {
+      const people = el('section', 'people-list');
+      people.append(el('h3', '', '認識的人'));
+      const trustLabels = Array.isArray(sheet.trust) ? sheet.trust : [];
+      for (const person of known) {
+        const article = el('article', 'person');
+        article.dataset.id = person.id;
+        const imgButton = el('button', 'person-img');
+        imgButton.type = 'button';
+        imgButton.setAttribute('aria-label', `放大${person.name}的圖片`);
+        const img = document.createElement('img');
+        img.src = artPath(person.art);
+        img.alt = '';
+        applyArtFocus(img, person.art);
+        imgButton.append(img);
+        imgButton.addEventListener('click', () => showImage(artPath(person.art), person.name));
+        const text = el('div', 'person-text');
+        text.append(el('h4', '', person.name));
+        if (typeof person.trust === 'string') {
+          const value = Math.max(0, Math.min(2, Number(snap.trust?.[person.trust]) || 0));
+          const label = trustLabels[value];
+          if (label) text.append(el('p', 'tr', label));
+        }
+        for (const fact of person.unlockedFacts) text.append(el('p', '', fact.text));
+        const quotes = quotesFor(person.name, snap.log);
+        if (quotes.length) {
+          const quoteBox = el('div', 'person-quotes');
+          for (const quote of quotes) quoteBox.append(el('p', 'person-quote', `「${quote}」`));
+          text.append(quoteBox);
+        }
+        article.append(imgButton, text);
+        people.append(article);
+      }
+      body.append(people);
     }
-    body.append(article, san, skills, trust);
   }
 
   function renderClues() {
     const snap = actions.snapshot();
     const clues = snap.casebook.clues();
-    const people = snap.casebook.people();
-    const cluePane = el('section', 'clue-pane');
-    cluePane.tabIndex = 0;
-    cluePane.setAttribute('role', 'region');
-    cluePane.setAttribute('aria-label', '線索與人物');
-    cluePane.append(el('h3', '', '線索'));
+    const pane = el('section', 'clue-pane');
+    pane.tabIndex = 0;
+    pane.setAttribute('role', 'region');
+    pane.setAttribute('aria-label', '線索');
+    pane.append(el('h3', '', '線索'));
     const clueList = el('div', 'clue-list');
-    const detailPane = el('aside', 'detail');
-    detailPane.tabIndex = 0;
-    detailPane.setAttribute('role', 'region');
-    detailPane.setAttribute('aria-label', '線索細節');
-
-    const renderDetail = (clue) => {
-      if (!clue) return;
-      detailPane.replaceChildren();
-      const img = document.createElement('img');
-      img.src = artPath(clue.art);
-      img.alt = '';
-      applyArtFocus(img, clue.art);
-      const copy = el('div');
-      copy.append(el('h3', '', clue.name), el('p', '', clue.note));
-      detailPane.append(img, copy);
-    };
-
     if (!clues.length) clueList.append(el('p', 'empty', '還沒有線索'));
-    clues.forEach((clue, index) => {
-      const item = el('button', 'clue');
-      item.type = 'button';
+    for (const clue of clues) {
+      const item = el('div', 'clue');
       item.dataset.id = clue.id;
-      if (!index) item.setAttribute('aria-current', 'true');
-      const img = document.createElement('img');
-      img.src = artPath(clue.art);
-      img.alt = '';
-      applyArtFocus(img, clue.art);
-      const text = el('span', 'clue-text');
-      text.append(el('strong', '', clue.name), el('small', '', clue.note));
-      item.append(img, text);
-      item.addEventListener('click', () => {
-        if (matchMedia('(min-width:900px)').matches) {
-          for (const other of clueList.querySelectorAll('.clue')) other.removeAttribute('aria-current');
-          item.setAttribute('aria-current', 'true');
-          renderDetail(clue);
-        } else {
-          showImage(artPath(clue.art), clue.name);
-        }
-      });
+      item.setAttribute('role', 'button');
+      item.tabIndex = 0;
+      if (snap.casebook.isForgotten(clue.id)) {
+        item.dataset.forgotten = '1';
+        item.classList.add('blank');
+        item.setAttribute('aria-label', '這一頁是空的');
+        item.append(el('span', 'clue-text', '這一頁是空的'));
+      } else {
+        const rewritten = snap.casebook.isRewritten(clue.id);
+        const note = rewritten ? snap.casebook.rewrittenText(clue.id) : clue.note;
+        if (rewritten) item.dataset.rewritten = '1';
+        const top = el('div', 'clue-top');
+        const thumb = document.createElement('img');
+        thumb.src = artPath(clue.art);
+        thumb.alt = '';
+        applyArtFocus(thumb, clue.art);
+        const text = el('span', 'clue-text');
+        text.append(el('strong', '', clue.name), el('small', '', note));
+        if (rewritten) text.append(el('small', 'clue-flag', '字跡和其他幾頁不太一樣'));
+        top.append(thumb, text);
+        const full = el('div', 'clue-full');
+        full.hidden = true;
+        const big = document.createElement('img');
+        big.src = artPath(clue.art);
+        big.alt = '';
+        applyArtFocus(big, clue.art);
+        full.append(big, el('p', '', note));
+        item.append(top, full);
+        const toggle = () => {
+          const isOpen = item.classList.toggle('open');
+          full.hidden = !isOpen;
+          if (isOpen) item.setAttribute('aria-expanded', 'true');
+          else item.removeAttribute('aria-expanded');
+        };
+        item.addEventListener('click', toggle);
+        item.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            toggle();
+          }
+        });
+      }
       clueList.append(item);
-    });
-    renderDetail(clues[0]);
-    cluePane.append(clueList);
-
-    const peopleSection = el('section', 'people-list');
-    peopleSection.append(el('h3', '', '人物'));
-    for (const person of people) {
-      const item = el('article', 'person');
-      item.dataset.id = person.id;
-      const img = document.createElement('img');
-      img.src = artPath(person.art);
-      img.alt = '';
-      const text = el('div', 'person-text');
-      text.append(el('h4', '', person.name));
-      for (const fact of person.unlockedFacts) text.append(el('p', '', fact.text));
-      item.append(img, text);
-      peopleSection.append(item);
     }
-    cluePane.append(peopleSection);
-    body.append(cluePane, detailPane);
+    pane.append(clueList);
+    body.append(pane);
     actions.onCluesShown?.();
   }
 
@@ -459,14 +522,18 @@ export function createMenu(actions) {
     text.append(
       el('strong', '', title),
       el('small', '', dateText(data.savedAt)),
-      el('span', 'slot-preview', String(data.line?.raw || '').slice(0, 24)),
+      el('span', 'slot-preview', String(data.line?.raw || '').replace(/^〔[^〕]+〕\s*/u, '').slice(0, 24)),
     );
     button.append(img, text);
   }
 
   function saveInto(slot) {
     const data = actions.captureSave();
-    if (!data || !writeSlot(slot, data)) return;
+    if (!data) return;
+    if (!writeSlot(slot, data)) {
+      notifyStorageFailure();
+      return;
+    }
     showToast('已存檔');
     renderBody();
   }
@@ -482,7 +549,7 @@ export function createMenu(actions) {
     const slot = button.dataset.slot;
     if (mode === 'save') {
       if (slotData(slot)) {
-        askConfirm(button, '這一格已經有存檔，要蓋過去嗎？', () => saveInto(slot));
+        askConfirm(button, '這一格已經有存檔，要蓋過去嗎？', () => saveInto(slot), '蓋過去');
       } else {
         saveInto(slot);
       }
@@ -490,7 +557,7 @@ export function createMenu(actions) {
     }
     if (!slotData(slot)) return;
     if (fromTitle) loadFrom(slot);
-    else askConfirm(button, '目前的進度會換成這一格，要讀取嗎？', () => loadFrom(slot));
+    else askConfirm(button, '目前的進度會換成這一格，要讀取嗎？', () => loadFrom(slot), '讀取');
   }
 
   function renderSlots(mode) {
@@ -511,7 +578,60 @@ export function createMenu(actions) {
       button.addEventListener('click', () => slotClicked(button, mode));
       list.append(button);
     }
-    body.append(list);
+    return list;
+  }
+
+  function renderSavePage() {
+    if (!fromTitle) {
+      const modeBar = el('div', 'save-modes');
+      const saveBtn = el('button', '', '存檔');
+      saveBtn.type = 'button';
+      saveBtn.dataset.mode = 'save';
+      saveBtn.setAttribute('aria-pressed', String(saveMode === 'save'));
+      const loadBtn = el('button', '', '讀檔');
+      loadBtn.type = 'button';
+      loadBtn.dataset.mode = 'load';
+      loadBtn.setAttribute('aria-pressed', String(saveMode === 'load'));
+      saveBtn.addEventListener('click', () => {
+        saveMode = 'save';
+        renderBody();
+      });
+      loadBtn.addEventListener('click', () => {
+        saveMode = 'load';
+        renderBody();
+      });
+      modeBar.append(saveBtn, loadBtn);
+      body.append(modeBar);
+    }
+    body.append(renderSlots(fromTitle ? 'load' : saveMode));
+    const saveTools = el('section', 'save-tools');
+    const exportButton = el('button', 'save-action', '匯出進度');
+    exportButton.id = 'save-export';
+    exportButton.type = 'button';
+    const importButton = el('button', 'save-action', '匯入進度');
+    importButton.id = 'save-import';
+    importButton.type = 'button';
+    const fileInput = document.createElement('input');
+    fileInput.id = 'save-file';
+    fileInput.type = 'file';
+    fileInput.accept = 'application/json,.json';
+    fileInput.hidden = true;
+    exportButton.addEventListener('click', exportProgress);
+    importButton.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = '';
+      if (file) importProgress(file, saveTools);
+    });
+    saveTools.append(exportButton, importButton, fileInput);
+    body.append(saveTools);
+    if (!fromTitle) {
+      const switchStory = el('button', 'save-switch', '換一個故事');
+      switchStory.type = 'button';
+      switchStory.dataset.open = 'stories';
+      switchStory.addEventListener('click', () => showTab('stories'));
+      body.append(switchStory);
+    }
   }
 
   function renderGallery() {
@@ -525,6 +645,7 @@ export function createMenu(actions) {
     for (const ending of endingData) {
       const known = seen.has(ending.name);
       const card = el('article', 'ending-card');
+      if (!known) card.classList.add('lock');
       card.dataset.name = known ? ending.name : '';
       card.append(el('h4', '', known ? ending.name : '尚未看過'), el('p', '', known ? '' : ending.hint));
       cards.append(card);
@@ -585,12 +706,13 @@ export function createMenu(actions) {
     body.append(list);
   }
 
-  function renderAbout() {
-    const pane = el('section', 'about-page');
+  function fillAbout(details) {
+    const pane = el('div', 'about-fill');
+    details.replaceChildren(el('summary', '', '關於'));
     pane.append(el('p', 'empty', '載入中…'));
-    body.append(pane);
+    details.append(pane);
     loadAbout().then((data) => {
-      if (currentTab !== 'about' || !pane.isConnected) return;
+      if (!details.isConnected || pane !== details.querySelector('.about-fill')) return;
       pane.replaceChildren();
       const sections = Array.isArray(data?.sections) ? data.sections : [];
       if (!sections.length) {
@@ -606,7 +728,7 @@ export function createMenu(actions) {
         pane.append(section);
       }
     }).catch(() => {
-      if (currentTab !== 'about' || !pane.isConnected) return;
+      if (!details.isConnected || pane !== details.querySelector('.about-fill')) return;
       pane.replaceChildren(el('p', 'empty', '關於資料讀取失敗。'));
     });
   }
@@ -653,51 +775,32 @@ export function createMenu(actions) {
     contrastRow.append(contrastLabel, contrast);
     const reset = el('button', 'settings-reset', '回到預設值');
     reset.type = 'button';
-    const saveTools = el('section', 'save-tools');
-    const exportButton = el('button', 'save-action', '匯出進度');
-    exportButton.id = 'save-export';
-    exportButton.type = 'button';
-    const importButton = el('button', 'save-action', '匯入進度');
-    importButton.id = 'save-import';
-    importButton.type = 'button';
-    const fileInput = document.createElement('input');
-    fileInput.id = 'save-file';
-    fileInput.type = 'file';
-    fileInput.accept = 'application/json,.json';
-    fileInput.hidden = true;
-    exportButton.addEventListener('click', exportProgress);
-    importButton.addEventListener('click', () => fileInput.click());
-    fileInput.addEventListener('change', () => {
-      const file = fileInput.files?.[0];
-      fileInput.value = '';
-      if (file) importProgress(file, saveTools);
-    });
-    saveTools.append(exportButton, importButton, fileInput);
-    body.append(volumeRow, sfxRow, motionRow, contrastRow, reset, saveTools);
-    syncSettings = bindSettingsPanel(body);
-  }
-
-  function renderHelp() {
+    body.append(volumeRow, sfxRow, motionRow, contrastRow, reset);
     const snap = actions.snapshot();
+    const help = el('details', 'help-fold');
+    help.dataset.section = 'help';
+    help.append(el('summary', '', '說明'));
     for (const item of snap.casebook.data.help || []) {
       const section = el('section', 'help-item');
       section.append(el('h3', '', item.title), el('p', '', item.text));
-      body.append(section);
+      help.append(section);
     }
+    const about = el('details', 'about-fold');
+    about.dataset.section = 'about';
+    fillAbout(about);
+    body.append(help, about);
+    syncSettings = bindSettingsPanel(body);
   }
 
   function renderBody() {
     body.replaceChildren();
     body.scrollTop = 0;
-    if (currentTab === 'status') renderStatus();
+    if (currentTab === 'people') renderPeople();
     else if (currentTab === 'stories') renderStories();
     else if (currentTab === 'clues') renderClues();
-    else if (currentTab === 'save') renderSlots('save');
-    else if (currentTab === 'load') renderSlots('load');
+    else if (currentTab === 'save') renderSavePage();
     else if (currentTab === 'gallery') renderGallery();
     else if (currentTab === 'settings') renderSettings();
-    else if (currentTab === 'help') renderHelp();
-    else if (currentTab === 'about') renderAbout();
   }
 
   $('menu-close').addEventListener('click', closeMenu);
@@ -709,7 +812,7 @@ export function createMenu(actions) {
     askConfirm(footer, '要從頭開始嗎？', () => {
       closeMenu();
       actions.restart?.();
-    });
+    }, '從頭開始');
   });
   $('image-view')?.addEventListener('click', () => {
     $('image-view').hidden = true;

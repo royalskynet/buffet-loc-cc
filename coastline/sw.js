@@ -1,4 +1,4 @@
-const BUILD = 'e354341359d902d2';
+const BUILD = '08c7831eee800f3a';
 const CACHE = `coastline-${BUILD}`;
 const CACHE_PREFIX = 'coastline-';
 const SHELL = ["./","index.html","style.css","theme.css","menu.css","app.js","view.js","water.js","art-map.js","story-pack.js","talk-ui.js","audio.js","ambience.js","save.js","settings.js","casebook.js","menu.js","ink.js","story.json","casebook.json","meta.json","about.json","art-manifest.json","stories.json","talk-fallback.json","manifest.webmanifest","fonts/fonts.css","fonts/title-600.woff2","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png"];

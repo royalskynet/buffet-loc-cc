@@ -139,9 +139,7 @@ export function createWater() {
   }
 
   function setSan(next) {
-    const before = san;
     san = Math.max(0, Math.min(60, Number(next) || 0));
-    if (san < before) showNote(`理智 −${before - san}`);
     request();
   }
 
