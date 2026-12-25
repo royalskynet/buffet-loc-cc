@@ -1,9 +1,10 @@
 // K 線圖。使用 TradingView Lightweight Charts 5.4.0（Apache 2.0，授權與 NOTICE 在 vendor 資料夾）。
 // API 依官方 v5 文件：createChart、addSeries(CandlestickSeries／HistogramSeries)、createPriceLine、attachPrimitive。
 import { createChart, CandlestickSeries, HistogramSeries, CrosshairMode, LineStyle } from './vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.mjs';
-import { getJson } from './core/feed.js?v=17';
-import { logicalAt, dur } from './view.js?v=17';
-import { $t, live, lang } from './i18n.js?v=17';
+import { getJson } from './core/feed.js?v=18';
+import { SPEC } from './core/params.js?v=18';
+import { logicalAt, dur } from './view.js?v=18';
+import { $t, live, lang } from './i18n.js?v=18';
 
 export const TF = { '1m': 60_000, '5m': 300_000, '15m': 900_000, '1h': 3_600_000, '4h': 14_400_000, '1d': 86_400_000, '1w': 604_800_000 };
 const OFF = -new Date().getTimezoneOffset() * 60; // 圖表以 UTC 顯示，統一加上本地時差；固定值可避免日光節約造成時間重複
@@ -39,7 +40,7 @@ const LOC = { 'zh-Hant': 'zh-TW', 'zh-Hans': 'zh-CN', en: 'en-GB' };
 export class Chart {
   constructor(el, { onState, onBar, fallback }) {
     Object.assign(this, { el, onState, onBar, fallback, ov: null, scalePx: [], lines: {}, first: 0, off: OFF, step: TF['5m'], active: true, seq: 0 });
-    this.chart = createChart(el, { autoSize: true, layout: { attributionLogo: true, fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: 12 }, crosshair: { mode: CrosshairMode.Normal }, timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 8 }, rightPriceScale: { scaleMargins: { top: .14, bottom: .2 } }, localization: { locale: LOC[lang()], priceFormatter: (x) => { const d = this.src?.startsWith('ETH') ? 2 : 1; return x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); } } });
+    this.chart = createChart(el, { autoSize: true, layout: { attributionLogo: true, fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: 12 }, crosshair: { mode: CrosshairMode.Normal }, timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 8 }, rightPriceScale: { scaleMargins: { top: .14, bottom: .2 } }, localization: { locale: LOC[lang()], priceFormatter: (x) => { const d = this.src?.startsWith('BTC') ? 1 : 2; return x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); } } });
     this.vol = this.chart.addSeries(HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false }); this.chart.priceScale('vol').applyOptions({ scaleMargins: { top: .84, bottom: 0 } });
     this.series = this.chart.addSeries(CandlestickSeries, { borderVisible: false }); this.marks = this.makeMarks(); this.series.attachPrimitive(this.marks); this.theme();
     this.chart.subscribeCrosshairMove((p) => { const b = p.time ? p.seriesData.get(this.series) : null; this.hover = b ? { ...b, vol: p.seriesData.get(this.vol)?.value } : null; this.onBar(this.hover ?? this.last); });
@@ -61,7 +62,7 @@ export class Chart {
   live(k) { const b = bar(k, this.off); if (!this.last || this.snap) return; if (b.time > this.last.time + this.step / 1000) return void this.load(...this.arg, true); this.liveAt = Date.now(); this.push(b); if (this.stale) { this.stale = false; this.onState('ok'); } }
   /** 讀歷史 K 線，之後由即時連線更新；即時連線停了才每秒補讀。讀不到就用標了日期的歷史快照，並每 15 秒重試。 */
   async load(mkt, tf, quiet) {
-    const id = ++this.seq, step = TF[tf], rows = (l) => l.map((k) => bar(k, shift(step))), q = (n) => URLK + new URLSearchParams({ symbol: mkt + 'USDC', interval: tf, limit: n }), swap = this.src !== mkt + tf; clearTimeout(this.timer); this.arg = [mkt, tf];
+    const id = ++this.seq, step = TF[tf], rows = (l) => l.map((k) => bar(k, shift(step))), q = (n) => URLK + new URLSearchParams({ symbol: SPEC[mkt].sym, interval: tf, limit: n }), swap = this.src !== mkt + tf; clearTimeout(this.timer); this.arg = [mkt, tf];
     if (swap) { this.src = mkt + tf; this.last = null; this.hover = null; this.snap = false; this.set([], step); } if (!quiet || swap) this.onState('loading');
     let done = false; const spare = async () => { if (done || id !== this.seq || this.last) return; const s = await this.fallback?.(mkt, tf); if (done || id !== this.seq || this.last || !s) return; this.snap = true; this.set(rows(s), step); this.onState('snap'); }, slow = setTimeout(spare, 4000);
     try { const k = await getJson(q(500), {}, 2); if (id !== this.seq) return; if (!Array.isArray(k) || !k.length) throw new Error($t('沒有資料')); done = true; this.snap = false; this.set(rows(k), step); this.chart.timeScale().scrollToRealTime(); this.onState('ok'); }

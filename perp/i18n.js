@@ -1,9 +1,9 @@
 // 介面語言。代碼就是繁中原句，簡中與英文各一份對照檔；切換時不重整頁面。
-import { SEP, M, say } from './core/msg.js?v=17';
+import { SEP, M, say } from './core/msg.js?v=18';
 export { M };
 
 export const LANGS = [['zh-Hant', '繁體中文'], ['zh-Hans', '简体中文'], ['en', 'English']], LK = 'wick-lang';
-const FILE = { 'zh-Hans': ['./lang-hans.js?v=17', './docs-hans.js?v=17'], en: ['./lang-en.js?v=17', './docs-en.js?v=17'] }, got = {}, subs = [];
+const FILE = { 'zh-Hans': ['./lang-hans.js?v=18', './docs-hans.js?v=18'], en: ['./lang-en.js?v=18', './docs-en.js?v=18'] }, got = {}, subs = [];
 let cur = 'zh-Hant', dict = null, docs = null, seq = 0;
 export const lang = () => cur, docsOf = () => docs, onLang = (f) => subs.push(f);
 /** 舊紀錄存的是組好的中文。用代碼的樣子比對回來，才能換語言；比對不到就照原文顯示。 */

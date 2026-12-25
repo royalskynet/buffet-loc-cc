@@ -2,7 +2,8 @@
 export const P = {
   VERSION: 'fee-v1:2.5*0.4*sqrt(mean(r^2,1440)*15)',
   MIN: 60_000, HOUR: 3_600_000, DAY: 86_400_000,
-  MARKETS: ['BTC', 'ETH'],
+  MARKETS: ['BTC', 'ETH', 'SOL', 'XAU', 'XAG', 'CL', 'SPY', 'QQQ', 'NVDA'],
+  COINS: ['BTC', 'ETH'],                                     // 池內只持這兩種幣；其餘只做合約
   poolStart: 25_000, poolCash: 15_000, hedgeCash: 10_000, // 6.1
   maxLev: 5, mmr: 0.05,                                    // 7
   feeWorse: 0.0008, feeBetter: 0.0004,                     // 1
@@ -35,6 +36,20 @@ export const P = {
   lpWait: [[.1, 24], [.05, 48], [0, 72]],                  // 6.6.6：送出時的緩衝率 → 超額部分等幾小時
   liqFee: 0.005,                                           // ASSUME：PRD 只說清算費進緩衝，沒定費率
   arbLimit: 0.0001, arbMinVol: 10_000,                     // G5；最低樣本量為 ASSUME
+};
+
+// 各市場規格：sym 主來源交易對、b 第二來源、cover 有沒有插針復活、maxLev 槓桿上限、
+// capK 單戶與單一市場淨部位上限係數、fundH 資金費結算間隔（小時）。
+export const SPEC = {
+  BTC:  { sym: 'BTCUSDC',  b: 'coinbase', cover: true,  maxLev: 5, capK: 1,   fundH: 8 },
+  ETH:  { sym: 'ETHUSDC',  b: 'coinbase', cover: true,  maxLev: 5, capK: 1,   fundH: 8 },
+  SOL:  { sym: 'SOLUSDT',  b: 'bybit',    cover: false, maxLev: 5, capK: .5,  fundH: 8 },
+  XAU:  { sym: 'XAUUSDT',  b: 'bybit',    cover: false, maxLev: 5, capK: .5,  fundH: 4 },
+  XAG:  { sym: 'XAGUSDT',  b: 'bybit',    cover: false, maxLev: 5, capK: .5,  fundH: 4 },
+  CL:   { sym: 'CLUSDT',   b: 'bybit',    cover: false, maxLev: 5, capK: .5,  fundH: 4 },
+  SPY:  { sym: 'SPYUSDT',  b: 'bybit',    cover: false, maxLev: 5, capK: .5,  fundH: 8 },
+  QQQ:  { sym: 'QQQUSDT',  b: 'bybit',    cover: false, maxLev: 5, capK: .5,  fundH: 8 },
+  NVDA: { sym: 'NVDAUSDT', b: 'bybit',    cover: false, maxLev: 2, capK: .2,  fundH: 8 },
 };
 
 // PRD 2.8 回測表，只用來估計「已售保障的預期虧損」與頁面揭露。

@@ -1,10 +1,10 @@
 // Earn（SBLP 池、質押 stSBLP）與「我的資產」。手機與桌面共用同一份內容與狀態，只換排版。資料全部來自模擬引擎。
 // data-e 是這個檔案的動作，data-a 是畫面原本的，data-g 是選單的；三種都由 phone.js、desk.js 轉過來。
-import { P } from './core/params.js?v=17';
-import { md, hm, dt, dn as dn0 } from './time.js?v=17';
-import { strike, calc, yearOf } from './model.js?v=17';
-import { wan } from './view.js?v=17';
-import { $t, tr, M, live, text } from './i18n.js?v=17';
+import { P } from './core/params.js?v=18';
+import { md, hm, dt, dn as dn0 } from './time.js?v=18';
+import { strike, calc, yearOf } from './model.js?v=18';
+import { wan } from './view.js?v=18';
+import { $t, tr, M, live, text } from './i18n.js?v=18';
 export { strike, calc, yearOf, dt };
 
 const fx=(x,d=2)=>x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}),fl=x=>Math.floor(x*100+1e-6)/100,LATE=60_000,esc=x=>String(x).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
@@ -114,7 +114,7 @@ const goBtn=(k,t)=>{const p=L.paused&&(k==='amt'||k==='sell');return`<button typ
 const li=a=>`<ul class="ul0 imp0">${a.filter(Boolean).map(([b,t])=>`<li><b>${b}</b>${t}</li>`).join('')}</ul>`;
 const cf=(a,b,c,d,e,f)=>`<div class="cf"><div><small>${a}</small><b>${b}</b><small>${c}</small></div><div><small>${d}</small><b>${e}</b><small>${f}</small></div></div>`;
 const exec=(p,f)=>`<div class="lst ex0">${dl($t('預估價格'),px4(p))}${dl($t('費用 {0}%', fx(FEEP)),f)}</div><p class="exn">${$t('實際以送出後第一個合格價格成交，可能比預估高或低。')}</p>`;
-const conf={amt:()=>{const cp=EM.cap(L,X.amt),o=EM.cap(L),b=qB(),n=Math.max(0,...['BTC','ETH'].map(m=>eng().room(c.ME,m).used));return cf($t('付出'),usd(X.amt),$t('模擬 USDC'),$t('預估拿到'),`${$t('約')} `+qt(b.sh),$t('份 SBLP'))+exec(L.px,usd(b.fee))+c.menu.confNote()+li([[$t('價格會跟著 BTC、ETH 漲跌。'),$t('兩者同跌 10%，其他條件不變時，SBLP 約跌 4%。')],[$t('虧損先扣虧損緩衝金，再扣自有資金，都扣完才輪到你。'),$t('扣到你時，每份價格會下降，不保本。')],[$t('立即成交，不能取消。'),$t('成交後隨時可以賣出，超過即時額度的部分要排隊 1 到 3 天。')],EM.ext(L)>0?[$t('你的倉位上限是池子的 2%，'),$t('單一市場約 ${0}。{1}', fx(cp,0), n>cp?$t('你現在的倉位 ${0} 已超過，不會被平掉，但降到上限內才能再開新倉。', fx(n,0)):'')]:[$t('你的倉位上限會降低。'),$t('有外部持有人後，單一市場從池子的 4% 降為 2%，約 ${0} 降為 ${1}。', fx(o,0), fx(cp,0))]])},
+const conf={amt:()=>{const cp=EM.cap(L,X.amt),o=EM.cap(L),b=qB(),n=Math.max(0,...P.MARKETS.map(m=>eng().room(c.ME,m).used));return cf($t('付出'),usd(X.amt),$t('模擬 USDC'),$t('預估拿到'),`${$t('約')} `+qt(b.sh),$t('份 SBLP'))+exec(L.px,usd(b.fee))+c.menu.confNote()+li([[$t('價格會跟著 BTC、ETH 漲跌。'),$t('兩者同跌 10%，其他條件不變時，SBLP 約跌 4%。')],[$t('虧損先扣虧損緩衝金，再扣自有資金，都扣完才輪到你。'),$t('扣到你時，每份價格會下降，不保本。')],[$t('立即成交，不能取消。'),$t('成交後隨時可以賣出，超過即時額度的部分要排隊 1 到 3 天。')],EM.ext(L)>0?[$t('你的倉位上限是池子的 2%，'),$t('單一市場約 ${0}。{1}', fx(cp,0), n>cp?$t('你現在的倉位 ${0} 已超過，不會被平掉，但降到上限內才能再開新倉。', fx(n,0)):'')]:[$t('你的倉位上限會降低。'),$t('有外部持有人後，單一市場從池子的 4% 降為 2%，約 ${0} 降為 ${1}。', fx(o,0), fx(cp,0))]])},
 sell:()=>{const s=qS();return s.cut?`<p class="lead0">${$t('這次賣出')} <b>${$t('{0} 份', qt(X.sell))}</b>${$t('，會分成兩段。')}</p>${spl2(s)}${exec(L.px,s.now?usd(s.fee)+$t('，排隊的付款時再收'):$t('付款時再收'))}`+li([s.now&&[$t('立即拿到的部分不能取消。'),$t('送出後馬上成交，進到可用餘額。')],[$t('排隊的部分最快 {0} 付款。', EM.dz(EM.NOW+s.d*EM.DAY)),$t('到期後按第一個合格價格自動付款，不用回來領，金額可能更多或更少。')],[$t('等 {0} 天在送出時決定，之後不會延長。', s.d),$t('但暫停買賣或多簽補款延遲時，付款會更晚。')],[$t('排隊的部分可以隨時取消，不收費。'),$t('份數退回可用 SBLP，重新賣出會重新計時。已進入付款的不能取消。')],[$t('排隊時仍承擔漲跌，'),$t('也不能質押這些份額。')]]):cf($t('賣出'),qt(X.sell),$t('份 SBLP'),$t('預估拿回'),`${$t('約')} `+usd(s.get),$t('模擬 USDC'))+exec(L.px,usd(s.fee))+li([[$t('立即成交，不能取消。'),$t('錢會進到可用餘額。')],L.sh-X.sell<.005&&!L.st&&!L.un.length&&[$t('賣完後就不再承擔池子的盈虧。'),'']])},
 stk:()=>cf($t('質押'),qt(X.stk),'SBLP',$t('拿到'),qt(stTo()),$t('stSBLP，立即生效'))+li([[$t('想拿回來要等 30 天。'),$t('解除質押送出後不能取消。')],[$t('沒有手續費收入就不成長。'),$t('獎勵只來自協議的手續費，不保證有，也不是固定利率。')],[$t('SBLP 的漲跌仍由你承擔。'),$t('BTC、ETH 下跌或池子虧損，stSBLP 的價值也會跟著下跌。')],[$t('stSBLP 不可轉讓，'),$t('目前也不能拿去抵押。')]]),
 ust:()=>cf($t('解除質押'),qt(X.ust),'stSBLP',$t('30 天後領回'),qt(unTo()),`SBLP<br>${$t('{0} 起', dn(EM.NOW+EM.WAIT))}`)+li([[$t('送出後不能取消。'),$t('30 天從現在開始算，提早領回沒有辦法。')],[$t('這 30 天不會成長，'),$t('但 SBLP 本身的漲跌仍由你承擔。')],[$t('不計入代理資格。'),$t('質押進度會從 {0}% 降到 {1}%。', EM.agent(A().ss,0).a.toFixed(1), EM.agent((L.st-X.ust)*L.rate*L.px,0).a.toFixed(1))],[$t('池子虧損或幣價大跌時，沒有質押的人可以馬上賣出。'),$t('你要等滿 30 天。')]])};

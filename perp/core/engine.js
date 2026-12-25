@@ -1,8 +1,8 @@
 // 事件引擎：同一組輸入永遠得到同一結果。沒有 Date.now、沒有亂數、沒有網路，因此可重播與第三方重算。
-import { M } from './msg.js?v=17';
-import { P, BACKTEST } from './params.js?v=17';
-import { r6, worstCase, checkStop, revived, waitValue, feeRateFromVar } from './pricing.js?v=17';
-import { lpMethods } from './lp.js?v=17';
+import { M } from './msg.js?v=18';
+import { P, BACKTEST, SPEC } from './params.js?v=18';
+import { r6, worstCase, checkStop, revived, waitValue, feeRateFromVar } from './pricing.js?v=18';
+import { lpMethods } from './lp.js?v=18';
 
 const EPS = 1e-9;
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
@@ -10,7 +10,7 @@ const day = (t) => Math.floor(t / P.DAY);
 
 export class Engine {
   constructor(opts = {}) {
-    if (opts.state) { this.s = structuredClone(opts.state); this.out = []; return; }
+    if (opts.state) { this.s = structuredClone(opts.state); this.out = []; this.patchState(); return; }
     const cash = opts.poolCash ?? P.poolCash, hc = opts.hedgeCash ?? P.hedgeCash;
     this.out = [];
     this.s = {
@@ -20,8 +20,9 @@ export class Engine {
       pool: { cash, inTransit: 0, buffer: P.buffer, feesPayable: 0 }, // buffer 是池子外的緩衝層，不算進淨值
       coin: { BTC: 0, ETH: 0, net: { BTC: 0, ETH: 0 }, ready: false }, dayCoin: 0,
       hedge: {
-        cash: hc, connected: true, pos: { BTC: { qty: 0, avg: 0 }, ETH: { qty: 0, avg: 0 } }, orders: {},
-        lagSince: { BTC: null, ETH: null }, external: null,
+        cash: hc, connected: true,
+        pos: Object.fromEntries(P.MARKETS.map((m) => [m, { qty: 0, avg: 0 }])), orders: {},
+        lagSince: Object.fromEntries(P.MARKETS.map((m) => [m, null])), external: null,
       },
       pnl: { fees: 0, reviveFees: 0, coverCost: 0, hedge: 0, funding: 0, trader: 0, badDebt: 0 },
       dayStart: cash + hc, day: day(opts.t ?? 0), coverDay: 0,
@@ -31,6 +32,20 @@ export class Engine {
       arb: { vol: 0, m5: 0, m60: 0, open: [] }, seizedQty: 0,
       venues: opts.backup ? 2 : 1, allowRegions: opts.allowRegions ?? [], sanctioned: opts.sanctioned ?? [],
     };
+  }
+  /** 舊存檔（ver 4 以前只有 BTC、ETH 欄位）載入時補上缺的市場欄位；餘額與倉位不動。 */
+  patchState() {
+    const s = this.s;
+    s.hedge ??= {}; s.hedge.pos ??= {}; s.hedge.lagSince ??= {};
+    s.funding ??= {}; s.funding.rate ??= {}; s.funding.snaps ??= {}; s.funding.done ??= {};
+    s.book ??= {}; s.rev ??= {}; s.inc ??= {}; s.cutBy ??= {};
+    if (s.book.old === undefined) s.book.old = 0;
+    if (s.coin) { s.coin.net ??= {}; for (const c of P.COINS) { s.coin[c] ??= 0; s.coin.net[c] ??= 0; } }
+    for (const m of P.MARKETS) {
+      s.hedge.pos[m] ??= { qty: 0, avg: 0 };
+      s.hedge.lagSince[m] ??= null;
+      s.book[m] ??= 0; s.rev[m] ??= 0; s.inc[m] ??= 0; s.cutBy[m] ??= 0;
+    }
   }
 
   // ---- 輸出 ----
@@ -79,9 +94,9 @@ export class Engine {
   }
   /** 池內的 BTC、ETH：市值，以及幣價造成的累計損益。沒有報價時照成本算。 */
   coinWorth(m) { const c = this.s.coin; return c?.[m] ? c[m] * (this.px(m) ?? c.net[m] / c[m]) : 0; }
-  coinValue() { return sum(P.MARKETS, (m) => this.coinWorth(m)); }
+  coinValue() { return sum(P.COINS, (m) => this.coinWorth(m)); }
   coinPnl(m) { return this.coinWorth(m) - (this.s.coin?.net[m] ?? 0); }
-  coinPnlAll() { return sum(P.MARKETS, (m) => this.coinPnl(m)); }
+  coinPnlAll() { return sum(P.COINS, (m) => this.coinPnl(m)); }
   userNet(m) { return sum(this.open((p) => p.mkt === m), (p) => p.side * p.qty); }
   /** 對沖目標 = 一般部位淨額 + 等待判定部位淨額 × 50% */
   hedgeTarget(m, extra = 0) {
@@ -124,6 +139,7 @@ export class Engine {
     return null;
   }
   whyNoCover(m) {
+    if (!SPEC[m].cover) return M('{0} 沒有插針復活，目前只有 BTC、ETH 有', m);
     if (this.s.flags.stopSale) return this.s.flags.stopSale.reason;
     if (this.macroNow()) return M('重大數據公布前後 30 分鐘：{0}', this.macroNow().name);
     if (this.s.macroUntil && this.s.t > this.s.macroUntil) return M('經濟數據行事曆已過期');
@@ -151,9 +167,8 @@ export class Engine {
   advance(t) {
     const s = this.s;
     if (t < s.t) t = s.t; // 時間不倒退
-    // 跨越資金費結算時先拍下部位，等官方數字到了再結算
-    const H8 = 8 * P.HOUR;
-    if (s.t) for (let k = Math.floor(s.t / H8) + 1; k * H8 <= t; k++) this.snapFunding(k * H8);
+    // 跨越資金費結算時先拍下部位，等官方數字到了再結算；每個市場照自己的 fundH 小時結算
+    if (s.t) for (const m of this.mk) { const H = SPEC[m].fundH * P.HOUR; for (let k = Math.floor(s.t / H) + 1; k * H <= t; k++) this.snapFunding(k * H); }
     if (day(t) !== s.day) { s.t = t; s.day = day(t); s.dayStart = this.nav(); s.dayCoin = this.coinPnlAll(); s.coverDay = 0; s.breakerDone = 0; this.emit('dayStart', { nav: r6(s.dayStart) }); if (s.lp) s.lp.due = s.day; }
     s.t = t;
     for (const o of Object.values(s.orders)) if (o.rest ? t >= o.until : !o.persist && t - o.at > P.orderTimeout) { delete s.orders[o.id]; this.releaseOrder(o); this.emit('orderCancelled', { id: o.id, acct: o.acct, reason: o.rest ? M('24 小時沒有成交，已自動取消，未收費') : M('10 秒內沒有合格價格，未收費'), ...(o.rest ? { rest: true, why: 'expired' } : {}) }); }
@@ -299,7 +314,7 @@ export class Engine {
     const no = (r) => this.reject({ ...c, type: 'open' }, r);
     if (!this.mk.includes(mkt) || ![1, -1].includes(side)) return no(M('市場或方向不正確'));
     if (!(notional > 0) || !Number.isFinite(notional)) return no(M('金額不正確'));
-    if (!(lev >= 1 && lev <= P.maxLev)) return no(M('槓桿須為 1 至 5 倍'));
+    if (!(lev >= 1 && lev <= SPEC[mkt].maxLev)) return no(M('槓桿須為 1 至 {0} 倍', SPEC[mkt].maxLev));
     if (c.sentAt !== undefined && (s.t - c.sentAt > P.orderTimeout || c.sentAt > s.t + P.clockSkew)) return no(M('訂單已過期或時間不正確'));
     const why = this.whyNoOpen(mkt, side) ?? this.whyLimits(acct, mkt, side, notional); if (why) return no(why);
     if (rest && !(c.price > 0 && Number.isFinite(c.price))) return no(M('限價不正確'));
@@ -341,9 +356,9 @@ export class Engine {
   /** 同一戶（關聯帳戶合併）在這個市場已用的額度：倉位加委託。 */
   acctUsed(g, m, self = null) { return sum(this.open((p) => p.mkt === m && this.account(p.acct).group === g), (p) => p.qty * p.entry) + sum(Object.values(this.s.orders).filter((o) => o.type === 'open' && o.id !== self && o.mkt === m && o.group === g), (o) => o.notional); }
   whyLimits(acct, m, side, nt, self = null, legacy = false) {
-    const b = this.capBase() * this.half(), px = this.px(m), g = this.account(acct).group, os = Object.values(this.s.orders).filter((o) => o.type === 'open' && o.id !== self);
+    const b = this.capBase() * this.half(), px = this.px(m), g = this.account(acct).group, os = Object.values(this.s.orders).filter((o) => o.type === 'open' && o.id !== self), capK = SPEC[m].capK;
     const grp = this.acctUsed(g, m, self);
-    if (!legacy && grp + nt > b * this.lim('acctCap') + EPS) return M('單戶在這個市場的上限 ${0}（關聯帳戶合併計算）', Math.floor(b * this.lim('acctCap')).toLocaleString('en-US'));
+    if (!legacy && grp + nt > b * this.lim('acctCap') * capK + EPS) return M('單戶在這個市場的上限 ${0}（關聯帳戶合併計算）', Math.floor(b * this.lim('acctCap') * capK).toLocaleString('en-US'));
     const sd = sum(this.open((p) => p.side === side), (p) => p.qty * (this.px(p.mkt) ?? p.entry)) + sum(os.filter((o) => o.side === side), (o) => o.notional);
     if (sd + nt > b * P.sideCap + EPS) return M('同方向總部位已滿');
     // 掛單不一定成交，所以反方向的掛單不能拿來抵銷淨部位；其他市場取較大的一邊。
@@ -353,7 +368,7 @@ export class Engine {
     }
     const was = Math.abs(net[m]), now = Math.abs(net[m] + side * nt);
     if (now > was) {
-      if (now > b * this.lim('netCapMkt') + EPS) return M('單一市場淨部位已滿');
+      if (now > b * this.lim('netCapMkt') * capK + EPS) return M('單一市場淨部位已滿');
       const all = sum(this.mk, (k) => Math.abs(net[k])) - was + now;
       if (all > b * this.lim('netCapAll') + EPS) return M('市場淨部位合計已滿');
       if (!this.s.hedge.connected || all > this.hedgeEquity() + EPS) return M('對沖容量不足');
@@ -544,7 +559,10 @@ export class Engine {
 
   // ---- 資金費：只採用官方結算值，拿不到就延後 ----
   snapFunding(k) {
-    for (const m of this.mk) if (!this.s.funding.done[m + k]) this.s.funding.snaps[m + k] = { mkt: m, time: k, hedge: this.s.hedge.pos[m].qty, pos: this.open((p) => p.mkt === m).map((p) => ({ id: p.id, q: p.side * p.qty })) };
+    for (const m of this.mk) {
+      if (k % (SPEC[m].fundH * P.HOUR) !== 0) continue; // 只在這個市場的結算時刻拍
+      if (!this.s.funding.done[m + k]) this.s.funding.snaps[m + k] = { mkt: m, time: k, hedge: this.s.hedge.pos[m].qty, pos: this.open((p) => p.mkt === m).map((p) => ({ id: p.id, q: p.side * p.qty })) };
+    }
   }
   on_fundingRate({ mkt, rate }) { this.s.funding.rate[mkt] = rate; }
   on_funding({ mkt, time, rate, mark }) {

@@ -1,11 +1,11 @@
 // 舊存檔轉成現在的單一 SBLP 池。只讀舊檔、回傳新檔，不改動傳進來的物件。
 // 轉換規則：舊份額按轉換當下的現值，換成每份 $1.0000 的 SBLP；倉位、委託、復活、紀錄與所有現金照搬相加。
-import { Engine } from './engine.js?v=17';
-import { Pool } from './pool.js?v=17';
-import { PaperVenue } from './hedge.js?v=17';
-import { LP, SRC } from './lp.js?v=17';
-import { P } from './params.js?v=17';
-import { r6 } from './pricing.js?v=17';
+import { Engine } from './engine.js?v=18';
+import { Pool } from './pool.js?v=18';
+import { PaperVenue } from './hedge.js?v=18';
+import { LP, SRC } from './lp.js?v=18';
+import { P } from './params.js?v=18';
+import { r6 } from './pricing.js?v=18';
 
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0), add = (l) => l.reduce((o, x) => { for (const k in x ?? {}) if (Number.isFinite(x[k])) o[k] = (o[k] ?? 0) + x[k]; return o; }, {});
 /** 舊的市場池：只看自己的市場，不含復活的負債。 */
@@ -17,13 +17,13 @@ const blank = (t, o = {}) => { const s = new Pool({ t, macro: o.macro, macroUnti
 /** 在途調撥直接算到目的地，避免編號與備用帳戶混在一起。 */
 function land(s) { for (const x of Object.values(s.xfer ?? {})) { s.pool.inTransit -= x.amt; if (x.to === 'hedge') s.hedge.cash += x.amt; else s.pool.cash += x.amt; } s.pool.cash += s.pool.inTransit; s.pool.inTransit = 0; delete s.xfer; }
 function finish(s, seen) {
-  const e = new Pool({ state: s }), v = new PaperVenue('主場所（模擬）'); for (const m of P.MARKETS) v.s.pos[m] = s.hedge.pos[m].qty; e.s.hist = [];
+  const e = new Pool({ state: s }), v = new PaperVenue('主場所（模擬）'); for (const m of P.COINS) v.s.pos[m] = s.hedge.pos[m].qty; e.s.hist = [];
   return JSON.parse(JSON.stringify({ ver: 3, engine: e.s, v: [v.s], oms: { box: {}, active: 0, downSince: null, tries: 0, tr: { at: s.t, n: lastX(seen), wait: [] } } }));
 }
 
 /** 上一版：市場各一池、復活另一池。 */
 function fromSplit(raw) {
-  const z = structuredClone(raw), M = P.MARKETS, old = z.pools, all = Object.values(old), ins = old.INS, s = blank(z.t, ins); if (!z.acct || !M.every((m) => old[m]) || !ins) throw new Error('舊存檔格式不符');
+  const z = structuredClone(raw), M = P.COINS, old = z.pools, all = Object.values(old), ins = old.INS, s = blank(z.t, ins); if (!z.acct || !M.every((m) => old[m]) || !ins) throw new Error('舊存檔格式不符');
   all.forEach(land); const worth = {}, cuts = {}, gain = {};
   for (const m of M) { const e = new OldMarket(old[m], m), l = old[m].lp, cut = l ? Math.max(0, e.lpIncome() - l.inc) * LP.protocolCut : 0, own = l?.own ?? 0, d = e.nav() - cut - own - (l?.ext ?? 0), ext = l ? l.ext + (d < 0 ? -Math.min(l.ext, Math.max(0, -d - own)) : own + l.ext > 0 ? d * l.ext / (own + l.ext) : 0) : 0; cuts[m] = cut; worth[m] = l?.total > 1e-9 ? ext / l.total : 1; gain[m] = e.nav() + old[m].pool.feesPayable - 10_000 - (l ? l.net - l.escrow : 0); }
   Object.assign(s, { t: z.t, n: z.n, seen: { ...z.seen }, acct: z.acct, day: Math.max(...all.map((x) => x.day)), seq: sum(all, (x) => x.seq) });
@@ -59,7 +59,7 @@ function fromSplit(raw) {
 
 /** 更早的版本：本來就是單一池，只是還沒有 SBLP。 */
 function fromSingle(raw) {
-  const o = structuredClone(raw.engine); if (!o?.acct || !o.pos || !o.done) throw new Error('舊存檔格式不符'); land(o); const d = blank(o.t, o), s = { ...d, ...o, flags: { ...d.flags, ...o.flags } }; s.hedge.orders = {}; for (const m of P.MARKETS) s.hedge.lagSince[m] = null;
+  const o = structuredClone(raw.engine); if (!o?.acct || !o.pos || !o.done) throw new Error('舊存檔格式不符'); land(o); const d = blank(o.t, o), s = { ...d, ...o, flags: { ...d.flags, ...o.flags } }; s.hedge.orders = {}; for (const m of P.COINS) s.hedge.lagSince[m] = null;
   for (const p of Object.values(s.pos)) if (p.cover && ['active', 'waiting', 'revived'].includes(p.cover.status)) p.cover.legacy = true; for (const x of Object.values(s.orders)) if (x.type === 'open') x.legacy = true;
   s.start = 25_000; s.book = { BTC: 0, ETH: 0, old: 0 }; s.rev = { BTC: 0, ETH: 0 }; s.hist = []; const e = new Pool({ state: s }); if (!o.lp) e.s.lp = { ...d.lp, own: e.nav(), inc: e.lpIncome() };
   const u = e.books(), l = e.s.lp; e.s.book.old = e.nav() + e.s.pool.feesPayable - e.s.start - (l.net - l.escrow) - u.BTC - u.ETH - u.cover; e.s.lp.acc ??= { fee: 0, other: 0, shield: 0, BTC: 0, ETH: 0, cover: 0 }; { const b = e.books(); l.mark = { BTC: b.BTC, ETH: b.ETH, cover: b.cover + b.old }; l.incAt = { ...e.s.inc }; } return finish(e.s, o.seen);
@@ -78,7 +78,7 @@ export function fromV3(raw) {
   const inc = e.lpIncome(), cut = Math.max(0, inc - l.inc) * LP.protocolCut, d = e.nav() - cut - l.own - l.ext, w = l.own + l.ext, k = w > 0 ? l.ext / w : 0, x = d < 0 ? -Math.min(l.ext, Math.max(0, -d - l.own)) : d * k;
   const p0 = l.total > 1e-9 ? l.ext / l.total : 1, px = l.total > 1e-9 ? (l.ext + x) / l.total : 1, per = (v) => (l.total > 1e-9 ? v / l.total : 0), feeD = per((inc - l.inc - cut) * k), shieldD = per(x - d * k), books = e.books(), mk = l.mark ?? { cover: 0 }, covD = per((books.cover + books.old - mk.cover) * k);
   const map = (o = {}) => ({ ...SRC(), fee: o.fee ?? 0, cover: o.cover ?? 0, own: o.shield ?? 0, hedge: (o.other ?? 0) - (o.cover ?? 0) }), acc = map(l.acc); acc.fee += feeD; acc.cover += covD; acc.own += shieldD; acc.hedge += px - p0 - feeD - covD - shieldD;
-  const c = e.cutSplit(cut); for (const m of P.MARKETS) s.cutBy[m] += c[m]; l.incAt = { ...s.inc }; s.pool.feesPayable += cut; s.dayStart -= cut;
+  const c = e.cutSplit(cut); for (const m of P.COINS) s.cutBy[m] += c[m]; l.incAt = { ...s.inc }; s.pool.feesPayable += cut; s.dayStart -= cut;
   const book = {}; for (const [a, b] of Object.entries(l.book ?? {})) book[a] = { ...b, base: map(b.base) };
   const nl = { own: l.own + d - x, ext: l.ext + x, px, shares: l.shares, total: l.total, escrow: l.escrow, net: l.net, due: l.due, inc: Math.max(inc, l.inc), acc, high: Math.max(l.high ?? 1, px), book, cut: 0, liq: P.payMax, incAt: l.incAt, ...(l.since ? { since: l.since } : {}),
     q: l.dep.map((y) => ({ k: 'buy', ...y, old: true })), wd: l.wd.map((y) => ({ ...y, of: y.shares, now: 0, got: 0, hours: null, old: true, due: (Math.floor(y.at / B) + 1) * B })) };

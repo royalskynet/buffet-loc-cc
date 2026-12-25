@@ -1,8 +1,8 @@
 // 介面用的純函式：只讀引擎狀態，不改任何規則。可在 Node 測試。
-import { P, BACKTEST } from './core/params.js?v=17';
-import { POOL } from './core/pool.js?v=17';
-import { worstCase } from './core/pricing.js?v=17';
-import { $t, tr, M, lang } from './i18n.js?v=17';
+import { P, BACKTEST } from './core/params.js?v=18';
+import { POOL } from './core/pool.js?v=18';
+import { worstCase } from './core/pricing.js?v=18';
+import { $t, tr, M, lang } from './i18n.js?v=18';
 
 export const SIDE = { 1: M('做多'), '-1': M('做空') };
 export const WHY = { user: M('主動平倉'), stop: M('一般止損'), notRevived: M('沒有回來，以止損價結束'), gaveUp: M('放棄，以止損價結束'), secondStop: M('復活後再碰止損，以止損價結束'), liquidation: M('清算'), adl: M('自動減倉'), tp: M('止盈'), cashRevive: M('復活，改付現金差額') };
@@ -15,6 +15,8 @@ export const usd = (x, d = 2) => (x < 0 ? '−$' : '$') + Math.abs(x).toLocaleSt
 /** 盈虧一律帶正負號，不只靠顏色。 */
 export const signed = (x) => (Math.abs(x) < .005 ? '$0.00' : (x > 0 ? '+' : '') + usd(x));
 export const px = (x) => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** 市場價格的小數位：BTC 1 位，其餘 2 位。 */
+export const pxOf = (x, m) => x.toLocaleString('en-US', { minimumFractionDigits: m === 'BTC' ? 1 : 2, maximumFractionDigits: m === 'BTC' ? 1 : 2 });
 export const pct = (x, d = 3) => (x * 100).toFixed(d).replace(/^-(?=[0.]+$)/, '') + '%';
 export const dur = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)), q = (n) => String(n).padStart(2, '0'); return s >= 3600 ? `${Math.floor(s / 3600)}:${q(Math.floor(s / 60) % 60)}:${q(s % 60)}` : `${q(Math.floor(s / 60))}:${q(s % 60)}`; };
 
@@ -136,6 +138,6 @@ export const maxPay = (notional, sheet = false) => (notional > 0 ? sheet ? $t('�
 export function poolStat(e, acct) {
   const s = e.s, f = s.flags, b = e.capBase() * e.half(), nav = e.nav(), u = e.coverUsage(), net = (m) => e.userNet(m) * (e.px(m) ?? 0), nt = (d) => e.open((x) => x.side === d).reduce((a, x) => a + x.qty * (e.px(x.mkt) ?? x.entry), 0);
   return { name: POOL.name, nav, day: s.dayStart > 0 ? nav / s.dayStart - 1 : 0, cash: s.pool.cash, hedge: e.hedgeEquity(), half: e.half() < 1, stopped: !!e.stopped, state: f.pause ? $t('暫停') : f.frozen ? $t('全面暫停') : f.reduceOnly ? $t('只能平倉') : f.stopOpen ? $t('停止新倉') : e.half() < 1 ? $t('上限減半') : $t('正常'),
-    rows: [...P.MARKETS.map((m) => { const r = e.room(acct, m); return [$t('你的 {0} 倉位', m), r.used, r.cap]; }), [$t('做多總額'), nt(1), b * P.sideCap], [$t('做空總額'), nt(-1), b * P.sideCap], ...P.MARKETS.map((m) => [$t('{0} 多空淨額', m), Math.abs(net(m)), b * P.netCapMkt]), [$t('兩市場淨額合計'), P.MARKETS.reduce((a, m) => a + Math.abs(net(m)), 0), b * P.netCapAll], [$t('已售插針復活'), u.total, u.totalCap * e.half()], [$t('已鎖賠付款'), u.reserve, u.reserveCap]],
+    rows: [...P.MARKETS.map((m) => { const r = e.room(acct, m); return [$t('你的 {0} 倉位', m), r.used, r.cap]; }), [$t('做多總額'), nt(1), b * P.sideCap], [$t('做空總額'), nt(-1), b * P.sideCap], ...P.MARKETS.map((m) => [$t('{0} 多空淨額', m), Math.abs(net(m)), b * P.netCapMkt]), [$t('全部市場淨額合計'), P.MARKETS.reduce((a, m) => a + Math.abs(net(m)), 0), b * P.netCapAll], [$t('已售插針復活'), u.total, u.totalCap * e.half()], [$t('已鎖賠付款'), u.reserve, u.reserveCap]],
     pos: P.MARKETS.map((m) => { const h = s.hedge.pos[m]?.qty ?? 0; return [$t('{0} 對沖部位', m), h ? `${h > 0 ? $t('多##hedge') : $t('空##hedge')} ${usd(Math.abs(h * (e.px(m) ?? 0)))}` : $t('無')]; }) };
 }

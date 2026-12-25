@@ -1,17 +1,17 @@
 /* 完整選單、安全、文檔、數據與其他頁，手機與桌面共用。由 Designer 定案稿改接真的引擎與行情。
    狀態：r＝已有功能，s＝範例資料，p＝計畫中的規則，n＝尚未開放，d＝草稿。data-g 是這個檔案的動作。 */
-import { P as P0 } from './core/params.js?v=17';
-import { SAMPLE } from './samples.js?v=17';
-import { DOCS as ZH } from './docs.js?v=17';
-import { SIDE, WHY, poolStat, wan, signed } from './view.js?v=17';
-import { big } from './market.js?v=17';
-import { dt, hms } from './time.js?v=17';
-import { $t, tr, live, text, lang, LANGS, docsOf } from './i18n.js?v=17';
+import { P as P0 } from './core/params.js?v=18';
+import { SAMPLE } from './samples.js?v=18';
+import { DOCS as ZH } from './docs.js?v=18';
+import { SIDE, WHY, poolStat, wan, signed } from './view.js?v=18';
+import { big } from './market.js?v=18';
+import { dt, hms } from './time.js?v=18';
+import { $t, tr, live, text, lang, LANGS, docsOf } from './i18n.js?v=18';
 const fx=(x,d=2)=>x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 /** 說明文檔跟著語言換；三份章節與段落編號相同。 */
 const DOCS=live(() => docsOf()??ZH);
 export const MENU=live(() => ([
-{id:'trade',n:$t('交易'),ic:'trade',home:'trade:BTC',it:[['BTC','trade:BTC','r',$t('BTC/USDC 永續合約')],['ETH','trade:ETH','r',$t('ETH/USDC 永續合約')]]},
+{id:'trade',n:$t('交易'),ic:'trade',home:'trade:BTC',it:[['BTC','trade:BTC','r',$t('BTC/USDC 永續合約')],['ETH','trade:ETH','r',$t('ETH/USDC 永續合約')],[$t('全部市場'),'trade:all','r',$t('黃金、原油、美股指數等模擬合約')]]},
 {id:'earn',n:'Earn',ic:'earn',home:'earn:pool',it:[[$t('SBLP 池'),'earn:pool','r',$t('即時買賣、池內資產、損益')],[$t('質押 stSBLP'),'earn:stake','r',$t('質押、解除質押、領回')],[$t('DeFi 合作'),'pg:defi','s',$t('在其他協議使用 SBLP')]]},
 {id:'agent',n:$t('代理'),ic:'ref',home:'pg:agent',it:[[$t('制度說明'),'pg:agent:rule','p',$t('四張圖解與規則')],[$t('我的進度'),'pg:agent:me','p',$t('質押、業績與獎勵比例')],[$t('獎勵試算'),'pg:agent:calc','p',$t('自己填數字，不是預測')],[$t('直接下級'),'pg:agent:list','s',$t('範例名單與獎勵紀錄')]]},
 {id:'assets',n:$t('我的資產'),ic:'assets',home:'assets:perp',it:[[$t('合約倉位'),'assets:perp','r',$t('持倉、委託、保證金')],[$t('SBLP 持有'),'assets:earn','r',$t('SBLP、stSBLP 與排隊')],[$t('交易紀錄'),'pg:hist','r',$t('每次成交與平倉')],[$t('判定紀錄'),'pg:log','r',$t('每次復活與結束的價格')]]},
@@ -63,7 +63,7 @@ ${smp('sig',$t('多簽與權限'),'sig',tb([[$t('名稱')],[`${$t('地址')} `+E
 ${smp('proof',$t('資金證明'),'proof',tb([[$t('位置')],[`${$t('餘額')} `+EX,'r'],[`${$t('占比')} `+EX,'r'],[$t('更新時間'),'r']],SAMPLE.proof.rows,'c5'),{st:SAMPLE.proof.st,sd:$t('模擬版沒有真的資金')})}
 ${smp('incident',$t('過往事故'),'incident',`<p class="tx0">${$t('範例：這裡列出每次事故')}</p>`+tb([[$t('日期')],[$t('影響')],[$t('處理')],[$t('報告')]],SAMPLE.incident.rows,'c5'),{})}
 <div class="lks">${link($t('風險聲明'),'doc:8')}${link($t('保護機制'),'doc:7')}${link($t('系統狀態'),'pg:status')}</div></div></div>`},
-status(){const t=c.now(),F=c.feed?.last,s=eng()?.s,age=(k,m)=>F?.[k]?.[m]?.ts?t-F[k][m].ts:null,one=(k)=>{if(!c.sim)return c.notice?['',$t('這個分頁沒有連線')]:['',$t('連線中')];const a=P0.MARKETS.map(m=>age(k,m));return a.some(x=>x===null)?['',$t('連線中')]:Math.max(...a)<=P0.maxAge?['on0',$t('連線正常')]:['',$t('超過 3 秒沒更新')]},row=(n,k)=>{const[a,b]=one(k);return`<div class="dl"><span>${n}</span><b>${a?'<i class="on0"></i>':''}${b}</b></div>`},q=s?.qp?.BTC,dv=s?.dev,U=SAMPLE.uptime,b=n=>U.bad.includes(n);return head($t('系統狀態'),$t('行情連線是現在的真實狀態。'))+`<div class="g2m">${real($t('行情連線'),`${row($t('幣安永續 USDC'),'a')}${row($t('Coinbase 現貨'),'b')}${P0.MARKETS.map(m=>`<div class="dl"><span>${$t('兩邊價差，{0}', m)}</span><b>${dv?.[m]===undefined||!s?.qp?.[m]?$t('等待報價'):fx(Math.abs(dv[m])*100,3)+'%'}</b></div>`).join('')}<div class="dl"><span>${$t('最後採用的價格')}</span><b>${q?dt(q.t).slice(0,6)+hms(q.t):$t('還沒有')}</b></div><p class="sr0">${$t('任一來源超過 3 秒沒更新，或差距超過 0.1%，該次價格不採用。')}</p>`,$t('真實'))}
+status(){const t=c.now(),F=c.feed?.last,s=eng()?.s,age=(k,m)=>F?.[k]?.[m]?.ts?t-F[k][m].ts:null,one=(k)=>{if(!c.sim)return c.notice?['',$t('這個分頁沒有連線')]:['',$t('連線中')];const a=P0.MARKETS.map(m=>age(k,m));return a.some(x=>x===null)?['',$t('連線中')]:Math.max(...a)<=P0.maxAge?['on0',$t('連線正常')]:['',$t('超過 3 秒沒更新')]},row=(n,k)=>{const[a,b]=one(k);return`<div class="dl"><span>${n}</span><b>${a?'<i class="on0"></i>':''}${b}</b></div>`},q=s?.qp?.BTC,dv=s?.dev,U=SAMPLE.uptime,b=n=>U.bad.includes(n);return head($t('系統狀態'),$t('行情連線是現在的真實狀態。'))+`<div class="g2m">${real($t('行情連線'),`${row($t('幣安永續'),'a')}${row($t('Coinbase 現貨、Bybit 永續'),'b')}${P0.MARKETS.map(m=>`<div class="dl"><span>${$t('兩邊價差，{0}', m)}</span><b>${dv?.[m]===undefined||!s?.qp?.[m]?$t('等待報價'):fx(Math.abs(dv[m])*100,3)+'%'}</b></div>`).join('')}<div class="dl"><span>${$t('最後採用的價格')}</span><b>${q?dt(q.t).slice(0,6)+hms(q.t):$t('還沒有')}</b></div><p class="sr0">${$t('任一來源超過 3 秒沒更新，或差距超過 0.1%，該次價格不採用。')}</p>`,$t('真實'))}
 ${smp('uptime',$t('近 90 天可用率'),'uptime',`<p class="bigx">${U.pct}${EX}</p><div class="up9" role="img" aria-label="${$t('範例：90 天中有 2 天曾經中斷')}">${Array.from({length:90},(_,k)=>`<i${b(k)?' class="b"':''}></i>`).join('')}</div><div class="ax"><span>${$t('90 天前')}</span><span>${$t('今天')}</span></div><div class="lg0"><span><i></i>${$t('整天正常')}</span><span><i class="b"></i>${$t('曾經中斷')}</span></div>`)}</div>`},
 overview(){const O=SAMPLE.overview,n=V.per,d=O.daily.slice(-n),v=d.reduce((a,b)=>a+b,0),mx=1200000,st=(k,x,s)=>`<div><span>${k}${EX}</span><b>${x}</b><small>${s}</small></div>`;return head($t('協議總覽'),$t('全站的規模與活動。真實版上線前，這一頁都是範例數字。'))+
 smp('ov',$t('全站數據'),'overview',`${seg('per',[[7,$t('近 7 天')],[30,$t('近 30 天')]])}<div class="s5">${st($t('總鎖倉'),wan(O.tvl),$t('SBLP 池合計'))}${st($t('成交量'),wan(v),$t('近 {0} 天', n))}${st($t('未平倉'),wan(O.oi),$t('多空合計'))}${st($t('費用'),usd(v*.0006),$t('近 {0} 天', n))}${st($t('交易人數'),fx(O.traders[n],0),$t('近 {0} 天', n))}</div>
@@ -77,7 +77,7 @@ real($t('你的名次'),`<p class="tx0">${$t('模擬帳戶不列入排名。')}<
 defi(){return head($t('DeFi 合作'),$t('日後在其他協議使用 SBLP 的地方。目前沒有任何合作協議。'))+`${smp('df',$t('可以使用 SBLP 的協議'),'defi',`<div class="pc3">${SAMPLE.defi.rows.map(([a,b,c])=>`<div><b>${a}</b>${EX}<dl class="kv0"><div><dt>${$t('用途')}</dt><dd>${b}</dd></div><div><dt>${$t('支援')}</dt><dd>${c}</dd></div><div><dt>${$t('最高借款比例')}</dt><dd>00%</dd></div></dl></div>`).join('')}</div>`,{st:$t('尚未開放'),sd:$t('名稱與數字都只是格式')})}`+
 real($t('先知道這件事'),`<p class="tx0">${$t('槓桿會同時放大虧損。SBLP 的價格隨 BTC、ETH 浮動，超過即時額度的賣出還要排隊 1 到 3 天，抵押品跌價時可能來不及處理。stSBLP 不可轉讓，不能當抵押品。')}</p><div class="lks">${link($t('風險聲明'),'doc:8')}</div>`,'')},
 risk(){c.mk.peek();const e=eng(),t=c.now(),sn=c.snapData;let snap=0;const mk=m=>{const s=e?.s,z=sn?.markets[m].show,src=s?.src[m],live=src?.a&&src?.b&&t-Math.min(src.a.ts,src.b.ts)<=P0.maxAge,vr=s?.var[m]>0?s.var[m]:z?.vol.v,f=s?.funding.rate[m]??z?.prem.rate,dv=live?s.dev[m]:z?.pair.dev,o=c.mk.d[m]?.oi?.v,mp=c.mk.d[m]?.prem?.v?.mark??e?.px(m);if(z&&(!live||!(s?.var[m]>0)||s?.funding.rate[m]===undefined))snap=1;const x=(n,v)=>`<div><span>${n}</span><b>${v??$t('等待資料')}</b></div>`;return`<div class="sg4">${x($t('兩邊價差'),dv===undefined?null:fx(dv*100,3)+'%')}${x($t('資金費率'),f===undefined?null:fx(f*100,4)+'%')}${x($t('24 小時波動'),vr?fx(Math.sqrt(vr*1440)*100)+'%':null)}${x($t('未平倉量'),o&&mp?big(o.qty*mp):null)}</div>`},u=(n,a,b,k='')=>`<div class="us0 ${k}"><span>${n}</span><b>${usd(a)}<small>${$t('／{0}', usd(b))}${a>b+.005?$t('，超過，只能減倉'):''}</small></b><i style="--w:${a?Math.min(100,Math.max(1.5,a/Math.max(b,1e-9)*100)):0}%"></i></div>`,B=real($t('BTC 市場'),mk('BTC'),$t('真實')),E=real($t('ETH 市場'),mk('ETH'),$t('真實')),stop=x=>real($t('虧損時自動停止'),tb([[$t('池子當日虧損')],[$t('系統怎麼做')]],[[$t('現在'),x],['2%',$t('開倉上限減半')],['4%',$t('只准平倉')],['6%',$t('全面暫停並核對')]],'c2')+`<p class="sr0">${$t('只算交易、對沖與復活的虧損，不含 BTC、ETH 幣價漲跌。')}</p>`);
- const top=head($t('風險儀表'),$t('「真實」的數字來自幣安與 Coinbase。「模擬」由你瀏覽器裡的引擎算出，不是真實資產。'))+`<div class="g2m">${B}${E}`,note=snap?`<p class="nt0">${$t('即時資料還沒到的欄位，先顯示 {0} 的快照。', esc(sn.at?dt(sn.at):$t('較早')))}</p>`:'';
+ const top=head($t('風險儀表'),$t('「真實」的數字來自幣安、Coinbase 與 Bybit。「模擬」由你瀏覽器裡的引擎算出，不是真實資產。'))+`<div class="g2m">${B}${E}`,note=snap?`<p class="nt0">${$t('即時資料還沒到的欄位，先顯示 {0} 的快照。', esc(sn.at?dt(sn.at):$t('較早')))}</p>`:'';
  if(!e)return top+stop($t('這個分頁沒有模擬帳戶'))+`</div>${note}<p class="nt0">${esc(c.notice||$t('正在連線。'))}</p>`;
  const x=poolStat(e,c.ME),L=EM.make(),cv=e.coverUsage(),h=e.half(),mine=e.open(p=>p.acct===c.ME&&p.cover&&['active','waiting'].includes(p.cover.status)).reduce((s,p)=>s+p.qty*p.entry,0);
  return top+`${real($t('倉位限額'),x.rows.slice(0,-2).map(([n,a,b])=>u(n,a,b)).join('')+`<p class="sr0">${EM.ext(L)>0?$t('有外部持有人，單戶單一市場上限是池子的 2%。'):$t('目前沒有外部持有人，單戶單一市場上限是池子的 4%。有人買入 SBLP 後降為 2%。')}</p>`)}${real($t('插針復活額度'),u($t('全部已售'),cv.total,cv.totalCap*h,'a')+u($t('做多已售'),cv.long,cv.sideCap*h,'a')+u($t('做空已售'),cv.short,cv.sideCap*h,'a')+u($t('已鎖賠付款'),cv.reserve,cv.reserveCap,'a')+`<p class="sr0">${$t('你加購中的名目 {0}。插針復活當日虧損 1% 時，停售新的插針復活，已售的照樣履行。', usd(mine))}</p>`)}
@@ -184,7 +184,7 @@ const FT=live(() => ([[$t('文檔'),'doc:0'],[$t('安全與審計##foot'),'sec:a
 api.bar=()=>`<span class="fb1">${FT.map(([n,g])=>`<button data-g="${g}">${n}</button>`).join('')}</span>`;
 const FC=live(() => ([[$t('文檔'),['doc:0','doc:3','doc:4','doc:8']],[$t('安全'),['sec:audit','sec:bounty','sec:addr','pg:status']],[$t('支援與社群'),['pg:faq','soon:cs','soon:x','soon:tg']],[$t('法律'),['pg:terms','pg:privacy','pg:region']]]));
 const nameOf=g=>g==='trade:BTC'?$t('交易'):g==='pg:agent'?$t('代理'):MENU.flatMap(x=>x.it).find(x=>x[1]===g)[0];
-const ATT=text(() => $t('圖表：TradingView Lightweight Charts™。行情：Binance、Coinbase。'));
+const ATT=text(() => $t('圖表：TradingView Lightweight Charts™。行情：Binance、Coinbase、Bybit。'));
 api.foot=more=>DK()?`<footer class="sf0"><div class="fc">${FC.map(([t,a])=>`<div><h3>${t}</h3>${a.map(g=>`<button data-g="${g}">${nameOf(g)}</button>`).join('')}</div>`).join('')}</div><p><b>${$t('模擬／測試，非真實資金。尚未審計。')}</b>${$t('真實交易沒有開放，美國、台灣與受制裁地區明確排除。這裡不是投資建議。')}<br>${ATT}</p><div class="f3"><button data-g="ov:notice">NOTICE</button><a href="/">${$t('回到 Buffet')}</a></div></footer>`:`<footer class="sf0">${more?'':`<div class="fm">${FT.map(([n,g])=>`<button data-g="${g}">${n}</button>`).join('')}</div>`}<p>${$t('模擬／測試，非真實資金。尚未審計。')}<br>${ATT}</p><div class="f3"><button data-g="ov:notice">NOTICE</button><a href="/">${$t('回到 Buffet')}</a></div></footer>`;
 
 /* ---- 小視窗 ---- */
@@ -202,7 +202,7 @@ const secs=SECS.map(x=>x[0]);
 /** 網址或按鈕要去的頁有沒有這一頁。 */
 const OLD={trade:'trade:BTC',earn:'earn:pool',agent:'pg:agent',assets:'assets:perp',data:'pg:overview',tool:'check',sec:'sec:top',docs:'doc:0'};
 api.old=g=>g==='earn:agent'?'pg:agent':OLD[g]||g;
-api.has=g=>{const[k,v,w]=g.split(':');return k==='trade'?/^(BTC|ETH)$/.test(v):k==='earn'?/^(pool|stake|agent)$/.test(v):k==='assets'?/^(perp|earn)$/.test(v):k==='pg'?v==='agent'?w===undefined||/^(rule|me|calc|list)$/.test(w):!!P[v]&&!w&&!['sec','doc'].includes(v):k==='sec'?secs.includes(v):k==='doc'?/^\d+$/.test(v)&&+v<=DOCS.s.length&&(!w||!!DOCS.s[v-1]?.s.some(x=>x[0]===w)):false};
+api.has=g=>{const[k,v,w]=g.split(':');return k==='trade'?/^(BTC|ETH|SOL|XAU|XAG|CL|SPY|QQQ|NVDA|all)$/.test(v):k==='earn'?/^(pool|stake|agent)$/.test(v):k==='assets'?/^(perp|earn)$/.test(v):k==='pg'?v==='agent'?w===undefined||/^(rule|me|calc|list)$/.test(w):!!P[v]&&!w&&!['sec','doc'].includes(v):k==='sec'?secs.includes(v):k==='doc'?/^\d+$/.test(v)&&+v<=DOCS.s.length&&(!w||!!DOCS.s[v-1]?.s.some(x=>x[0]===w)):false};
 /** 只改畫面狀態；網址與載入由 app.js 的 show 處理。 */
 api.set=(t,g)=>{const[k,v,w]=g.split(':');if(k==='pg'&&v==='agent'){t.nav='agent';c.earn.X.ag=w?w==='rule'?'rule':'me':null;V.at={calc:'agc',list:'agl'}[w]||null;return}t.nav='pg';if(k==='sec'){t.pg='sec';V.at=V.cur=v}else if(k==='doc'){t.pg='doc';t.sec=+v;V.at=w?'d'+w:null}else{t.pg=v;V.at=null}};
 const apply=g=>{g=api.old(g);const[k,v]=g.split(':');S.o=null;if(k==='trade'){c.goto('trade');if(c.form.elements.mkt.value!==v)c.pickMkt(v)}else if(k==='assets'){c.earn.X.tab=v;c.goto('assets')}else if(k==='earn'){c.earn.reset?.();c.earn.X.view=v;c.goto('earn')}else c.goto(g)};

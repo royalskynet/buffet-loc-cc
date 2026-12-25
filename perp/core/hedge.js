@@ -1,4 +1,5 @@
-import { M } from './msg.js?v=17';
+import { M } from './msg.js?v=18';
+import { P } from './params.js?v=18';
 // 模擬對沖場所與訂單管理。沒有任何真實交易所下單程式或金鑰。
 export class PaperVenue {
   constructor(name = 'primary', state) { this.name = name; this.s = state ?? { up: true, ratio: 1, loseReply: 0, rejectWithdraw: false, orders: {}, pos: {} }; }
@@ -22,7 +23,7 @@ export class Oms {
   treasury(t) {
     const e = this.e, s = this.s, q = e.s; s.tr ??= { at: 0, n: 0, wait: [] };
     for (const w of s.tr.wait.filter((x) => t >= x.done)) e.apply({ type: 'xferEnd', xfer: w.id, ok: true, t }); s.tr.wait = s.tr.wait.filter((x) => t < x.done);
-    if (t - s.tr.at < 60_000 || s.tr.wait.length) return; s.tr.at = t; const eq = e.hedgeEquity(), on = q.pool.cash + e.coinValue(), tot = on + eq, used = ['BTC', 'ETH'].reduce((a, m) => a + Math.abs(q.hedge.pos[m].qty) * (e.px(m) ?? 0), 0);
+    if (t - s.tr.at < 60_000 || s.tr.wait.length) return; s.tr.at = t; const eq = e.hedgeEquity(), on = q.pool.cash + e.coinValue(), tot = on + eq, used = P.MARKETS.reduce((a, m) => a + Math.abs(q.hedge.pos[m].qty) * (e.px(m) ?? 0), 0);
     const lp = !!q.lp, owed = q.payouts.reduce((a, x) => a + x.amt, 0), hold = owed + (lp ? e.dueSoon() + e.lockedCash() + q.pool.feesPayable : 0), short = hold - q.pool.cash, day = e.capBase() * .1 - (q.outDay?.[q.day] ?? 0);
     const back = Math.floor(Math.min(eq - used, Math.max(on < .55 * tot ? .6 * tot - on : 0, short)) * 100) / 100; // 要付出去的錢優先，對沖保證金留著
     const send = (type, amt) => { const id = `X${++s.tr.n}`; if (!e.apply({ type, id, amt, t }).ok) return; if (type === 'fromHedge') try { this.v[s.active].withdraw(amt); } catch { e.apply({ type: 'xferEnd', xfer: id, ok: false, t }); return; } s.tr.wait.push({ id, done: t + 60_000 }); };

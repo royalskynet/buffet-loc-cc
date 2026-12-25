@@ -316,7 +316,7 @@ const D = {
   '復活費，24 小時內有效': 'Revive fee, valid for 24 hours',
   '復活費，上限 {0}，成交後 24 小時內有效': 'Revive fee, capped at {0}, valid for 24 hours after the fill',
   '復活費，{0}，24 小時內有效': 'Revive fee, {0}, valid for 24 hours',
-  '資金費，每 8 小時': 'Funding, every 8 hours',
+  
   '另計': 'Charged separately',
   '已加插針復活': 'Wick Revive on',
   '已加插針復活##row': 'Revive on',
@@ -484,7 +484,7 @@ const D = {
   '重設': 'Reset',
   '模擬帳戶只存在這個瀏覽器。關閉頁面期間不收價格；重新開啟後，等待中的倉位用恢復後第一個有效價格判定。': 'The simulated account exists only in this browser. No prices are received while the page is closed. When you reopen it, waiting positions are checked at the first valid price after it comes back.',
   '{0}回到 Buffet': '{0}Back to Buffet',
-  '行情：Binance、Coinbase': 'Prices: Binance, Coinbase',
+  
   '止盈，全部平倉': 'Take profit, closes everything',
   '限價{0} {1}': 'Limit {0} {1}',
   '{0} {1} 入場': '{0} {1} entry',
@@ -863,8 +863,8 @@ const D = {
   '超過 3 秒沒更新': 'No update for over 3 seconds',
   '行情連線是現在的真實狀態。': 'The price connections show the real status right now.',
   '行情連線': 'Price connections',
-  '幣安永續 USDC': 'Binance perpetual USDC',
-  'Coinbase 現貨': 'Coinbase spot',
+  
+  
   '兩邊價差，{0}': 'Gap between the two, {0}',
   '等待報價': 'Waiting for quotes',
   '最後採用的價格': 'Last price used',
@@ -991,7 +991,7 @@ const D = {
   '開倉上限減半': 'Opening caps halved',
   '只准平倉': 'Closing only',
   '全面暫停並核對': 'Everything is paused and checked',
-  '「真實」的數字來自幣安與 Coinbase。「模擬」由你瀏覽器裡的引擎算出，不是真實資產。': 'Numbers marked Real come from Binance and Coinbase. Numbers marked Simulated come from the engine in your browser and are not real assets.',
+  
   '即時資料還沒到的欄位，先顯示 {0} 的快照。': 'Fields still waiting for live data show the snapshot from {0}.',
   '較早': 'earlier',
   '這個分頁沒有模擬帳戶': 'This tab has no simulated account',
@@ -1153,7 +1153,7 @@ const D = {
   '主選單': 'Main menu',
   '切換語言，目前 {0}': 'Change language, now {0}',
   '產品': 'Product',
-  '圖表：TradingView Lightweight Charts™。行情：Binance、Coinbase。': 'Charts: TradingView Lightweight Charts™. Prices: Binance, Coinbase.',
+  
   '模擬／測試，非真實資金。尚未審計。': 'Simulation. No real money. Not audited.',
   '真實交易沒有開放，美國、台灣與受制裁地區明確排除。這裡不是投資建議。': 'Real trading is not open. The United States, Taiwan and sanctioned regions are explicitly excluded. This is not investment advice.',
   '回到 Buffet': 'Back to Buffet',
@@ -1186,11 +1186,11 @@ const D = {
   '歷史快照 {0}，不是即時行情': 'Past snapshot {0}, not live prices',
   '幣安行情延遲，最後更新 {0}': 'Binance prices delayed, last update {0}',
   '模擬／測試，非真實資金{0}': 'Simulation. No real money{0}',
-  '切換市場，目前 {0}/USDC': 'Switch market, now {0}/USDC',
-  '永續合約，最高 5 倍': 'Perpetual, up to 5x',
+  
+  
   '展開行情': 'Show prices',
   '訂單簿讀取中': 'Loading order book',
-  '價格 USDC': 'Price USDC',
+  
   '累計 {0}': 'Total {0}',
   '中間價': 'Mid price',
   '買 {0}%': 'Buy {0}%',
@@ -1206,7 +1206,7 @@ const D = {
   '空方付': 'Shorts pay',
   '近 7 天資金費率': 'Funding rate, last 7 days',
   '歷史費率讀取中': 'Loading past rates',
-  '近 7 天，每 8 小時一次，{0}': 'Last 7 days, every 8 hours, {0}',
+  
   '{0}已復活': '{0}Revived',
   '開倉價': 'Open price',
   '預估強平': 'Est. liquidation',
@@ -1246,16 +1246,16 @@ const D = {
   '地址只從你的瀏覽器送到 Hyperliquid，我們不會收到。查詢成功會匿名記一次「有人用過」，不含地址。': 'The address goes only from your browser to Hyperliquid. We never receive it. A successful search is counted once, anonymously, without the address.',
   '清除結果，看近期範例': 'Clear results, show the recent sample',
   '選擇市場': 'Choose a market',
-  '24 時額 {0}': '24h turnover {0}',
-  '走勢是近 24 小時。{0}價格是幣安與 Coinbase 的平均，兩邊相差 0.1% 以內才會用來成交。': 'Lines show the last 24 hours. {0}The price is the average of Binance and Coinbase, and is only used for fills when the two are within 0.1%.',
-  '部分是歷史快照。': 'Some are past snapshots.',
+  
+  
+  
   '行情': 'Prices',
   '24 時最低': '24h low',
   '24 時最高': '24h high',
   '多 {0}%': 'Long {0}%',
   '空 {0}%': 'Short {0}%',
   '以上是{0}。{1}': 'Shown above: {0}. {1}',
-  '成交參考價：幣安 {0}，Coinbase {1}，相差 {2}。': 'Fill reference: Binance {0}, Coinbase {1}, {2} apart.',
+  
   '價格常見的波動範圍': 'The usual price range',
   '每根 K 線的成交多寡': 'How much traded in each candle',
   '這是模擬': 'This is a simulation',
@@ -1288,7 +1288,7 @@ const D = {
   '插針復活有效到': 'Wick Revive valid until',
   '成交後 24 小時': '24 hours after the fill',
   '資金費': 'Funding',
-  '另計，每 8 小時': 'Charged separately, every 8 hours',
+  
   '不設止盈，要自己平倉，或等碰到止損。': 'No take profit. You close it yourself, or it ends at the stop.',
   '{0}到 {1} 就全部平倉，約賺 {2}（已扣手續費）。等待判定時不會觸發。': 'Price goes {0} to {1}: closes everything, gain about {2} (after fees). Does not trigger during the 15-minute wait.',
   '下單方式，目前{0}，點擊切換': 'Order type, now {0}, tap to switch',
@@ -1410,7 +1410,7 @@ const D = {
   '做多總額': 'Total long',
   '做空總額': 'Total short',
   '{0} 多空淨額': '{0} net long / short',
-  '兩市場淨額合計': 'Net of both markets',
+  
   '已售插針復活': 'Wick Revive sold',
   '{0} 對沖部位': '{0} hedge position',
   '多##hedge': 'Long',
@@ -1480,7 +1480,7 @@ const D = {
   '可用餘額不足': 'Not enough available balance',
   '報價條件不正確': 'The quote terms are not valid',
   '市場或方向不正確': 'The market or side is not valid',
-  '槓桿須為 1 至 5 倍': 'Leverage must be 1x to 5x',
+  
   '訂單已過期或時間不正確': 'The order has expired or its time is not valid',
   '限價不正確': 'The limit price is not valid',
   '止盈價須在獲利的一側': 'Take profit must be on the winning side',
@@ -2064,7 +2064,7 @@ const D = {
   '全螢幕##btn': 'Full screen',
   'K 線延遲，重新連線中': 'Candles delayed, reconnecting',
   'K 線：幣安': 'Candles: Binance',
-  '{0}USDC｜判定：兩個來源的平均價': '{0}USDC | Check: average of two sources',
+  
   '最壞虧': 'Worst loss',
   '碰到就出場，另有滑價': 'Exits when hit + slippage',
   '起##worst': '+',
@@ -2188,6 +2188,7 @@ const D = {
   '{0} 倍做多沒有強平價': '{0}x long has no liquidation price',
   '{0} 倍做空沒有強平價': '{0}x short has no liquidation price',
 };
+Object.assign(D, {"黃金":"Gold","白銀":"Silver","WTI 原油":"WTI crude oil","比特幣":"Bitcoin","以太幣":"Ether","S&P 500 指數基金":"S&P 500 ETF","Nasdaq 100 指數基金":"Nasdaq 100 ETF","輝達":"NVIDIA","加密貨幣":"Crypto","商品":"Commodities","美股與基金":"Stocks & ETFs","可復活":"Revive","休市":"Closed","找不到「{0}」":"No match for {0}","可以用代號或名稱搜尋，例如 XAU、黃金。":"Search by code or name, like XAU or gold.","清除搜尋":"Clear search","搜尋市場":"Search markets","搜尋代號或名稱":"Search code or name","分類":"Category","24 小時":"24h","原市場休市，看說明":"Market closed, see details","關於這個市場":"About this market","原市場休市":"Market closed","模擬合約":"Simulated","原市場休市中":"Underlying market is closed","價格可能較不活躍":"Prices may move less","開盤時可能跳空，止損可能成交在更差的價格":"Price can jump at the open, so your stop may fill at a worse price","下次開盤 {0}":"Reopens {0}","這是什麼":"What it is","模擬合約，只跟著價格漲跌":"Simulated, follows the price","不是什麼":"What it is not","不是買到真的{0}":"You do not own real {0}","實體黃金":"gold","實體白銀":"silver","實體原油":"oil","基金份額":"fund shares","股票":"shares","SOL 代幣":"SOL tokens","這個市場沒有":"Not on this market","原市場":"Underlying market","交易中，到 {0}":"Open until {0}","價格來源":"Price source","和基金或股票的發行公司沒有合作關係。":"No affiliation with the fund or share issuer.","碰到止損就出場":"Stop closes the position","最壞虧 {0} 起":"Worst loss from {0}","{0} 沒有插針復活，目前只有 {1} 有。":"{0} has no Wick Revive. Only {1} have it for now.","、##list":" and ","跳空時可能成交在更差的價格，虧損會更多。":"If price jumps, the fill can be worse and the loss larger.","{0} 沒有插針復活，碰到止損就出場。":"{0} has no Wick Revive. Your stop closes the position.","切換市場，目前 {0} {1}":"Switch market, now {0} {1}","全部市場":"All markets","黃金、原油、美股指數等模擬合約":"Simulated gold, oil, US index contracts","4 時":"4h","4時":"4h","日##tf":"1D","週##tf":"1W","資金費，每 {0} 小時":"Funding, every {0}h","另計，每 {0} 小時":"Separate, every {0}h","幣安行情，僅供參考。":"Binance data, for reference.","還沒有模擬倉位。選方向和金額就能開始。":"No simulated positions yet. Pick a side and amount to start.","你還沒有判定紀錄。{0} 沒有插針復活，不會有判定。":"No decisions yet. {0} has no Wick Revive, so there are none.","近 {0} 天，每 {1} 小時一次，{2}":"Last {0} days, every {1}h, {2}","{0}/{1}（{2}）{3}":"{0}/{1} ({2}) {3}","週日":"Sun","週一":"Mon","週二":"Tue","週三":"Wed","週四":"Thu","週五":"Fri","週六":"Sat","切換市場，目前 {0} {1}":"Switch market, now {0} {1}","{0}｜判定：兩個來源的平均價":"{0} | decided by the average of the two sources","以上都來自幣安 {0} 永續合約與 {1}。":"All from the Binance {0} perpetual and {1}.","關於這個市場":"About this market","跳空時可能成交在更差的價格，虧損會更多。":"If price jumps, the fill can be worse and the loss larger.","資金費，每 {0} 小時":"Funding, every {0}h","你還沒有判定紀錄。{0} 沒有插針復活，不會有判定。":"No decisions yet. {0} has no Wick Revive, so there are none.","幣安行情，僅供參考。":"Binance data, for reference.","還沒有模擬倉位。選方向和金額就能開始。":"No simulated positions yet. Pick a side and amount to start.","行情：Binance、Coinbase、Bybit":"Prices: Binance, Coinbase, Bybit","比特幣":"Bitcoin","以太幣":"Ether","Solana":"Solana","黃金":"Gold","白銀":"Silver","WTI 原油":"WTI crude oil","S&P 500 指數基金":"S&P 500 ETF","Nasdaq 100 指數基金":"Nasdaq 100 ETF","輝達":"NVIDIA","SOL 代幣":"SOL tokens","實體黃金":"gold","實體白銀":"silver","實體原油":"oil","基金份額":"fund shares","股票":"shares","加密貨幣":"Crypto","商品":"Commodities","美股與基金":"Stocks & ETFs","週日":"Sun","週一":"Mon","週二":"Tue","週三":"Wed","週四":"Thu","週五":"Fri","週六":"Sat","{0}/{1}（{2}）{3}":"{0}/{1} ({2}) {3}","可復活":"Revive","休市":"Closed","找不到「{0}」":"No match for {0}","可以用代號或名稱搜尋，例如 XAU、黃金。":"Search by code or name, like XAU or gold.","清除搜尋":"Clear search","搜尋市場":"Search markets","搜尋代號或名稱":"Search code or name","分類":"Category","24 小時":"24h","BTC、ETH 的價格來自幣安與 Coinbase；其他市場來自幣安與 Bybit，以 USDT 報價，模擬帳戶把 1 USDT 當 1 USDC 計算。全部是模擬，不是買到真的黃金、原油或股票。":"Prices for BTC and ETH come from Binance and Coinbase; other markets come from Binance and Bybit, quoted in USDT. The simulated account treats 1 USDT as 1 USDC. All simulated: you never own real gold, oil or shares.","原市場休市，看說明":"Market closed, see details","原市場休市":"Market closed","模擬合約":"Simulated","原市場休市中":"Underlying market is closed","價格可能較不活躍":"Prices may move less","開盤時可能跳空，止損可能成交在更差的價格":"Price can jump at the open, so your stop may fill at a worse price","下次開盤 {0}":"Reopens {0}","這是什麼":"What it is","模擬合約，只跟著價格漲跌":"Simulated, follows the price","不是什麼":"What it is not","不是買到真的{0}":"You do not own real {0}","這個市場沒有":"Not on this market","原市場":"Underlying market","交易中，到 {0}":"Open until {0}","價格來源":"Price source","幣安 {0} 永續合約，第二來源 {1}":"Binance {0} perpetual, second source {1}","以 USDT 報價，模擬帳戶把 1 USDT 當 1 USDC 計算。":"Quoted in USDT; the simulated account treats 1 USDT as 1 USDC.","和基金或股票的發行公司沒有合作關係。":"No affiliation with the fund or share issuer.","碰到止損就出場":"Stop closes the position","最壞虧 {0} 起":"Worst loss from {0}","{0} 沒有插針復活，目前只有 {1} 有。":"{0} has no Wick Revive. Only {1} have it for now.","、##list":" and ","全部市場":"All markets","黃金、原油、美股指數等模擬合約":"Simulated gold, oil, US index contracts","幣安永續":"Binance perpetual","Coinbase 現貨、Bybit 永續":"Coinbase spot, Bybit perpetual","「真實」的數字來自幣安、Coinbase 與 Bybit。「模擬」由你瀏覽器裡的引擎算出，不是真實資產。":"Numbers marked Real come from Binance, Coinbase and Bybit. Numbers marked Simulated come from the engine in your browser and are not real assets.","圖表：TradingView Lightweight Charts™。行情：Binance、Coinbase、Bybit。":"Charts: TradingView Lightweight Charts™. Prices: Binance, Coinbase, Bybit.","近 {0} 天，每 {1} 小時一次，{2}":"Last {0} days, every {1}h, {2}","{0} 沒有插針復活，碰到止損就出場。":"{0} has no Wick Revive. Your stop closes the position.","成交參考價：幣安 {0}，{2} {1}，相差 {3}。":"Fill reference: Binance {0}, {2} {1}, {3} apart.","另計，每 {0} 小時":"Separate, every {0}h","{0} 沒有插針復活，目前只有 BTC、ETH 有":"{0} has no Wick Revive. Only BTC and ETH have it for now.","槓桿須為 1 至 {0} 倍":"Leverage must be 1x to {0}x","全部市場淨額合計":"Net positions in all markets combined"});
 // 中文標點自帶空隙，英文接在一起時要補空格。
 for (const k in D) if (/[。，：；？！、]$/.test(k)) D[k] += ' ';
 export default D;

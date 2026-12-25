@@ -1,8 +1,8 @@
 // stSBLP 質押（PRD 6.7）與代理資格（PRD 6.8）。只在模擬使用。
 // 質押的 SBLP 移進質押庫，總份數不變，所以質押與解除質押都不影響池子價格。
-import { M } from './msg.js?v=17';
-import { P } from './params.js?v=17';
-import { r6 } from './pricing.js?v=17';
+import { M } from './msg.js?v=18';
+import { P } from './params.js?v=18';
+import { r6 } from './pricing.js?v=18';
 
 const EPS = 1e-9, WEEK = 7 * P.DAY;
 export const STAKE = { cut: .006, week: WEEK, wait: 30 * P.DAY };

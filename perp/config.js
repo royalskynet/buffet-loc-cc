@@ -1,5 +1,5 @@
 // 重大數據時間來源（2026-12-24 讀取）：federalreserve.gov FOMC 行事曆（聲明為美東 14:00）、bls.gov/schedule/2027（美東 08:30）。
-import { M } from './core/msg.js?v=17';
+import { M } from './core/msg.js?v=18';
 export const INTENT_URL = 'https://buffet-perp-intent.vercel.app/api/intent';
 // 2027 年美國夏令時間：3/14 至 11/7
 const et = (d, h, m) => { const x = '2027-' + d, off = x >= '2027-03-14' && x < '2027-11-07' ? 4 : 5; return Date.parse(`${x}T00:00Z`) + ((h + off) * 60 + m) * 60_000; };
