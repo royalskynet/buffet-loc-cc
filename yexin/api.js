@@ -16,8 +16,8 @@
   const characters = [
     {
       key: 'lu_chengyuan',
-      art: { eyeX: 0.445, eyeY: 0.398, crown: 0, chin: 0.647, ar: 0.5625 },
-      stage: { eyeX: 0.525, eyeY: 0.326, crown: 0.200, chin: 0.404, ar: 0.5625 },
+      art: { eyeX: 0.272, eyeY: 0.262, crown: 0, chin: 0.469, ar: 0.5625 },
+      stage: { eyeX: 0.435, eyeY: 0.255, crown: 0.131, chin: 0.364, ar: 0.5625 },
       name: '陸承淵',
       age: 33,
       job: '陸氏集團執行長',
@@ -28,8 +28,8 @@
     },
     {
       key: 'jiang_yuan',
-      art: { eyeX: 0.703, eyeY: 0.206, crown: 0, chin: 0.415, ar: 0.5625 },
-      stage: { eyeX: 0.51, eyeY: 0.3, crown: 0.188, chin: 0.39, ar: 0.5625 },
+      art: { eyeX: 0.485, eyeY: 0.251, crown: 0.033, chin: 0.453, ar: 0.5625 },
+      stage: { eyeX: 0.453, eyeY: 0.183, crown: 0.049, chin: 0.297, ar: 0.5625 },
       name: '江予安',
       age: 28,
       job: '獸醫師',
@@ -52,8 +52,8 @@
     },
     {
       key: 'shen_yan',
-      art: { eyeX: 0.452, eyeY: 0.288, crown: 0.03, chin: 0.537, ar: 0.5625 },
-      stage: { eyeX: 0.52, eyeY: 0.173, crown: 0.048, chin: 0.293, ar: 0.5625 },
+      art: { eyeX: 0.353, eyeY: 0.278, crown: 0.01, chin: 0.518, ar: 0.5625 },
+      stage: { eyeX: 0.324, eyeY: 0.377, crown: 0.109, chin: 0.584, ar: 0.5625 },
       name: "沈硯",
       age: 32,
       job: "古籍修復師",
@@ -64,8 +64,8 @@
     },
     {
       key: 'han_su',
-      art: { eyeX: 0.767, eyeY: 0.424, crown: 0.06, chin: 0.655, ar: 0.5625 },
-      stage: { eyeX: 0.546, eyeY: 0.258, crown: 0.155, chin: 0.317, ar: 0.5625 },
+      art: { eyeX: 0.674, eyeY: 0.385, crown: 0.131, chin: 0.593, ar: 0.5625 },
+      stage: { eyeX: 0.35, eyeY: 0.36, crown: 0.12, chin: 0.513, ar: 0.5625 },
       name: "韓宿",
       age: 34,
       job: "雁迴驛驛丞，前起居郎",
@@ -76,8 +76,8 @@
     },
     {
       key: 'song_zhiwei',
-      art: { eyeX: 0.279, eyeY: 0.431, crown: 0.02, chin: 0.69, ar: 0.5625 },
-      stage: { eyeX: 0.528, eyeY: 0.334, crown: 0.175, chin: 0.437, ar: 0.5625 },
+      art: { eyeX: 0.414, eyeY: 0.32, crown: 0.066, chin: 0.551, ar: 0.5625 },
+      stage: { eyeX: 0.367, eyeY: 0.283, crown: 0.12, chin: 0.402, ar: 0.5625 },
       gender: '女性',
       name: "宋知微",
       age: 30,
