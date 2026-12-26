@@ -73,6 +73,7 @@
             today: today(),
             gender: options.gender(),
             facts: facts,
+            own: name === 'remember' ? load(key).own || [] : [],
             turns: turns.map((turn) => ({ role: turn.role, day: turn.day, text: turn.text.slice(0, 300) }))
           }),
           credentials: 'omit',
@@ -103,6 +104,9 @@
         const asked = data.facts.filter((fact) => fact.asked).map((fact) => fact.topic + fact.value);
         data.facts = result.facts.map((fact) => (asked.includes(fact.topic + fact.value)
           ? Object.assign({}, fact, { asked: true }) : fact));
+        if (Array.isArray(result.own)) {
+          data.own = result.own;
+        }
         data.factAt = loose[loose.length - 1].id;
         save(key, data);
       }
@@ -136,12 +140,24 @@
         return load(key).facts;
       },
 
+      // 角色講過自己的哪些事；只用來接續聊天，畫面上不顯示
+      own(key) {
+        return load(key).own || [];
+      },
+
+      lore(key) {
+        return load(key).lore;
+      },
+
       diary(key) {
         return load(key).diary.slice().reverse();
       },
 
-      add(key, playerText, characterText, asked) {
+      add(key, playerText, characterText, asked, lore) {
         const data = load(key);
+        if (lore) {
+          data.lore = lore;
+        }
         const day = today();
         data.turns.push({ id: data.last + 1, role: 'player', text: playerText, day: day },
           { id: data.last + 2, role: 'character', text: characterText, day: day });
