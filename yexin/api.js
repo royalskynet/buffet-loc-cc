@@ -293,7 +293,13 @@
   const NOTE_DAILY = '（今天的免費 AI 額度用完了，這則是預錄範例。）';
   const NOTE_BUSY = '（免費 AI 現在忙線，這則是預錄範例，稍等一下再試。）';
   const NOTE_DEVICE = '（妳今天的 30 則 AI 回覆用完了，這則是預錄範例，明天再來。）';
-  const aiTurns = {};
+  const memory = root.createYexinMemory({
+    url: AI_URL,
+    storage: () => root.localStorage,
+    fetch: (url, options) => root.fetch(url, options),
+    gender: () => root.api.playerGender(),
+    onDiary: (key) => root.api.onDiary && root.api.onDiary(key)
+  });
   let aiConsent = null;
   let aiAsking = null;
   let aiDay = { day: '', count: 0 };
@@ -309,6 +315,7 @@
     // 焦點放在標題，送出訊息的 Enter 才不會順手按下同意。
     dialog.innerHTML = '<h2 id="ai-consent-title" tabindex="-1" autofocus>開始聊天之前</h2>' +
       '<p>回覆由第三方免費 AI 產生。輸入的內容會送到對方伺服器，可能被留存或用來訓練模型。請不要填真實姓名、電話、地址等個人資料。</p>' +
+      '<p>對話與日記存在這個瀏覽器，我們的伺服器不留存。為了讓角色記得之前聊過的事，相關內容會隨之後的訊息再送出。可以在設定裡清除。</p>' +
       '<p>角色都是 AI，不是真人。限年滿 18 歲使用。</p>' +
       '<button type="button" data-ai="yes">我已滿 18 歲，開始聊天</button>' +
       '<button type="button" data-ai="no">只看預錄範例</button>';
@@ -385,9 +392,8 @@
     if (!takeQuota()) {
       return canned(forPlayer(NOTE_DEVICE));
     }
-    const turns = aiTurns[key] || (aiTurns[key] = []);
     const message = String(text).trim().slice(0, 500);
-    const history = [{ role: 'character', text: forPlayer(byKey[key].opening) }, ...turns.slice(-11)]
+    const history = [{ role: 'character', text: forPlayer(byKey[key].opening) }, ...memory.turns(key).slice(-11)]
       .map((turn) => ({ role: turn.role, text: turn.text.slice(0, 1500) }));
     const controller = new root.AbortController();
     const timer = root.setTimeout(() => controller.abort(), 45000);
@@ -395,13 +401,15 @@
       const response = await root.fetch(AI_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: key, text: message, history: history, gender: root.api.playerGender() }),
+        body: JSON.stringify({ key: key, text: message, history: history, gender: root.api.playerGender(),
+          facts: memory.facts(key), today: memory.today() }),
         credentials: 'omit',
         signal: controller.signal
       });
       const data = await response.json();
       if (response.status === 200 && typeof data.text === 'string' && data.text.trim()) {
-        turns.push({ role: 'player', text: message }, { role: 'character', text: data.text });
+        memory.add(key, message, data.text, data.asked);
+        memory.settle(key);
         return { text: data.text, cost: fakeNumbers.textCost };
       }
       return canned(response.status === 429 && data.code === 'daily' ? NOTE_DAILY : NOTE_BUSY);
@@ -638,8 +646,11 @@
       if (live()) {
         return request(path('history', key));
       }
+      // 上次聊完還沒整理的，回來時補上；只看預錄範例的人不會有存下的對話。
+      memory.settle(key);
       return respond([
-        { role: 'assistant', text: forPlayer(character.opening), kind: 'opening' }
+        { role: 'assistant', text: forPlayer(character.opening), kind: 'opening' },
+        ...memory.turns(key).map((turn) => ({ role: turn.role === 'player' ? 'player' : 'assistant', text: turn.text }))
       ], 20);
     },
 
@@ -694,14 +705,19 @@
       if (live()) {
         return request(path('diary', key));
       }
+      const dateText = (day) => Number(day.slice(5, 7)) + ' 月 ' + Number(day.slice(8)) + ' 日';
+      const pages = memory.diary(key);
       return respond({
-        notice: forPlayer('妳有一則對方的上鎖日記'),
+        notice: pages.length ? '最近一篇寫於 ' + dateText(pages[0].day) : forPlayer('下一頁還空著，等妳多聊一會兒'),
         entries: [
-          { id: key + '-d1', locked: true, condition: '好感達到熟識後解鎖' },
-          { id: key + '-d2', locked: true, condition: '完成一次免費修復後解鎖' },
+          ...pages.map((page) => ({ id: key + '-p' + page.id, locked: false, title: dateText(page.day), text: page.text })),
           { id: key + '-d3', locked: false, title: '第一次見面', text: gender === '男性' ? DEMO_DIARY[key].replace(/她/g, '他') : DEMO_DIARY[key] }
         ]
       }, 20);
+    },
+
+    forgetAll() {
+      memory.clear();
     },
 
     memory(key) {
