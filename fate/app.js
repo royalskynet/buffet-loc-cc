@@ -1,0 +1,847 @@
+const host = location.hostname;
+const API = host === 'buffet.loc.cc' || host === 'www.buffet.loc.cc'
+  ? 'https://fate-relay.royalskynet.workers.dev'
+  : '';
+
+const app = document.getElementById('app');
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = (v, fallback = 0) => Number.isFinite(Number(v)) ? Number(v) : fallback;
+
+const state = {
+  player: null,
+  code: localStorage.getItem('fate:code') || '',
+  worlds: [],
+  cards: [],
+  stats: null,
+  view: null,
+  route: { name: 'board', id: null },
+  mode: 'action',
+  drafts: { action: '', world: '' },
+  error: '',
+  boardError: '',
+  help: false,
+  showCreate: false,
+  selectedWorld: 'dnd',
+  threadForm: { title: '', customName: '', customTone: '', customLore: '', customOpening: '' },
+  creating: false,
+  charForm: { name: '', job: '', background: '', race: '', law: '0', moral: '0' },
+  panel: null,
+  sending: false,
+  restoreCode: '',
+  notice: ''
+};
+
+let pollTimer = 0;
+let polling = false;
+
+async function api(path, options = {}) {
+  const headers = { 'content-type': 'application/json' };
+  if (state.code) headers['x-player'] = state.code;
+  const res = await fetch(API + path, {
+    method: options.method || 'GET',
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body)
+  });
+  let data = null;
+  try { data = await res.json(); } catch { data = null; }
+  if (!res.ok) {
+    const info = data && data.error ? data.error : { message: '連線不穩，請稍後再試。' };
+    const err = new Error(info.message || '連線不穩，請稍後再試。');
+    err.info = info;
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+async function ensurePlayer() {
+  if (state.code) {
+    state.player = { code: state.code, name: '' };
+    // 取回暱稱；失敗就沿用代碼，不丟掉身分。
+    try { state.player = (await api('/api/player', { method: 'POST', body: { code: state.code } })).player; } catch { /* 之後的請求會顯示錯誤 */ }
+    return;
+  }
+  const data = await api('/api/player', { method: 'POST', body: {} });
+  state.player = data.player;
+  state.code = data.player.code;
+  localStorage.setItem('fate:code', state.code);
+}
+
+async function loadWorlds() {
+  const data = await api('/api/worlds');
+  state.worlds = data.worlds || [];
+  if (!state.worlds.some((w) => w.key === state.selectedWorld)) state.selectedWorld = state.worlds[0]?.key || 'dnd';
+}
+
+async function loadBoard() {
+  const data = await api('/api/threads?sort=hot');
+  state.cards = data.threads || [];
+  state.stats = data.stats || null;
+}
+
+async function loadThread(id) {
+  const data = await api(`/api/threads/${encodeURIComponent(id)}`);
+  state.view = data.thread;
+}
+
+function currentWorld() {
+  const key = state.view?.world || state.selectedWorld;
+  return state.worlds.find((w) => w.key === key) || null;
+}
+
+function mineChar() {
+  const id = state.view?.mine?.characterId;
+  return state.view?.characters?.find((c) => c.id === id) || null;
+}
+
+function alignName(a) {
+  const law = num(a?.law);
+  const moral = num(a?.moral);
+  if (law === 0 && moral === 0) return '絕對中立';
+  const l = law === 1 ? '守序' : law === -1 ? '混亂' : '中立';
+  const m = moral === 1 ? '善良' : moral === -1 ? '邪惡' : '中立';
+  return l + m;
+}
+
+function fmtTime(at) {
+  if (!at) return '';
+  try { return new Date(at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+  catch { return ''; }
+}
+
+function verdictText(v) {
+  return { accept: '接受', partial: '部分接受', twist: '扭曲接受', reject: '拒絕' }[v] || v || '裁決';
+}
+
+function processingTurns() {
+  return !!state.view?.turns?.some((t) => t.status === 'judging' || t.status === 'narrating');
+}
+
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  if (document.hidden || state.route.name !== 'thread' || !state.view?.id) return;
+  pollTimer = setTimeout(pollThread, processingTurns() ? 2000 : 6000);
+}
+
+async function pollThread() {
+  if (polling || document.hidden || state.route.name !== 'thread' || !state.view?.id) return;
+  polling = true;
+  try {
+    const data = await api(`/api/threads/${encodeURIComponent(state.view.id)}?rev=${encodeURIComponent(state.view.rev ?? 0)}`);
+    if (!data.unchanged && data.thread) {
+      state.view = data.thread;
+      render();
+    } else if (data.unchanged && state.view) {
+      state.view.watching = data.watching ?? state.view.watching;
+    }
+  } catch {
+    // 輪詢失敗不覆蓋使用者正在輸入的內容。
+  } finally {
+    polling = false;
+    schedulePoll();
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearTimeout(pollTimer);
+  else {
+    pollThread();
+    schedulePoll();
+  }
+});
+
+function render() {
+  const wasNearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 80;
+  const oldScroll = window.scrollY;
+  const content = state.route.name === 'thread' ? threadPage() : boardPage();
+  app.innerHTML = content + helpOverlay() + characterModal();
+  if (state.route.name === 'thread') {
+    const last = state.view?.turns?.at(-1);
+    const sig = last ? `${state.view.id}:${last.id}:${last.status}:${last.rolls?.length || 0}` : '';
+    const changed = sig !== state.lastSig;
+    const entering = changed && !String(state.lastSig || '').startsWith(`${state.view?.id}:`);
+    state.lastSig = sig;
+    const follow = last && changed && (entering ? state.view.turns.length > 1 : state.follow || wasNearBottom);
+    if (last && (last.status === 'done' || last.status === 'failed') && !state.sending) state.follow = false;
+    requestAnimationFrame(() => {
+      const el = follow && app.querySelector('.story-flow > .turn:last-of-type');
+      if (el) el.scrollIntoView({ block: 'start' });
+      else window.scrollTo(0, oldScroll);
+    });
+  }
+}
+
+function boardPage() {
+  const cards = state.cards.map((c) => `
+    <article class="thread-card" data-testid="thread-card" data-action="open-thread" data-id="${esc(c.id)}" role="button" tabindex="0">
+      <h3>${esc(c.title)}</h3>
+      <p>${esc(c.pitch)}</p>
+      <div class="card-meta">
+        <span>${esc(c.worldName)}</span><span>團主 ${esc(c.owner)}</span><span>${esc(c.status === 'ended' ? '已完結' : '進行中')}</span>
+        <span>${c.open ? '開放加入' : '限角色發言'}</span><span>圍觀 ${num(c.watching)}</span><span>${num(c.players)} 人</span>
+      </div>
+      <div class="card-actions">
+        <span class="hint">${num(c.turns)} 回合・${esc(fmtTime(c.updatedAt))}</span>
+        <button type="button" class="like-button${c.liked ? ' liked' : ''}" data-testid="like" data-action="like" data-id="${esc(c.id)}">喜歡 ${num(c.likes)}</button>
+      </div>
+    </article>`).join('');
+  return `
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="seal">命</div>
+        <h1 class="brand">命運接龍</h1>
+        <span class="spacer"></span>
+        <button type="button" data-action="help" data-testid="help">怎麼玩</button>
+      </header>
+      <section class="hero">
+        <div class="hero-row">
+          <div style="flex:1;min-width:0">
+            <h1>夜裡的木桌，攤開一頁共同的劇本。</h1>
+            <p>挑一團加入，或自己開一桌。你寫下行動，模型說故事，伺服器負責骰子、數值與裁決。</p>
+          </div>
+        </div>
+      </section>
+      <section class="player-strip">
+        <span>玩家代碼</span>
+        <code data-testid="player-code">${esc(state.code)}</code>
+        <span class="hint">換裝置時可用它還原</span>
+        <input data-testid="restore-code" data-field="restoreCode" value="${esc(state.restoreCode)}" maxlength="10" placeholder="輸入代碼" aria-label="還原玩家代碼">
+        <button type="button" data-action="restore">還原</button>
+        <input data-testid="nickname" data-field="nickname" value="${esc(state.nickname ?? state.player?.name ?? '')}" maxlength="16" placeholder="你的暱稱" aria-label="暱稱">
+        <button type="button" data-action="rename" data-testid="rename">改暱稱</button>
+      </section>
+      ${state.boardError ? `<div class="error-box" data-testid="error">${esc(state.boardError)}</div>` : ''}
+      ${state.notice ? `<div class="notice-strip">${esc(state.notice)}</div>` : ''}
+      <div class="stats-strip">
+        <span>已完成回合 ${num(state.stats?.free)}</span>
+        <span>失敗可重送 ${num(state.stats?.failed)}</span>
+      </div>
+      <div class="board-head">
+        <h2>招募板</h2>
+        <button type="button" data-action="create-thread" data-testid="create-thread">開團</button>
+      </div>
+      ${state.showCreate ? createPanel() : ''}
+      <section class="thread-list">${cards || '<div class="paper-panel empty-note">現在還沒有團，點「開團」寫下第一頁。</div>'}</section>
+    </div>`;
+}
+
+function createPanel() {
+  const ws = state.worlds.map((w) => `
+    <button type="button" class="world-choice${state.selectedWorld === w.key ? ' selected' : ''}" data-action="select-world" data-key="${esc(w.key)}" data-testid="world-${esc(w.key)}">
+      <strong>${esc(w.name)}</strong>
+      <small>${esc(w.pitch)}</small>
+    </button>`).join('');
+  const custom = state.selectedWorld === 'custom' ? `
+    <label>世界名稱<input data-thread-field="customName" value="${esc(state.threadForm.customName)}" maxlength="600" placeholder="例如：蒸氣古城"></label>
+    <label>基調<input data-thread-field="customTone" value="${esc(state.threadForm.customTone)}" maxlength="600" placeholder="例如：黑色幽默、雨、齒輪"></label>
+    <label>世界背景<textarea data-thread-field="customLore" maxlength="600">${esc(state.threadForm.customLore)}</textarea></label>
+    <label>開場<textarea data-thread-field="customOpening" maxlength="600">${esc(state.threadForm.customOpening)}</textarea></label>` : '';
+  return `
+    <section class="create-panel">
+      <h2>開一桌新團</h2>
+      <div class="form-grid">
+        <label>團名（可留空）<input data-thread-field="title" value="${esc(state.threadForm.title)}" maxlength="40" placeholder="給這段命運一個名字"></label>
+        <div>
+          <div class="section-title on-paper">選世界</div>
+          <div class="world-grid">${ws}</div>
+        </div>
+        ${custom}
+        <button type="button" data-action="submit-thread" data-testid="submit-thread">開團</button>
+      </div>
+    </section>`;
+}
+
+function threadPage() {
+  const v = state.view;
+  if (!v) {
+    return `<div class="app-shell thread-shell"><header class="topbar"><button type="button" data-action="back">返回</button><h1 class="brand">命運接龍</h1></header><main class="loading-page">正在翻開劇本……</main></div>`;
+  }
+  const turns = (v.turns || []).map(renderTurn).join('');
+  return `
+    <div class="app-shell thread-shell">
+      <header class="topbar">
+        <button type="button" data-action="back">返回</button>
+        <h1 class="brand">命運接龍</h1>
+        <span class="spacer"></span>
+        <button type="button" data-action="share">分享</button>
+      </header>
+      <section class="thread-head">
+        <h1>${esc(v.title)}</h1>
+        <div class="thread-meta">
+          <span>${esc(v.worldName)}</span>
+          <span>${esc(v.state?.location || '未知地點')}</span>
+          <span>${esc(v.state?.time || '時間未定')}</span>
+          <span>圍觀 ${num(v.watching)}</span>
+          <span>${num(v.players)} 名玩家</span>
+          <span>每分鐘剩 ${num(v.limits?.minute)} 次</span>
+        </div>
+      </section>
+      <main class="story-flow">${turns || '<div class="turn"><div class="narrative">劇本還在等第一行字。</div></div>'}</main>
+      ${composer(v)}
+      ${drawer()}
+    </div>`;
+}
+
+function renderTurn(t) {
+  const cls = t.type === 'world' ? ' world-turn' : '';
+  const failed = t.status === 'failed' ? ' failed-turn' : '';
+  const who = t.type === 'opening' ? '開場' : t.type === 'system' ? '系統' : esc(t.by || '旅人');
+  const typeName = t.type === 'world' ? '世界指令' : t.type === 'action' ? '角色行動' : '';
+  const original = t.text && ['action', 'world'].includes(t.type) ? `<div class="turn-text">${esc(t.text)}</div>` : '';
+  const status = t.status === 'judging' ? '<div class="status-line">判定中，骰子正在桌上轉……</div>' : t.status === 'narrating' ? '<div class="status-line">結果已定，說書人正在落筆……</div>' : '';
+  const failure = t.status === 'failed' ? `<div class="failed-note">這回合沒有跑完，數值沒有改變。</div><button type="button" data-action="resend" data-type="${esc(t.type)}" data-text="${esc(t.text)}">再送一次</button>` : '';
+  const narrative = t.narrative ? `<div class="narrative">${esc(t.narrative)}</div>` : '';
+  const rolls = (t.rolls || []).map(renderRoll).join('');
+  const verdict = t.verdict ? `<div><span class="verdict-badge verdict-${esc(t.verdict.result)}" data-testid="verdict">${esc(verdictText(t.verdict.result))}</span><div class="verdict-reason">${esc(t.verdict.reason)}</div></div>` : '';
+  const notices = (t.notices || []).map((n) => `<div class="notice${n.kind === 'align' ? ' notice-align' : ''}"${n.kind === 'align' ? ' data-testid="notice-align"' : ''}>${esc(n.text)}</div>`).join('');
+  return `
+    <article class="turn${cls}${failed}">
+      <div class="turn-by"><strong>${who}</strong>${t.type === 'action' && pcName(t) ? `<span>${esc(pcName(t))}</span>` : ''}${typeName ? `<span>${typeName}</span>` : ''}<span>${esc(fmtTime(t.at))}</span></div>
+      ${original}${status}${failure}${rolls}${verdict}${narrative}${notices ? `<div class="notice-list">${notices}</div>` : ''}
+    </article>`;
+}
+
+function renderRoll(r) {
+  const coc = r.die === 'd100';
+  const dice = (r.dice || []).map((d) => `<span class="die${d === r.used && (r.dice || []).filter((x) => x === d).length === 1 ? '' : d === r.used ? '' : ' unused'}">${num(d)}</span>`).join('');
+  const parts = (r.parts || []).map((p) => `<li>${esc(p.name)} ${num(p.value) >= 0 ? '+' : ''}${num(p.value)}</li>`).join('');
+  const compare = coc
+    ? `擲出 ${num(r.used)} ≤ 目標值 ${num(r.dc)}`
+    : `總和 ${num(r.total)} 對 DC ${num(r.dc)}`;
+  const adv = r.adv === 'adv' ? '優勢' : r.adv === 'dis' ? '劣勢' : '';
+  const crit = r.crit === 'hit' ? '・暴擊' : r.crit === 'miss' ? '・大失敗' : '';
+  return `
+    <section class="roll" data-testid="roll">
+      <div class="roll-main">
+        <div class="roll-big">${num(r.used)}</div>
+        <div>
+          <div class="roll-label">${esc(r.actor)}：${esc(r.label)}${adv ? `（${adv}）` : ''}${crit}</div>
+          <div>${compare}</div>
+          ${r.reason ? `<div>${esc(r.reason)}</div>` : ''}
+          ${r.damage ? `<div>傷害 ${num(r.damage)}</div>` : ''}
+          ${r.inspired ? `<div>靈感重擲已使用</div>` : ''}
+        </div>
+      </div>
+      <div class="roll-dice">${dice}</div>
+      <ul class="roll-parts">${parts}</ul>
+      <div class="roll-total"><span>加值 ${num(r.bonus) >= 0 ? '+' : ''}${num(r.bonus)}</span><span>${compare}</span><span class="${r.success ? 'result-success' : 'result-fail'}">${r.success ? '成功' : '失敗'}</span></div>
+    </section>`;
+}
+
+function dock() {
+  return `
+    <nav class="dock" aria-label="角色與世界面板">
+      <button type="button" data-action="open-character" data-testid="open-character">角色</button>
+      <button type="button" data-action="open-align" data-testid="open-align">九宮</button>
+      <button type="button" data-action="open-world">世界</button>
+      <button type="button" data-action="open-shop">商店</button>
+    </nav>`;
+}
+
+function pcName(t) {
+  return state.view?.characters?.find((c) => c.id === t.characterId)?.name || '';
+}
+
+function helpers(v, ch) {
+  const out = [];
+  const c = v?.state?.combat;
+  if (c) {
+    const now = c.order?.[c.idx];
+    const foes = (c.foes || []).filter((f) => f.hp > 0).map((f) => `${esc(f.name)} ${num(f.hp)}/${num(f.maxHp)}`).join('、');
+    out.push(`<div class="fight-line"><strong>第 ${num(c.round)} 輪，輪到${esc(now?.name || '下一位')}</strong><span>${foes}</span></div>`);
+    if (now?.side === 'pc' && now.id !== ch?.id) out.push(`<button type="button" data-action="quick" data-op="skip">${esc(now.name)} 沒回應，跳過</button>`);
+  }
+  if (ch?.status === 'alive') {
+    (v?.characters || []).filter((x) => x.status === 'down' && x.id !== ch.id).forEach((x) => out.push(`<button type="button" data-action="quick" data-op="aid" data-target="${esc(x.id)}">救援 ${esc(x.name)}</button>`));
+    if (state.mode === 'action' && num(ch.inspiration) > 0) out.push(`<label class="inspire"><input type="checkbox" data-inspire ${state.inspire ? 'checked' : ''}> 失敗時用靈感重擲（剩 ${num(ch.inspiration)}）</label>`);
+  }
+  return out.length ? `<div class="helpers">${out.join('')}</div>` : '';
+}
+
+function composer(v) {
+  const ch = mineChar();
+  const actionNeedsChar = state.mode === 'action' && !ch;
+  const down = ch && ch.status === 'down';
+  const draft = state.drafts[state.mode] || '';
+  const explanation = state.mode === 'action'
+    ? '角色行動：寫你的角色想做什麼，伺服器會判定、擲骰並改變數值。'
+    : '世界指令：寫你提議的世界變化；GM 可接受、部分接受、扭曲接受或拒絕。';
+  let body = '';
+  if (actionNeedsChar) {
+    body = `<div class="create-entry"><p>你還沒有角色。創角後才能送出行動；世界指令與圍觀不受影響。</p><button type="button" data-action="create-character" data-testid="create-character">創角</button></div>`;
+  } else if (down && state.mode === 'action') {
+    body = `<div class="create-entry"><p>${esc(ch.name)} 倒下了，現在只能進行死亡豁免。</p><button type="button" data-action="quick" data-op="death">死亡豁免</button></div>`;
+  } else {
+    body = `<div class="input-row"><textarea data-testid="turn-input" maxlength="300" placeholder="${state.mode === 'action' ? '寫下角色下一步……' : '向世界提出一個改變……'}" aria-label="回合輸入">${esc(draft)}</textarea><button type="button" data-action="send" data-testid="send" ${state.sending ? 'disabled' : ''}>送出</button></div>`;
+  }
+  return `
+    <footer class="composer">
+      <div class="composer-inner">
+        ${dock()}
+        <div class="mode-tabs">
+          <button type="button" class="mode-tab${state.mode === 'action' ? ' active' : ''}" data-action="mode-action" data-testid="mode-action">角色行動</button>
+          <button type="button" class="mode-tab${state.mode === 'world' ? ' active' : ''}" data-action="mode-world" data-testid="mode-world">世界指令</button>
+        </div>
+        ${helpers(v, ch) || `<div class="mode-help">${explanation}</div>`}
+        ${state.error ? `<div class="error-box" data-testid="error">${esc(state.error)}</div>` : ''}
+        ${body}
+      </div>
+    </footer>`;
+}
+
+function drawer() {
+  if (!state.panel) return '';
+  const titles = { character: '角色卡', align: '陣營九宮格', world: '世界狀態', shop: '商店' };
+  const content = state.panel === 'character' ? characterPanel() : state.panel === 'align' ? alignPanel() : state.panel === 'world' ? worldPanel() : shopPanel();
+  return `
+    <div class="scrim" data-action="close-panel"></div>
+    <aside class="drawer" role="dialog" aria-modal="true">
+      <div class="drawer-head"><h2>${titles[state.panel] || '面板'}</h2><button type="button" data-action="close-panel">關閉</button></div>
+      ${state.error ? `<div class="paper-box drawer-error">${esc(state.error)}</div>` : ''}
+      ${content}
+    </aside>`;
+}
+
+function bar(now, max, good = false) {
+  const pct = max > 0 ? Math.max(0, Math.min(100, Math.round(num(now) / num(max) * 100))) : 0;
+  return `<div class="bar${good ? ' good' : ''}"><span style="width:${pct}%"></span></div>`;
+}
+
+function characterPanel() {
+  const all = state.view?.characters || [];
+  const ch = all.find((c) => c.id === state.viewChar) || mineChar() || all[0];
+  const own = ch && ch.id === mineChar()?.id;
+  const tabs = all.length > 1 ? `<div class="quick-row">${all.map((c) => `<button type="button" data-action="view-char" data-id="${esc(c.id)}" ${c.id === ch.id ? 'disabled' : ''}>${esc(c.name)}</button>`).join('')}</div>` : '';
+  if (!ch) return `<div class="paper-box empty-note">你還沒有角色。</div><button type="button" data-action="create-character" data-testid="create-character">創角</button>`;
+  const world = currentWorld();
+  const attrs = Object.entries(ch.attrs || {}).map(([key, value]) => {
+    const label = world?.attrs?.find((a) => a.key === key)?.name || key;
+    return `<div class="attr-cell"><strong>${esc(label)}</strong><br>${num(value)}</div>`;
+  }).join('');
+  const skillNames = Object.entries(ch.skills || {}).map(([key, value]) => {
+    const s = world?.skills?.find((x) => x.key === key);
+    return `${esc(s?.name || key)} ${typeof value === 'number' ? num(value) : ''}`;
+  }).join('、');
+  const slots = Array.from({ length: Math.max(0, num(ch.slots?.max)) }, (_, i) => `<span class="slot${i < num(ch.slots?.now) ? ' full' : ''}"></span>`).join('');
+  const items = (ch.items || []).map((it) => `<div class="stat-line"><span>${esc(it.name)} × ${num(it.qty, 1)}</span><span${own ? '' : ' hidden'}><button type="button" data-action="quick" data-op="use" data-item="${esc(it.name)}">使用</button> <button type="button" data-action="quick" data-op="sell" data-item="${esc(it.name)}">賣出</button></span></div>`).join('');
+  const combat = combatPanel();
+  return `
+    ${tabs}<section class="paper-box">
+      <h3>${esc(ch.name)}</h3>
+      <p>${esc(ch.race || '')}${ch.race ? '・' : ''}${esc(ch.job)}</p>
+      <p>${esc(ch.background)}</p>
+      <div class="stat-line"><span>陣營</span><strong>${esc(alignName(ch.align))}</strong></div>
+      <div class="stat-line"><span>總能力固定</span><strong>${num(ch.budget?.attrs)}</strong></div>
+      <div class="stat-line"><span>等級</span><strong>${num(ch.level)}</strong></div>
+      <div class="stat-line"><span>XP</span><strong>${num(ch.xp)} / ${num(ch.xpNext)}</strong></div>${bar(ch.xp, ch.xpNext, true)}
+      <div class="stat-line"><span>HP</span><strong>${num(ch.hp)} / ${num(ch.maxHp)}</strong></div>${bar(ch.hp, ch.maxHp)}
+      ${ch.san !== null && ch.san !== undefined ? `<div class="stat-line"><span>SAN</span><strong>${num(ch.san)} / ${num(ch.maxSan)}</strong></div>${bar(ch.san, ch.maxSan, true)}` : ''}
+      <div class="stat-line"><span>AC</span><strong>${num(ch.ac)}</strong></div>
+      <div class="stat-line"><span>法術位</span><strong>${num(ch.slots?.now)} / ${num(ch.slots?.max)}</strong></div><div class="slot-grid">${slots || '<span class="empty-note">無法術位</span>'}</div>
+    </section>
+    ${combat}
+    <section class="paper-box"><h3>屬性</h3><div class="attr-grid">${attrs}</div><p><strong>技能：</strong>${skillNames || '無'}</p></section>
+    <section class="paper-box"><h3>攻擊與裝備</h3><p>${esc(ch.attack?.name)}，命中 ${num(ch.attack?.bonus) >= 0 ? '+' : ''}${num(ch.attack?.bonus)}，傷害 ${esc(ch.attack?.damage)}</p><p>金幣 ${num(ch.gold)}・靈感 ${num(ch.inspiration)}</p>${items || '<p class="empty-note">背包空空。</p>'}</section>
+    <section class="paper-box"><h3>狀態與特性</h3><p><strong>狀態：</strong>${(ch.conditions || []).map(esc).join('、') || '無'}</p><p><strong>特性：</strong>${(ch.features || []).map(esc).join('、') || '無'}</p><p><strong>生死：</strong>${{ alive: '活著', down: '倒地', dead: '死亡', insane: '永久瘋狂' }[ch.status] || ''}${ch.afterlife ? `（${esc(ch.afterlife)}）` : ''}</p></section>
+    ${own ? '<div class="quick-row"><button type="button" data-action="quick" data-op="short">短休</button><button type="button" data-action="quick" data-op="long">長休</button></div>' : ''}`;
+}
+
+function combatPanel() {
+  const c = state.view?.state?.combat;
+  if (!c) return '';
+  const order = (c.order || []).map((o, i) => `<div class="stat-line"><span>${i + 1}. ${esc(o.name)}${o.side === 'foe' ? '（敵）' : ''}</span><strong>${num(o.init)}</strong></div>`).join('');
+  const foes = (c.foes || []).map((f) => `<div class="stat-line"><span>${esc(f.name)}</span><strong>${num(f.hp)} / ${num(f.maxHp)}</strong></div>${bar(f.hp, f.maxHp)}`).join('');
+  return `<section class="paper-box combat-box"><h3>戰鬥：第 ${num(c.round)} 輪</h3><h4>先攻順序</h4>${order}<h4>敵人 HP</h4>${foes}</section>`;
+}
+
+function alignPanel() {
+  const chars = state.view?.characters || [];
+  const rows = [1, 0, -1];
+  const cols = [1, 0, -1];
+  const cells = [];
+  for (const moral of rows) {
+    for (const law of cols) {
+      const here = chars.filter((c) => num(c.align?.law) === law && num(c.align?.moral) === moral);
+      cells.push(`<div class="align-cell${here.length ? ' occupied' : ''}"><strong>${esc(alignName({ law, moral }))}</strong><span class="align-names">${here.map((c) => esc(c.name)).join('、')}</span></div>`);
+    }
+  }
+  const log = (state.view?.alignLog || []).map((x) => `<div class="paper-box"><strong>${esc(x.name)}</strong>：${esc(x.from)} → ${esc(x.to)}<br><span>${esc(x.reason)}</span><br><small>${esc(fmtTime(x.at))}</small></div>`).join('');
+  return `<div class="align-grid" data-testid="align-grid">${cells.join('')}</div><h3>變化軌跡</h3>${log || '<div class="paper-box empty-note">尚未有陣營變化。</div>'}`;
+}
+
+function worldPanel() {
+  const s = state.view?.state || {};
+  const npcs = (s.npcs || []).map((n) => `<div class="stat-line"><span>${esc(n.name)}</span><strong>${num(n.attitude)}</strong></div><p>${esc(n.note)}</p>`).join('');
+  const factions = (s.factions || []).map((f) => `<div class="stat-line"><span>${esc(f.name)}</span><strong>${num(f.score) >= 0 ? '+' : ''}${num(f.score)}</strong></div>`).join('');
+  const hooks = (s.hooks || []).map((h) => `<div class="stat-line"><span>${esc(h.text)}</span><strong>${h.done ? '已了' : '未了'}</strong></div>`).join('');
+  return `
+    <section class="paper-box"><div class="stat-line"><span>地點</span><strong>${esc(s.location)}</strong></div><div class="stat-line"><span>時間</span><strong>${esc(s.time)}</strong></div></section>
+    ${combatPanel()}
+    <section class="paper-box"><h3>人物</h3>${npcs || '<p class="empty-note">尚未出現重要人物。</p>'}</section>
+    <section class="paper-box"><h3>陣營勢力</h3>${factions || '<p class="empty-note">尚無勢力消長。</p>'}</section>
+    <section class="paper-box"><h3>伏筆</h3>${hooks || '<p class="empty-note">桌上還沒有伏筆。</p>'}</section>
+    ${managePanel()}`;
+}
+
+function shopPanel() {
+  const w = currentWorld();
+  const shop = (w?.shop || []).map((it) => `<div class="paper-box"><div class="stat-line"><strong>${esc(it.name)}</strong><span>${num(it.price)} ${esc(w.currency || '金幣')}</span></div><p>${esc(it.desc)}</p><button type="button" data-action="quick" data-op="buy" data-item="${esc(it.name)}">購買</button></div>`).join('');
+  return shop || '<div class="paper-box empty-note">這個世界沒有商店清單。</div>';
+}
+
+function helpOverlay() {
+  if (!state.help) return '';
+  return `
+    <div class="help-overlay">
+      <article class="help-paper">
+        <button type="button" data-action="close-help">關閉</button>
+        <h1>怎麼玩</h1>
+        <h2>開團</h2>
+        <p>在招募板點「開團」，選一個世界就能開始。把團頁網址分享給朋友，大家都能圍觀或加入。</p>
+        <h2>創角</h2>
+        <p>填角色名、職業，再用一句話寫背景。職業與背景只要一句話即可；總能力點數固定，系統會依規則配好，而且創角一次定案，送出後不能反覆重捏。</p>
+        <h2>兩種輸入</h2>
+        <p>「角色行動」是你的角色實際做一件事，可能擲骰、扣血、拿經驗或進入戰鬥。「世界指令」是向 GM 提議世界怎麼變，可能被接受、部分接受、扭曲接受或拒絕，不會直接改你的角色數值。</p>
+        <h2>陣營</h2>
+        <p>角色放在守序到混亂、善良到邪惡的九宮格裡。行為會讓陣營慢慢移動，九宮格下面會留下每次變化的理由。</p>
+        <h2>節流</h2>
+        <p>為了讓免費模型撐住，每位玩家每分鐘最多 3 次、每小時最多 40 次模型操作；創角也算在內。被限制時等倒數結束再送。</p>
+        <h2>玩家代碼與還原</h2>
+        <p>第一次進來會自動發給你一組玩家代碼，存在這台裝置上。換手機或清除資料後，在首頁輸入代碼就能還原身分。請自己收好，不要公開貼出。</p>
+        <h2>隱私提醒</h2>
+        <p>故事由第三方免費 AI 產生，你送出的行動、世界指令與角色描述會送到對方伺服器。不要填真實姓名、電話、地址、帳號、密碼，也不要填任何真實個資。</p>
+      </article>
+    </div>`;
+}
+
+function characterModal() {
+  if (!state.creating) return '';
+  const w = currentWorld();
+  const races = (w?.races || []).map((r) => `<option value="${esc(r.name)}"${state.charForm.race === r.name ? ' selected' : ''}>${esc(r.name)}${r.trait ? `（${esc(r.trait)}）` : ''}</option>`).join('');
+  const archetypes = (w?.archetypes || []).map((a) => `${esc(a.job)}：${esc(a.background)}`).join('；');
+  return `
+    <div class="modal">
+      <section class="modal-card">
+        <h2>創角</h2>
+        <p class="empty-note">職業與背景各一句話就夠。總能力固定，角色送出後一次定案。${archetypes ? `參考：${archetypes}` : ''}</p>
+        <div class="form-grid">
+          <label>角色名<input data-testid="char-name" data-char-field="name" value="${esc(state.charForm.name)}" maxlength="16"></label>
+          <label>職業<input data-testid="char-job" data-char-field="job" value="${esc(state.charForm.job)}" maxlength="30" placeholder="例如：聖騎士"></label>
+          <label>背景一句話<textarea data-testid="char-background" data-char-field="background" maxlength="120" placeholder="例如：失去教團後四處流浪">${esc(state.charForm.background)}</textarea></label>
+          <div class="two-col">
+            <label>種族<select data-char-field="race"><option value="">由規則決定</option>${races}</select></label>
+            <label>守序／混亂<select data-char-field="law"><option value="1"${state.charForm.law === '1' ? ' selected' : ''}>守序</option><option value="0"${state.charForm.law === '0' ? ' selected' : ''}>中立</option><option value="-1"${state.charForm.law === '-1' ? ' selected' : ''}>混亂</option></select></label>
+          </div>
+          <label>善良／邪惡<select data-char-field="moral"><option value="1"${state.charForm.moral === '1' ? ' selected' : ''}>善良</option><option value="0"${state.charForm.moral === '0' ? ' selected' : ''}>中立</option><option value="-1"${state.charForm.moral === '-1' ? ' selected' : ''}>邪惡</option></select></label>
+          ${state.error ? `<div class="error-box" data-testid="error">${esc(state.error)}</div>` : ''}
+          <div class="two-col"><button type="button" data-action="close-character">取消</button><button type="button" data-action="submit-character" data-testid="submit-character">送出創角</button></div>
+        </div>
+      </section>
+    </div>`;
+}
+
+async function route() {
+  clearTimeout(pollTimer);
+  const m = location.hash.match(/^#\/t\/([^/?#]+)/);
+  state.panel = null;
+  state.help = false;
+  state.creating = false;
+  state.showCreate = false;
+  state.error = '';
+  state.boardError = '';
+  try {
+    if (m) {
+      const id = decodeURIComponent(m[1]);
+      state.route = { name: 'thread', id };
+      state.view = null;
+      render();
+      await loadThread(id);
+    } else {
+      state.route = { name: 'board', id: null };
+      state.view = null;
+      await loadBoard();
+    }
+  } catch (e) {
+    if (state.route.name === 'thread') state.error = e.message;
+    else state.boardError = e.message;
+  }
+  render();
+  schedulePoll();
+}
+
+async function createThread() {
+  const world = state.selectedWorld;
+  const body = { world, open: true };
+  if (state.threadForm.title.trim()) body.title = state.threadForm.title.trim();
+  if (world === 'custom') {
+    body.custom = {
+      name: state.threadForm.customName.trim(),
+      tone: state.threadForm.customTone.trim(),
+      lore: state.threadForm.customLore.trim(),
+      opening: state.threadForm.customOpening.trim()
+    };
+  }
+  state.boardError = '';
+  try {
+    const data = await api('/api/threads', { method: 'POST', body });
+    state.view = data.thread;
+    location.hash = `#/t/${encodeURIComponent(data.thread.id)}`;
+    if (!location.hash.includes(data.thread.id)) render();
+  } catch (e) {
+    state.boardError = e.message;
+    render();
+  }
+}
+
+async function submitCharacter() {
+  if (!state.view?.id) return;
+  const body = {
+    name: state.charForm.name.trim(),
+    job: state.charForm.job.trim(),
+    background: state.charForm.background.trim(),
+    align: { law: num(state.charForm.law), moral: num(state.charForm.moral) }
+  };
+  if (state.charForm.race) body.race = state.charForm.race;
+  if (!body.name || !body.job || !body.background) {
+    state.error = '角色名、職業與背景都要填。';
+    render();
+    return;
+  }
+  state.error = '';
+  try {
+    const data = await api(`/api/threads/${encodeURIComponent(state.view.id)}/characters`, { method: 'POST', body });
+    state.view = data.thread;
+    state.creating = false;
+    render();
+    schedulePoll();
+  } catch (e) {
+    state.error = e.message;
+    render();
+  }
+}
+
+async function sendTurn(textOverride = null, typeOverride = null) {
+  if (!state.view?.id) return;
+  const type = typeOverride || state.mode;
+  const text = (textOverride ?? state.drafts[type] ?? '').trim();
+  if (!text) {
+    state.error = '請先寫一點內容再送出。';
+    render();
+    return;
+  }
+  state.sending = true;
+  state.follow = true;
+  state.error = '';
+  render();
+  try {
+    const data = await api(`/api/threads/${encodeURIComponent(state.view.id)}/turns`, {
+      method: 'POST',
+      body: { type, text: text.slice(0, 300), ...(type === 'action' && state.inspire ? { inspire: true } : {}) }
+    });
+    state.view = data.thread;
+    if (!textOverride) state.drafts[type] = '';
+    state.inspire = false;
+  } catch (e) {
+    state.error = e.info?.wait ? `${e.message}` : e.message;
+  } finally {
+    state.sending = false;
+    render();
+    schedulePoll();
+  }
+}
+
+async function manage(op) {
+  if (!state.view?.id) return;
+  if (op === 'delete' && !confirm('刪除後整團的故事與角色都會消失，無法復原。確定刪除？')) return;
+  if (op === 'end' && !confirm('結團後大家只能閱讀，不能再送出回合。確定結團？')) return;
+  state.error = '';
+  try {
+    const data = await api(`/api/threads/${encodeURIComponent(state.view.id)}/manage`, { method: 'POST', body: { op } });
+    if (data.deleted) { state.panel = ''; location.hash = ''; return; }
+    state.view = data.thread;
+  } catch (e) {
+    state.error = e.message;
+  }
+  render();
+  schedulePoll();
+}
+
+function managePanel() {
+  const v = state.view;
+  if (!v?.mine?.owner) return '';
+  const b = (op, label) => `<button type="button" data-action="manage" data-op="${op}" data-testid="manage-${op}">${label}</button>`;
+  return `<section class="paper-box"><h3>團主管理</h3><p>圍觀亂入目前${v.open ? '開放：沒有角色的人也能下世界指令。' : '關閉：只有創角的人能下世界指令。'}</p><div class="quick-row">${v.status === 'ended' ? '' : b(v.open ? 'close' : 'open', v.open ? '關閉圍觀亂入' : '開放圍觀亂入') + b('end', '結團')}${b('delete', '刪團')}</div></section>`;
+}
+
+async function quick(op, item = '', target = '') {
+  if (!state.view?.id) return;
+  const body = { op };
+  if (item) body.item = item;
+  if (target) body.target = target;
+  state.error = '';
+  try {
+    const data = await api(`/api/threads/${encodeURIComponent(state.view.id)}/quick`, { method: 'POST', body });
+    state.view = data.thread;
+  } catch (e) {
+    state.error = e.message;
+  }
+  render();
+  schedulePoll();
+}
+
+async function likeThread(id) {
+  try {
+    const data = await api(`/api/threads/${encodeURIComponent(id)}/like`, { method: 'POST', body: {} });
+    const card = state.cards.find((c) => c.id === id);
+    if (card) {
+      card.likes = data.likes;
+      card.liked = data.liked;
+    }
+    if (state.view?.id === id) {
+      state.view.likes = data.likes;
+      state.view.liked = data.liked;
+    }
+    render();
+  } catch (e) {
+    state.boardError = e.message;
+    render();
+  }
+}
+
+async function renamePlayer() {
+  const name = String(state.nickname ?? '').trim();
+  if (!name) return;
+  try {
+    const data = await api('/api/player/name', { method: 'POST', body: { name } });
+    state.player = data.player;
+    state.nickname = data.player.name;
+    state.notice = `之後大家會看到你叫「${data.player.name}」。`;
+    state.boardError = '';
+  } catch (e) {
+    state.boardError = e.message;
+  }
+  render();
+}
+
+async function restorePlayer() {
+  const code = state.restoreCode.trim();
+  if (!code) {
+    state.boardError = '請輸入要還原的玩家代碼。';
+    render();
+    return;
+  }
+  try {
+    const data = await api('/api/player', { method: 'POST', body: { code } });
+    state.player = data.player;
+    state.code = data.player.code;
+    localStorage.setItem('fate:code', state.code);
+    state.restoreCode = '';
+    state.notice = '玩家身分已還原。';
+    await route();
+  } catch (e) {
+    state.boardError = e.message;
+    render();
+  }
+}
+
+async function copyShare() {
+  if (!state.view?.id) return;
+  const url = `${location.origin}${location.pathname}#/t/${encodeURIComponent(state.view.id)}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    state.error = '分享網址已複製。';
+  } catch {
+    state.error = url;
+  }
+  render();
+}
+
+function handleAction(el, ev) {
+  const a = el.dataset.action;
+  if (a === 'help') { state.help = true; render(); }
+  else if (a === 'close-help') { state.help = false; render(); }
+  else if (a === 'create-thread') { state.showCreate = true; render(); }
+  else if (a === 'select-world') { state.selectedWorld = el.dataset.key || 'dnd'; render(); }
+  else if (a === 'submit-thread') return createThread();
+  else if (a === 'open-thread') { location.hash = `#/t/${encodeURIComponent(el.dataset.id)}`; }
+  else if (a === 'back') { location.hash = ''; }
+  else if (a === 'share') return copyShare();
+  else if (a === 'like') { ev.stopPropagation(); return likeThread(el.dataset.id); }
+  else if (a === 'restore') return restorePlayer();
+  else if (a === 'rename') return renamePlayer();
+  else if (a === 'mode-action') { state.mode = 'action'; render(); }
+  else if (a === 'mode-world') { state.mode = 'world'; render(); }
+  else if (a === 'create-character') {
+    state.creating = true;
+    state.panel = null;
+    state.error = '';
+    const race = currentWorld()?.races?.[0]?.name || '';
+    if (!state.charForm.race) state.charForm.race = race;
+    render();
+  }
+  else if (a === 'close-character') { state.creating = false; state.error = ''; render(); }
+  else if (a === 'submit-character') return submitCharacter();
+  else if (a === 'send') return sendTurn();
+  else if (a === 'resend') return sendTurn(el.dataset.text || '', el.dataset.type || state.mode);
+  else if (a === 'open-character') { state.panel = 'character'; render(); }
+  else if (a === 'open-align') { state.panel = 'align'; render(); }
+  else if (a === 'open-world') { state.panel = 'world'; render(); }
+  else if (a === 'open-shop') { state.panel = 'shop'; render(); }
+  else if (a === 'close-panel') { state.panel = null; render(); }
+  else if (a === 'view-char') { state.viewChar = el.dataset.id; render(); }
+  else if (a === 'manage') return manage(el.dataset.op);
+  else if (a === 'quick') return quick(el.dataset.op, el.dataset.item || '', el.dataset.target || '');
+}
+
+app.addEventListener('change', (ev) => { if (ev.target.matches('[data-inspire]')) state.inspire = ev.target.checked; });
+
+app.addEventListener('click', (ev) => {
+  const el = ev.target.closest('[data-action]');
+  if (!el || !app.contains(el)) return;
+  ev.preventDefault();
+  Promise.resolve(handleAction(el, ev)).catch((e) => {
+    state.error = e.message || '操作失敗。';
+    render();
+  });
+});
+
+app.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Enter') return;
+  const el = ev.target.closest('[data-action="open-thread"]');
+  if (el) location.hash = `#/t/${encodeURIComponent(el.dataset.id)}`;
+});
+
+app.addEventListener('input', (ev) => {
+  const t = ev.target;
+  if (!(t instanceof HTMLInputElement) && !(t instanceof HTMLTextAreaElement)) return;
+  if (t.dataset.testid === 'turn-input') state.drafts[state.mode] = t.value;
+  if (t.dataset.charField) state.charForm[t.dataset.charField] = t.value;
+  if (t.dataset.threadField) state.threadForm[t.dataset.threadField] = t.value;
+  if (t.dataset.field === 'restoreCode') state.restoreCode = t.value;
+  if (t.dataset.field === 'nickname') state.nickname = t.value;
+});
+
+app.addEventListener('change', (ev) => {
+  const t = ev.target;
+  if (!(t instanceof HTMLSelectElement)) return;
+  if (t.dataset.charField) state.charForm[t.dataset.charField] = t.value;
+});
+
+window.addEventListener('hashchange', () => {
+  route().catch((e) => {
+    state.boardError = e.message || '載入失敗。';
+    render();
+  });
+});
+
+(async function boot() {
+  render();
+  try {
+    await ensurePlayer();
+    await loadWorlds();
+    await route();
+  } catch (e) {
+    state.boardError = e.message || '無法連上命運接龍伺服器。';
+    app.innerHTML = `<div class="app-shell"><header class="topbar"><div class="seal">命</div><h1 class="brand">命運接龍</h1></header><div class="error-box" data-testid="error">${esc(state.boardError)}</div></div>`;
+  }
+})();
