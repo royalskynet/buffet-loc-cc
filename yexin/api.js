@@ -4,12 +4,10 @@
   // 假資料：好感數值、價格與解鎖進度都集中在這裡，之後接後端時一次換掉。
   const fakeNumbers = {
     textCost: 3,
-    affinityScore: { lu_chengyuan: 12, jiang_yuan: 16, gu_yelan: 9, shen_yan: 8, han_su: 10, song_zhiwei: 11 },
-    affinityGoal: 20,
     wallet: {
-      balance: 97,
-      spent: [{ time: '12/23 22:10', item: '陸承淵・一則回覆', points: -3 }],
-      earned: [{ time: '12/23 22:00', item: '內測開通贈點', points: 100 }]
+      balance: 0,
+      spent: [],
+      earned: []
     }
   };
 
@@ -131,11 +129,59 @@
     ['daily-characters-3', 'daily', '與 3 個角色聊天', 0, 3, 10],
     ['daily-chat-10', 'daily', '完成 10 次聊天', 0, 10, 10],
     ['daily-chat-20', 'daily', '完成 20 次聊天', 0, 20, 20],
+    ['daily-story', 'daily', '和一位角色聊滿 5 次', 0, 5, 10],
     ['first-favorite', 'achievement', '收藏 1 個角色', 0, 1, 4],
-    ['first-profile', 'achievement', '完善個人檔案', 0, 1, 4],
-    ['first-character', 'achievement', '創建 1 個角色', 0, 1, 10],
+    ['first-profile', 'achievement', '選好自己的性別', 0, 1, 4],
+    ['first-diary', 'achievement', '收到第 1 篇日記', 0, 1, 10],
     ['affinity-2', 'achievement', '好感升到 Lv.2', 0, 1, 10]
   ].map(([id, tab, name, progress, goal, points]) => ({ id, tab, name, progress, goal, points, claimed: false }));
+
+  // 進度由真的聊天紀錄算出；領取紀錄存在瀏覽器，每日任務隔天重來。
+  let claimed = null;
+  function claims() {
+    if (!claimed) {
+      try {
+        claimed = JSON.parse(root.localStorage.getItem('yexin:claims'));
+      } catch (error) {
+        // 無法讀取儲存空間
+      }
+      claimed = claimed && Array.isArray(claimed.list) ? claimed : { list: [] };
+    }
+    return claimed;
+  }
+
+  function rewardState() {
+    const today = memory.today();
+    const keys = characters.map((character) => character.key);
+    const chats = keys.map((key) => memory.chatsToday(key));
+    const total = chats.reduce((sum, count) => sum + count, 0);
+    const some = (test) => (keys.some(test) ? 1 : 0);
+    const progress = {
+      'daily-login': 1,
+      'daily-chat-1': total,
+      'daily-characters-3': chats.filter(Boolean).length,
+      'daily-chat-10': total,
+      'daily-chat-20': total,
+      'daily-story': Math.max(...chats),
+      'first-favorite': some((key) => likeCount(key)),
+      'first-profile': gender ? 1 : 0,
+      'first-diary': some((key) => memory.diary(key).length),
+      'affinity-2': some((key) => memory.love(key).stage > 1)
+    };
+    return rewards.map((item) => Object.assign({}, item, {
+      progress: Math.min(item.goal, progress[item.id]),
+      claimed: claims().list.some((done) => done.id === item.id && (item.tab !== 'daily' || done.day === today))
+    }));
+  }
+
+  function wallet() {
+    const list = claims().list;
+    return {
+      balance: list.reduce((sum, done) => sum + done.points, 0),
+      spent: [],
+      earned: list.slice(-50).map((done) => ({ time: done.time, item: done.item, points: done.points }))
+    };
+  }
 
   function recordTime(date) {
     const pad = (value) => String(value).padStart(2, '0');
@@ -290,6 +336,7 @@
   // 展示版的免費 AI。儲存被停用時，同意狀態與每日計數退回記憶體。
   const AI_URL = 'https://yexin-chat.vercel.app/api/chat';
   const AI_DAILY_LIMIT = 30;
+  const MOVABLE = /^(yexin:(?!day$)|like:|aic-web-ui\.gender\.)/;
   const NOTE_DAILY = '（今天的免費 AI 額度用完了，這則是預錄範例。）';
   const NOTE_BUSY = '（免費 AI 現在忙線，這則是預錄範例，稍等一下再試。）';
   const NOTE_DEVICE = '（妳今天的 30 則 AI 回覆用完了，這則是預錄範例，明天再來。）';
@@ -300,6 +347,32 @@
     gender: () => root.api.playerGender(),
     onDiary: (key) => root.api.onDiary && root.api.onDiary(key)
   });
+  // 匿名統計與回報：只送選項代號，不含對話、名字或識別碼；沒同意 AI 說明前不送。
+  function signal(body) {
+    return root.fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body), credentials: 'omit', keepalive: true }).then((response) => response.ok, () => false);
+  }
+
+  // 每天一次：今天是第一次來之後的第幾天
+  function countVisit() {
+    try {
+      const store = root.localStorage;
+      const today = memory.today();
+      if (live() || store.getItem('yexin:ai') !== 'yes') {
+        return;
+      }
+      const seen = JSON.parse(store.getItem('yexin:visit')) || { first: today };
+      if (seen.last === today) {
+        return;
+      }
+      const day = Math.round((Date.parse(today) - Date.parse(seen.first)) / 86400000);
+      store.setItem('yexin:visit', JSON.stringify({ first: seen.first, last: today }));
+      signal({ task: 'visit', day: Math.max(0, Math.min(60, day)) });
+    } catch (error) {
+      // 儲存空間不能用就不統計
+    }
+  }
+
   let aiConsent = null;
   let aiAsking = null;
   let aiDay = { day: '', count: 0 };
@@ -316,6 +389,7 @@
     dialog.innerHTML = '<h2 id="ai-consent-title" tabindex="-1" autofocus>開始聊天之前</h2>' +
       '<p>回覆由第三方免費 AI 產生。輸入的內容會送到對方伺服器，可能被留存或用來訓練模型。請不要填真實姓名、電話、地址等個人資料。</p>' +
       '<p>對話與日記存在這個瀏覽器，我們的伺服器不留存。為了讓角色記得之前聊過的事，相關內容會隨之後的訊息再送出。可以在設定裡清除。</p>' +
+      '<p>我們只統計匿名數字（回覆成功與否、等待時間、今天是第幾天來），不含對話內容，也不認得是誰。</p>' +
       '<p>角色都是 AI，不是真人。限年滿 18 歲使用。</p>' +
       '<button type="button" data-ai="yes">我已滿 18 歲，開始聊天</button>' +
       '<button type="button" data-ai="no">只看預錄範例</button>';
@@ -352,6 +426,7 @@
       aiConsent = answer;
       try {
         root.localStorage.setItem('yexin:ai', answer);
+        countVisit();
       } catch (error) {
         // 無法寫入儲存空間
       }
@@ -393,6 +468,7 @@
       return canned(forPlayer(NOTE_DEVICE));
     }
     const message = String(text).trim().slice(0, 500);
+    const bond = memory.love(key);
     const history = [{ role: 'character', text: forPlayer(byKey[key].opening) }, ...memory.turns(key).slice(-11)]
       .map((turn) => ({ role: turn.role, text: turn.text.slice(0, 1500) }));
     const controller = new root.AbortController();
@@ -402,13 +478,17 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ key: key, text: message, history: history, gender: root.api.playerGender(),
-          facts: memory.facts(key), today: memory.today() }),
+          facts: memory.facts(key), today: memory.today(),
+          stage: bond.stage, mode: bond.mode, nickname: bond.stage > 1 ? bond.nickname : '' }),
         credentials: 'omit',
         signal: controller.signal
       });
       const data = await response.json();
       if (response.status === 200 && typeof data.text === 'string' && data.text.trim()) {
-        memory.add(key, message, data.text, data.asked);
+        const reached = memory.add(key, message, data.text, data.asked);
+        if (root.api.onLove) {
+          root.api.onLove(key, reached);
+        }
         memory.settle(key);
         return { text: data.text, cost: fakeNumbers.textCost };
       }
@@ -597,28 +677,31 @@
       if (live()) {
         return request('/api/wallet');
       }
-      return respond(fakeNumbers.wallet, 20);
+      return respond(wallet(), 20);
     },
 
     rewards() {
       if (live()) {
         return [];
       }
-      return clone(rewards);
+      return clone(rewardState());
     },
 
     claimReward(id) {
       if (live()) {
         return false;
       }
-      const reward = rewards.find((item) => item.id === id);
+      const reward = rewardState().find((item) => item.id === id);
       if (!reward || reward.claimed || reward.progress < reward.goal) {
         return false;
       }
-      reward.claimed = true;
-      fakeNumbers.wallet.balance += reward.points;
-      fakeNumbers.wallet.earned.push({ time: recordTime(new Date()), item: reward.name, points: reward.points });
-      return clone(fakeNumbers.wallet);
+      claims().list.push({ id: id, day: memory.today(), time: recordTime(new Date()), item: reward.name, points: reward.points });
+      try {
+        root.localStorage.setItem('yexin:claims', JSON.stringify(claims()));
+      } catch (error) {
+        // 無法寫入儲存空間：這次瀏覽內仍有效
+      }
+      return wallet();
     },
 
     collections() {
@@ -674,29 +757,27 @@
       if (live()) {
         return request(path('affinity', key));
       }
+      const love = memory.love(key);
+      const next = love.stages[love.stage];
       return respond({
         key: character.key,
-        level: 1,
-        title: '初遇',
-        score: fakeNumbers.affinityScore[key],
-        goal: fakeNumbers.affinityGoal,
-        stages: [
-          { level: 1, name: '陌生', unlocked: true },
-          { level: 2, name: '熟識', unlocked: false, requirement: '20 親密度' },
-          { level: 3, name: '曖昧', unlocked: false, requirement: '60 親密度' },
-          { level: 4, name: '戀人', unlocked: false, requirement: '120 親密度' },
-          { level: 5, name: '相守', unlocked: false, requirement: '尚未開放' }
-        ],
+        level: love.stage,
+        title: love.title,
+        score: love.score,
+        goal: love.goal || 1,
+        stages: love.stages.map((stage, index) => ({
+          level: index + 1, name: stage[0], unlocked: index < love.stage, requirement: stage[1] + ' 好感'
+        })),
         rewards: [
-          { title: '專屬稱呼', detail: '達成第 2 階段後解鎖', locked: true },
-          { title: '隱藏片段', detail: '達成第 3 階段後解鎖', locked: true },
-          { title: '專屬封面', detail: '達成第 4 階段後解鎖', locked: true }
+          { title: '專屬稱呼', detail: '熟識後，可以決定要怎麼被叫', locked: love.stage < 2 },
+          { title: '第一件心事', detail: '熟識後，問對了才會說', locked: love.stage < 2 },
+          { title: '不太提的過去', detail: '曖昧後，願意談起', locked: love.stage < 3 },
+          { title: '最後一個祕密', detail: '成為戀人後才會坦白', locked: love.stage < 4 }
         ],
-        next: '再多一些親密度，就能升到熟識。',
-        changes: [
-          { day: 2, delta: 2, reason: forPlayer('妳記得對方提過的事。') },
-          { day: 1, delta: 0, reason: '第一次見面，彼此還在試探。' }
-        ]
+        next: next ? '再 ' + (next[1] - love.score) + ' 點好感，就是「' + next[0] + '」。每聊一句都會增加。' : '',
+        changes: love.days.slice(-7).reverse().map((entry) => ({
+          day: entry.n, delta: entry.delta, reason: '聊了 ' + entry.chats + ' 句'
+        }))
       }, 20);
     },
 
@@ -718,6 +799,69 @@
 
     forgetAll() {
       memory.clear();
+    },
+
+    love(key) {
+      const love = memory.love(key);
+      return { level: love.stage, title: love.title, mode: love.mode, nickname: love.nickname };
+    },
+
+    setMode(key, mode) {
+      memory.setLove(key, { mode: mode });
+    },
+
+    setNickname(key, name) {
+      const value = String(name).trim();
+      if (!/^[\p{Script=Han}A-Za-z]{0,8}$/u.test(value)) {
+        return false;
+      }
+      memory.setLove(key, { nickname: value });
+      return true;
+    },
+
+    countVisit: countVisit,
+
+    feedback(kind, key) {
+      return signal({ task: 'feedback', kind: kind, key: key });
+    },
+
+    // 搬家檔：這個瀏覽器裡夜信自己的資料
+    exportData() {
+      const store = root.localStorage;
+      const items = {};
+      Object.keys(store).filter((name) => MOVABLE.test(name)).forEach((name) => {
+        items[name] = store.getItem(name);
+      });
+      return JSON.stringify({ app: 'yexin', version: 1, items: items });
+    },
+
+    importData(text) {
+      let data = null;
+      try {
+        data = JSON.parse(text);
+      } catch (error) {
+        return false;
+      }
+      const items = data && data.app === 'yexin' && data.version === 1 && data.items;
+      if (!items || typeof items !== 'object') {
+        return false;
+      }
+      const names = Object.keys(items).filter((name) => MOVABLE.test(name) && typeof items[name] === 'string');
+      if (!names.length) {
+        return false;
+      }
+      const store = root.localStorage;
+      const old = Object.keys(store).filter((name) => MOVABLE.test(name)).map((name) => [name, store.getItem(name)]);
+      try {
+        old.forEach((pair) => store.removeItem(pair[0]));
+        names.forEach((name) => store.setItem(name, items[name]));
+      } catch (error) {
+        // 放不下就還原，不留半套資料
+        names.forEach((name) => store.removeItem(name));
+        old.forEach((pair) => store.setItem(pair[0], pair[1]));
+        return false;
+      }
+      return true;
     },
 
     memory(key) {
