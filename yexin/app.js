@@ -603,6 +603,53 @@
     return Promise.all([ensureCast(), ensureCollections()]).then(render, render);
   }
 
+  // 對話與日記只在這台裝置，清除後角色就不認得玩家。
+  function forgetField() {
+    const card = el('div', 'memory-card');
+    const draw = (step) => {
+      card.replaceChildren(el('p', '', step === 'ask' ? '確定清除所有角色的對話與日記？清除後無法復原。'
+        : step === 'done' ? '對話與日記已清除'
+          : step === 'fail' ? '清除失敗，請稍後再試'
+            : root.api.forPlayer('對話與日記只存在這個瀏覽器，換裝置或清除瀏覽資料就會消失。清除後，他們會像第一次見到妳。')));
+      const actions = el('div', 'memory-actions');
+      const add = (text, className, run) => {
+        const button = el('button', className, text);
+        button.type = 'button';
+        button.addEventListener('click', run);
+        actions.appendChild(button);
+      };
+      if (step === 'ask') {
+        add('取消', 'small-action', () => draw(''));
+        add('確認清除', 'small-action danger-action', () => {
+          try {
+            root.api.forgetAll();
+            ['chatThreads', 'chatThreadPromises', 'diaryData', 'diaryPromises', 'diaryRead'].forEach((name) => {
+              state[name] = {};
+            });
+            draw('done');
+            announce('對話與日記已清除');
+          } catch (error) {
+            draw('fail');
+            announce('清除失敗');
+          }
+        });
+      } else {
+        add('清除對話與日記', 'small-action danger-action', () => draw('ask'));
+      }
+      card.appendChild(actions);
+    };
+    draw('');
+    return card;
+  }
+
+  // 新日記寫好後換掉舊資料；不重畫，免得打斷正在輸入的字。
+  root.api.onDiary = (key) => {
+    delete state.diaryData[key];
+    delete state.diaryPromises[key];
+    state.diaryRead[key] = false;
+    ensureKeyedData('diary', key).catch(() => null);
+  };
+
   // 性別選了就存；主控設定與設定頁共用。
   function genderField() {
     const group = el('fieldset', 'memory-card settings-group');
@@ -3697,6 +3744,9 @@
     }
     drafts.appendChild(actions);
     panel.appendChild(drafts);
+    if (!live) {
+      panel.appendChild(forgetField());
+    }
 
     const transfer = el('button', 'small-action', '帳號轉移');
     transfer.type = 'button';
