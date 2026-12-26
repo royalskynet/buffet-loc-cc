@@ -623,7 +623,7 @@
         add('確認清除', 'small-action danger-action', () => {
           try {
             root.api.forgetAll();
-            ['chatThreads', 'chatThreadPromises', 'diaryData', 'diaryPromises', 'diaryRead'].forEach((name) => {
+            ['affinityData', 'affinityPromises', 'chatThreads', 'chatThreadPromises', 'diaryData', 'diaryPromises', 'diaryRead'].forEach((name) => {
               state[name] = {};
             });
             draw('done');
@@ -649,6 +649,54 @@
     state.diaryRead[key] = false;
     ensureKeyedData('diary', key).catch(() => null);
   };
+
+  // 好感有變就重抓；升階時說一聲，不重畫，免得打斷正在輸入的字。
+  root.api.onLove = (key, reached) => {
+    delete state.affinityData[key];
+    delete state.affinityPromises[key];
+    state.wallet = null;
+    if (reached) {
+      const text = '和' + findCharacter(key).name + '的關係變成「' + reached + '」了';
+      showToast(text);
+      announce(text);
+    }
+  };
+
+  function openFeedback(key) {
+    openDialog('意見回報', (body) => {
+      body.appendChild(el('p', 'form-note', '選一項就會送出。只送出這個選項，不會附上對話。'));
+      const send = (kind) => () => {
+        closeDialog(true);
+        root.api.feedback(kind, key).then((ok) => {
+          const text = ok ? '收到了，謝謝' : '沒有送出去，請稍後再試';
+          showToast(text);
+          announce(text);
+        });
+      };
+      const choices = el('div', 'feedback-choices');
+      body.appendChild(choices);
+      dialogActions(choices, [
+        ['聊得很開心', 'secondary-button', send('good')],
+        ['回覆不通順', 'secondary-button', send('odd')],
+        ['記錯或亂編往事', 'secondary-button', send('memory')],
+        ['不像這個角色', 'secondary-button', send('character')],
+        ['等太久或常忙線', 'secondary-button', send('slow')],
+        ['畫面有問題', 'secondary-button', send('broken')],
+        ['內容讓人不舒服', 'secondary-button', send('unsafe')]
+      ]);
+      dialogActions(body, [['取消', 'secondary-button', () => closeDialog(true)]]);
+    });
+  }
+
+  function shareCharacter(key) {
+    const character = findCharacter(key);
+    const url = new URL('c/' + key + '.html', root.location.href.split('#')[0]).href;
+    if (root.navigator.share) {
+      root.navigator.share({ title: character.name + '｜夜信', text: character.tagline, url: url }).catch(() => null);
+      return;
+    }
+    root.navigator.clipboard.writeText(url).then(() => showToast('連結已複製'), () => showToast(url));
+  }
 
   // 性別選了就存；主控設定與設定頁共用。
   function genderField() {
@@ -954,7 +1002,8 @@
         { text: '文風與格式', run: () => openStyle(key) },
         { text: '版本', run: () => openVersion(key) },
         { text: '角色書', href: '#/character/' + key },
-        { text: '心動日記', href: '#/diary/' + key }
+        { text: '心動日記', href: '#/diary/' + key },
+        { text: '意見回報', run: () => openFeedback(key) }
       ]);
     });
   }
@@ -2598,7 +2647,7 @@
     header.appendChild(back);
     const title = el('div', 'chat-title');
     title.appendChild(el('span', 'chat-name', character.name));
-    const affinity = live ? state.affinityData[key] : { level: 1, title: '陌生' };
+    const affinity = live ? state.affinityData[key] : root.api.love(key);
     if (affinity) {
       title.appendChild(el('span', 'level-pill', 'Lv.' + affinity.level + ' ' + affinity.title));
     }
@@ -2673,7 +2722,7 @@
 
     const composerWrap = el('div', 'chat-composer-wrap');
     const price = el('div', 'price-line');
-    const priceText = !live ? '本則 ' + character.textCost + ' 點（內測點數，不收費）'
+    const priceText = !live ? '試玩版聊天免費'
       : thread.lastCost ? '這則花費：' + thread.lastCost
         : '有免費額度時先用，之後每則 ' + character.textCost + ' 點（內測點數，不收費）';
     price.appendChild(el('span', '', priceText));
@@ -2716,6 +2765,25 @@
       }
       render();
     });
+    if (!live) {
+      const story = el('button', 'quick-key', '劇情');
+      story.type = 'button';
+      story.disabled = thread.pending;
+      const markStory = () => {
+        const on = root.api.love(key).mode === 'story';
+        story.setAttribute('aria-pressed', String(on));
+        story.setAttribute('aria-label', on ? '劇情模式：開，回覆較長' : '劇情模式：關，像傳訊息');
+      };
+      markStory();
+      story.addEventListener('mousedown', (event) => event.preventDefault());
+      story.addEventListener('click', () => {
+        const on = root.api.love(key).mode === 'story';
+        root.api.setMode(key, on ? 'chat' : 'story');
+        markStory();
+        showToast(on ? '改成像傳訊息的短回覆' : '劇情模式：下一則開始寫長一點');
+      });
+      quick.appendChild(story);
+    }
     quick.appendChild(inspire);
     quick.appendChild(moreButton(key));
     composerWrap.appendChild(quick);
@@ -3196,6 +3264,29 @@
     history.appendChild(changes.length ? rows : el('p', 'empty-text', '聊滿一批對話後，這裡會列出每次好感變動的原因。'));
     page.appendChild(history);
 
+    if (!live && data.level > 1) {
+      const card = el('form', 'memory-card nickname-card');
+      const label = el('label', 'field-label', root.api.forPlayer('要怎麼叫妳'));
+      label.setAttribute('for', 'nickname-input');
+      const input = el('input', 'text-input');
+      input.id = 'nickname-input';
+      input.maxLength = 8;
+      input.autocomplete = 'off';
+      input.placeholder = '最多 8 個字，請用暱稱';
+      input.value = root.api.love(key).nickname;
+      const save = el('button', 'small-action', '記住');
+      save.type = 'submit';
+      card.append(label, input, save);
+      card.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const text = !root.api.setNickname(key, input.value) ? '只能用中文或英文字母'
+          : input.value.trim() ? '好，以後就這樣叫' : '已改回原本的稱呼';
+        showToast(text);
+        announce(text);
+      });
+      page.appendChild(card);
+    }
+
     const rewards = el('div', 'reward-list');
     const nextReward = data.rewards.find((reward) => reward.locked);
     data.rewards.forEach((reward) => {
@@ -3543,7 +3634,49 @@
     app.appendChild(page);
   }
 
+  function openMove() {
+    openDialog('搬到另一台裝置', (body) => {
+      body.appendChild(el('p', 'form-note', '匯出的檔案裡有全部對話與日記，請自己收好。匯入會取代這台裝置現有的紀錄。'));
+      const file = el('input', 'text-input');
+      file.type = 'file';
+      file.accept = '.json,application/json';
+      file.setAttribute('aria-label', '選擇匯入檔');
+      const save = () => {
+        const url = URL.createObjectURL(new Blob([root.api.exportData()], { type: 'application/json' }));
+        const link = el('a');
+        link.href = url;
+        link.download = '夜信搬家檔.json';
+        link.click();
+        root.setTimeout(() => URL.revokeObjectURL(url), 10000);
+      };
+      const load = () => {
+        if (!file.files[0]) {
+          showToast('請先選擇匯入檔');
+          return;
+        }
+        file.files[0].text().then((text) => {
+          if (!root.api.importData(text)) {
+            showToast('這個檔案不能用，原本的紀錄沒有變動');
+            return;
+          }
+          showToast('搬好了');
+          root.setTimeout(() => root.location.reload(), 1200);
+        }, () => showToast('讀不到這個檔案'));
+      };
+      dialogActions(body, [['匯出檔案', 'secondary-button', save]]);
+      body.appendChild(file);
+      dialogActions(body, [
+        ['匯入並取代', 'secondary-button', load],
+        ['關閉', 'secondary-button', () => closeDialog(true)]
+      ]);
+    });
+  }
+
   function openTransfer() {
+    if (!live) {
+      openMove();
+      return;
+    }
     openDialog('帳號轉移', (body) => {
       const result = el('div', 'transfer-result');
       result.setAttribute('aria-live', 'polite');
@@ -3748,7 +3881,7 @@
       panel.appendChild(forgetField());
     }
 
-    const transfer = el('button', 'small-action', '帳號轉移');
+    const transfer = el('button', 'small-action', live ? '帳號轉移' : '匯出／匯入');
     transfer.type = 'button';
     transfer.addEventListener('click', openTransfer);
     panel.appendChild(transfer);
@@ -3781,6 +3914,12 @@
       ['#/wallet', '錢包', 'wallet'],
       ['#/rewards', '任務', 'gift']
     ]));
+    if (!live) {
+      const report = el('button', 'small-action', '意見回報');
+      report.type = 'button';
+      report.addEventListener('click', () => openFeedback());
+      page.appendChild(report);
+    }
     page.appendChild(linkList('改版紀錄與已知問題', [['#/changelog', '改版紀錄與已知問題', 'clock']]));
 
     const tabs = el('div', 'memory-tabs');
@@ -3886,6 +4025,12 @@
     });
     mark();
     actions.appendChild(favorite);
+    if (!live) {
+      const share = el('button', 'secondary-button', '分享');
+      share.type = 'button';
+      share.addEventListener('click', () => shareCharacter(key));
+      actions.appendChild(share);
+    }
     profile.appendChild(actions);
 
     const body = el('div', 'r2-body');
@@ -3896,7 +4041,7 @@
     const affinity = el('a', 'r2-linkrow');
     affinity.href = '#/affinity/' + key;
     const linkText = el('span', '', '查看好感');
-    const level = live ? state.affinityData[key] : { level: 1, title: '陌生' };
+    const level = live ? state.affinityData[key] : root.api.love(key);
     if (level) {
       linkText.appendChild(el('small', '', 'Lv.' + level.level + ' ' + level.title));
     }
@@ -4095,6 +4240,9 @@
   }
 
   applySettings();
+  if (!live) {
+    root.api.countVisit();
+  }
   root.addEventListener('hashchange', () => {
     closeMenu(false);
     closeDialog(false);

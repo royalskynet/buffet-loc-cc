@@ -2813,3 +2813,8 @@ body::after {
 .changelog-heading { margin: 8px 0 0; font-size: 18px; }
 .changelog-panel ul { margin: 0; padding-left: 20px; line-height: 1.7; }
 .changelog-panel .memory-card { overflow-wrap: anywhere; }
+
+.quick-key[aria-pressed="true"] { border: 1px solid var(--rose); border-radius: 8px; color: var(--rose); }
+.nickname-card { display: grid; gap: 10px; }
+.feedback-choices > * { display: grid; justify-content: stretch; gap: 8px; }
+.feedback-choices button { width: 100%; }

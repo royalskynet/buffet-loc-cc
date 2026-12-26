@@ -10,6 +10,9 @@
   const DIARY_MIN = 8; // 隔天回來時，前一天至少聊這麼多則才補寫
   const COOL_MS = 60000;
   const TASK_MS = 50000;
+  // 好感：每聊一句 +1，當天第一句再 +2，每天每位角色最多 +15；不會因為沒來而倒扣
+  const STAGES = [['陌生', 0], ['熟識', 20], ['曖昧', 60], ['戀人', 120]];
+  const LOVE_DAILY = 15;
 
   root.createYexinMemory = function (options) {
     const now = options.now || (() => new Date());
@@ -44,6 +47,18 @@
         fallback[key] = data;
       }
     }
+
+    function bond(data) {
+      const love = data.love || {};
+      return {
+        score: Number(love.score) || 0,
+        days: Array.isArray(love.days) ? love.days : [],
+        mode: love.mode === 'story' ? 'story' : 'chat',
+        nickname: typeof love.nickname === 'string' ? love.nickname : ''
+      };
+    }
+
+    const stageOf = (score) => STAGES.filter((stage) => score >= stage[1]).length;
 
     async function task(key, name, turns, facts) {
       const controller = new root.AbortController();
@@ -137,7 +152,41 @@
             fact.asked = true;
           }
         });
+        const love = bond(data);
+        const before = stageOf(love.score);
+        const latest = love.days[love.days.length - 1];
+        const entry = latest && latest.day === day ? latest : { day: day, n: love.days.length ? latest.n + 1 : 1, delta: 0, chats: 0 };
+        if (entry !== latest) {
+          love.days.push(entry);
+        }
+        const gain = Math.min(LOVE_DAILY - entry.delta, entry.chats ? 1 : 3);
+        entry.chats += 1;
+        entry.delta += gain;
+        love.score += gain;
+        love.days = love.days.slice(-30);
+        data.love = love;
         save(key, data);
+        return stageOf(love.score) > before ? STAGES[stageOf(love.score) - 1][0] : '';
+      },
+
+      love(key) {
+        const love = bond(load(key));
+        const stage = stageOf(love.score);
+        return Object.assign(love, { stage: stage, title: STAGES[stage - 1][0], stages: STAGES,
+          goal: stage < STAGES.length ? STAGES[stage][1] : love.score });
+      },
+
+      setLove(key, change) {
+        const data = load(key);
+        data.love = Object.assign(bond(data), change);
+        save(key, data);
+      },
+
+      // 今天和這位角色聊了幾句
+      chatsToday(key) {
+        const day = today();
+        const entry = bond(load(key)).days.find((item) => item.day === day);
+        return entry ? entry.chats : 0;
       },
 
       // 在背景整理，不擋聊天；失敗就隔一分鐘後、下次聊天或打開時再試。
