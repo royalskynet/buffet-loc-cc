@@ -540,13 +540,15 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ key: key, text: message, history: history, gender: root.api.playerGender(),
           facts: memory.facts(key), today: memory.today(),
+          own: memory.own(key), lore: memory.lore(key), score: bond.score,
+          days: bond.days.length ? bond.days[bond.days.length - 1].n : 1,
           stage: bond.stage, mode: bond.mode, nickname: bond.stage > 1 ? bond.nickname : '' }),
         credentials: 'omit',
         signal: controller.signal
       });
       const data = await response.json();
       if (response.status === 200 && typeof data.text === 'string' && data.text.trim()) {
-        const reached = memory.add(key, message, data.text, data.asked);
+        const reached = memory.add(key, message, data.text, data.asked, data.lore);
         if (root.api.onLove) {
           root.api.onLove(key, reached);
         }
