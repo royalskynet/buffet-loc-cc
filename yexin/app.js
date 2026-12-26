@@ -1726,7 +1726,7 @@
     if (state.menuOpen) {
       const panel = el('div', 'utility-panel');
       panel.appendChild(el('strong', '', '內測選單'));
-      panel.appendChild(el('p', '', '六位角色已開放。配樂、語音與正式儲值尚未開放。'));
+      panel.appendChild(el('p', '', '十位角色已開放。配樂、語音與正式儲值尚未開放。'));
       (state.cast || []).forEach((character) => {
         const diaryLink = el('a', 'text-link', '查看' + character.name + (root.COMPANION_LIVE ? '的日記' : '的上鎖日記'));
         diaryLink.href = '#/diary/' + character.key;

@@ -1398,6 +1398,22 @@ button {
   background: linear-gradient(145deg, #5a3a58, #2a1829 52%, #100a10);
 }
 
+.portrait--jian_boxun {
+  background: linear-gradient(145deg, #C98A7288, #22110d 60%, #0a0808);
+}
+
+.portrait--xu_cheng {
+  background: linear-gradient(145deg, #6FB7B088, #0c1f22 60%, #0a0808);
+}
+
+.portrait--xie_wuhui {
+  background: linear-gradient(145deg, #B9B0D688, #17131f 60%, #0a0808);
+}
+
+.portrait--fang_ling {
+  background: linear-gradient(145deg, #D0A05A88, #21180c 60%, #0a0808);
+}
+
 .portrait-initial {
   position: absolute;
   inset: 0;
@@ -2136,6 +2152,10 @@ a.primary-button {
 [data-tone="shen_yan"] { --tone: #cdb892; --tone-deep: #17150f; --tone-accent: #A98F63; }
 [data-tone="han_su"] { --tone: #8fbfc0; --tone-deep: #0c1a1c; --tone-accent: #C9925A; }
 [data-tone="song_zhiwei"] { --tone: #c9a0c4; --tone-deep: #1c101b; --tone-accent: #D09A6A; }
+[data-tone="jian_boxun"] { --tone: #C98A72; --tone-deep: #22110d; --tone-accent: #D9A05F; }
+[data-tone="xu_cheng"] { --tone: #6FB7B0; --tone-deep: #0c1f22; --tone-accent: #E0B878; }
+[data-tone="xie_wuhui"] { --tone: #B9B0D6; --tone-deep: #17131f; --tone-accent: #C9CBD8; }
+[data-tone="fang_ling"] { --tone: #D0A05A; --tone-deep: #21180c; --tone-accent: #C97B5A; }
 
 input[type="radio"],
 input[type="checkbox"] { accent-color: var(--gold); }
