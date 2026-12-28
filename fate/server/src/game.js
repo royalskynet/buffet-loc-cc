@@ -113,17 +113,27 @@ export function keyOf(list, value) {
   return hit ? hit.key : v.slice(0, 40);
 }
 
-export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
+const QUICK_NAMES = { death: '死亡豁免', aid: '救援', short: '短休', long: '長休', buy: '購買', sell: '賣出', use: '使用物品' };
+
+export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt = '' }) {
   if (typeof sql !== 'function') throw new Error('createGame needs sql');
   if (typeof fetch !== 'function') throw new Error('createGame needs fetch');
   if (typeof now !== 'function') throw new Error('createGame needs now');
-  if (typeof rng !== 'function') throw new Error('createGame needs rng');
+  if (typeof sourceRng !== 'function') throw new Error('createGame needs rng');
 
   const gm = makeGM({ fetch, now });
   const cache = new Map();
   const queues = new Map();
   const watchers = new Map();
-  const snapshots = new Map();
+  // 快速操作會錄下骰值；回合失敗還原後照原骰值重做，結果才會和玩家看到的一致。
+  let recording = null;
+  let replaying = null;
+  const rng = () => {
+    if (replaying?.length) return replaying.shift();
+    const value = sourceRng();
+    if (recording) recording.push(value);
+    return value;
+  };
   const characterLocks = new Set();
   let serial = 0;
 
@@ -158,6 +168,7 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
       const thread = JSON.parse(row.data);
       ensureStoryState(thread);
       cache.set(threadId, thread);
+      recoverOrphans(thread);
       return thread;
     } catch {
       return null;
@@ -741,6 +752,7 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
   async function processWorldTurn(thread, turn, player) {
     const out = await gm.worldTurn({ world: worldFor(thread), thread, input: { type: 'world', text: turn.text } });
     turn.engine = out.engine;
+    beginUndo(thread, turn);
     const verdict = normalizeVerdict(out.data);
     const normalized = normalizeNarrativeResult(out.data);
     turn.verdict = verdict;
@@ -756,6 +768,7 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
     combatGate(thread, char); // 排隊期間先攻可能已輪到隊友
     const judgmentOut = await gm.judgeAction({ world: worldFor(thread), thread, character: char, input: { type: 'action', text: turn.text } });
     turn.engine = judgmentOut.engine;
+    beginUndo(thread, turn);
     const result = resolveActionRolls(thread, turn, char, judgmentOut.data, input);
     turn.rolls = result.rolls;
     turn.status = 'narrating';
@@ -775,14 +788,50 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
     recordRoundMemory(thread, turn, narrativeOut.data);
   }
 
-  function restoreSnapshot(thread, turn) {
-    const snap = snapshots.get(turn.id);
-    if (!snap) return;
-    const known = new Set(snap.characters.map((c) => c.id));
-    thread.characters = [...clone(snap.characters), ...thread.characters.filter((c) => !known.has(c.id))];
-    thread.state = clone(snap.state);
-    thread.alignLog = clone(snap.alignLog);
-    snapshots.delete(turn.id);
+  // 只在回合真的要改動角色前呼叫。存進團裡，伺服器重啟後仍能還原。
+  function beginUndo(thread, turn) {
+    thread.undo = clone({ turnId: turn.id, characters: thread.characters, state: thread.state, alignLog: thread.alignLog, ops: [] });
+  }
+
+  function rollbackTurn(thread, turn) {
+    const undo = thread.undo;
+    if (undo?.turnId !== turn.id) return;
+    delete thread.undo;
+    thread.characters = undo.characters;
+    thread.state = undo.state;
+    thread.alignLog = undo.alignLog;
+    for (const entry of undo.ops) {
+      const char = thread.characters.find((c) => c.id === entry.characterId);
+      const before = clone({ characters: thread.characters, state: thread.state });
+      try {
+        replaying = [...entry.dice];
+        applyQuick(thread, char, entry.op, entry.body);
+      } catch {
+        // 這步依賴被取消的回合（例如花掉那回合才賺到的錢），只能一起失效，但要讓玩家知道。
+        thread.characters = before.characters;
+        thread.state = before.state;
+        systemTurn(thread, null, '還原行動', { notices: [{ kind: 'event', text: `${char?.name || '角色'}的「${QUICK_NAMES[entry.op]}」因為回合取消而失效。` }] });
+      } finally {
+        replaying = null;
+      }
+    }
+  }
+
+  function failTurn(thread, turn) {
+    rollbackTurn(thread, turn);
+    turn.status = 'failed';
+    turn.narrative = '';
+    turn.notices = [];
+    turn.verdict = turn.type === 'world' ? turn.verdict : null;
+    deleteUsage(turn.id);
+  }
+
+  // 從資料庫冷載入時還在進行的回合，執行它的伺服器已經不在，不會再寫完。
+  function recoverOrphans(thread) {
+    const orphans = (thread.turns || []).filter((t) => t.status === 'judging' || t.status === 'narrating');
+    if (!orphans.length) return;
+    for (const turn of orphans) failTurn(thread, turn);
+    persist(thread);
   }
 
   async function processTurn(threadId, turnId) {
@@ -790,21 +839,15 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
     if (!thread) return;
     const turn = (thread.turns || []).find((t) => t.id === turnId);
     if (!turn || turn.status === 'done' || turn.status === 'failed') return;
-    snapshots.set(turnId, clone({ characters: thread.characters, state: thread.state, alignLog: thread.alignLog }));
     const player = findPlayer(turn.playerId);
     const input = turn.input || {};
     try {
       if (turn.type === 'world') await processWorldTurn(thread, turn, player);
       else await processActionTurn(thread, turn, player, input);
-      snapshots.delete(turnId);
+      delete thread.undo;
     } catch (e) {
       console.error('turn failed', turn.type, e?.message || e);
-      restoreSnapshot(thread, turn);
-      turn.status = 'failed';
-      turn.narrative = '';
-      turn.notices = [];
-      turn.verdict = turn.type === 'world' ? turn.verdict : null;
-      deleteUsage(turn.id);
+      failTurn(thread, turn);
     }
     persist(thread);
   }
@@ -826,10 +869,7 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
     let changed = false;
     for (const turn of thread.turns || []) {
       if ((turn.status === 'judging' || turn.status === 'narrating') && now() - int(turn.at, 0) > 300_000) {
-        restoreSnapshot(thread, turn);
-        turn.status = 'failed';
-        turn.narrative = '';
-        deleteUsage(turn.id);
+        failTurn(thread, turn);
         changed = true;
       }
     }
@@ -964,6 +1004,7 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
       c.id = id('char');
       c.playerId = player.id;
       thread.characters.push(c);
+      if (thread.undo) thread.undo.characters.push(clone(c));
       systemTurn(thread, player, `${player.name}創建了${c.name}`, { notices: [{ kind: 'manage', text: `${c.name}加入隊伍。` }] }).engine = engine;
       persist(thread);
       return c;
@@ -1014,11 +1055,7 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
     if (item.fx === 'ac') char.ac = int(char.ac, 10) + 1;
   }
 
-  function quick(thread, body, player) {
-    ensureWritable(thread);
-    const char = activeCharacter(thread, player.id);
-    if (!char) throwErr('need_character', '你需要一位角色才能做這件事。', 409);
-    const op = text(body.op, 20);
+  function applyQuick(thread, char, op, body) {
     const world = worldFor(thread);
     const rolls = [];
     const notices = [];
@@ -1080,7 +1117,23 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
       throwErr('bad_input', '不認得這個快速操作。', 400);
     }
 
-    systemTurn(thread, player, `${player.name}使用快速行動 ${op}`, { rolls, notices, narrative });
+    return { rolls, notices, narrative };
+  }
+
+  function quick(thread, body, player) {
+    ensureWritable(thread);
+    const char = activeCharacter(thread, player.id);
+    if (!char) throwErr('need_character', '你需要一位角色才能做這件事。', 409);
+    const op = text(body.op, 20);
+    const dice = [];
+    let result;
+    recording = dice;
+    try { result = applyQuick(thread, char, op, body); } finally { recording = null; }
+    // 跳過先攻屬於被取消的那段戰況，不重做。
+    if (thread.undo && op !== 'skip') {
+      thread.undo.ops.push({ characterId: char.id, op, dice, body: { item: text(body.item, 40), target: text(body.target, 80) } });
+    }
+    systemTurn(thread, player, `${player.name}使用快速行動 ${op}`, result);
     persist(thread);
   }
 
