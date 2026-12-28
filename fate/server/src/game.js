@@ -788,6 +788,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     recordRoundMemory(thread, turn, narrativeOut.data);
   }
 
+  const vitalsOf = (c) => JSON.stringify([c?.hp, c?.san, c?.slots?.now, c?.status, c?.conditions]);
+
   // 只在回合真的要改動角色前呼叫。存進團裡，伺服器重啟後仍能還原。
   function beginUndo(thread, turn) {
     thread.undo = clone({ turnId: turn.id, characters: thread.characters, state: thread.state, alignLog: thread.alignLog, ops: [] });
@@ -805,7 +807,9 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       const before = clone({ characters: thread.characters, state: thread.state });
       try {
         replaying = [...entry.dice];
+        const vitals = vitalsOf(char);
         applyQuick(thread, char, entry.op, entry.body);
+        if (entry.op === 'use' && entry.effective && vitalsOf(char) === vitals) throw new Error('用藥已無作用，退回物品');
       } catch {
         // 這步依賴被取消的回合（例如花掉那回合才賺到的錢），只能一起失效，但要讓玩家知道。
         thread.characters = before.characters;
@@ -1127,11 +1131,12 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const op = text(body.op, 20);
     const dice = [];
     let result;
+    const vitals = vitalsOf(char);
     recording = dice;
     try { result = applyQuick(thread, char, op, body); } finally { recording = null; }
     // 跳過先攻屬於被取消的那段戰況，不重做。
     if (thread.undo && op !== 'skip') {
-      thread.undo.ops.push({ characterId: char.id, op, dice, body: { item: text(body.item, 40), target: text(body.target, 80) } });
+      thread.undo.ops.push({ characterId: char.id, op, dice, effective: vitalsOf(char) !== vitals, body: { item: text(body.item, 40), target: text(body.target, 80) } });
     }
     systemTurn(thread, player, `${player.name}使用快速行動 ${op}`, result);
     persist(thread);

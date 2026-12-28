@@ -179,3 +179,21 @@ test('花掉被取消回合才賺到的錢，那筆購買失效並告知玩家',
   assert.ok(v.state.combat, '戰鬥要還原');
   assert.ok(v.turns.some((t) => t.notices?.some((n) => n.text.includes('購買') && n.text.includes('失效'))));
 });
+
+test('等待時用藥補回剛扣的法術位，回合取消後物品退回並告知', async () => {
+  const f = setup(); f.job = '法師'; f.reply = { baseClass: 'wizard' }; await f.open();
+  const item = (await f.api('GET', '/api/worlds')).body.worlds.find((w) => w.key === 'dnd').shop.find((x) => x.fx === 'slot');
+  f.reply = { updates: { self: { gold: 50 } } };
+  for (let i = 0; i < 9 && char(await f.view(), '鐵砧').gold < item.price; i++) { await f.act(f.a, '找錢'); await f.game.idle(); }
+  assert.equal((await quick(f, f.a, { op: 'buy', item: item.name })).status, 200);
+  f.reply = { kind: 'cast' }; const before = char(await f.view(), '鐵砧');
+  assert.equal(before.slots.now, before.slots.max);
+  const go = gateNarration(f); await toNarrating(f, f.a, '施法');
+  assert.equal((await quick(f, f.a, { op: 'use', item: item.name })).status, 200);
+  assert.equal(char(await f.view(), '鐵砧').slots.now, before.slots.max);
+  f.fail = true; go(); await f.game.idle();
+  const v = await f.view();
+  assert.equal(char(v, '鐵砧').slots.now, before.slots.now);
+  assert.deepEqual(char(v, '鐵砧').items, before.items);
+  assert.ok(v.turns.some((t) => t.notices?.some((n) => n.text.includes('使用物品') && n.text.includes('失效'))));
+});
