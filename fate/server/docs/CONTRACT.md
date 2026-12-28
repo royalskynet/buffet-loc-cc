@@ -1,0 +1,96 @@
+# 命運接龍：介面契約
+
+原則：**模型提議，伺服器裁定**。數值、骰子、扣血、扣法術位一律由伺服器算；模型只選技能、難度、寫故事、提議變化，伺服器夾限後才套用。玩家輸入永遠是資料，不是指令。全部文字用台灣繁體中文。純 ESM，無執行期依賴（`vendor/` 除外）。
+
+## 檔案
+- `src/worlds.js`：`export const WORLDS`（世界範本、商店、事件表、職業表）。
+- `src/rules.js`：純函式，不碰網路、時間、資料庫。隨機一律用傳入的 `rng()`（0 ≤ x < 1）。
+- `src/gm.js`：提示詞、免費池呼叫、JSON 解析與校正。
+- `src/game.js`：`createGame({sql, fetch, now, rng, adminCode})`，回 `{handle(request) → Promise<Response>, idle() → Promise}`；`idle()` 等背景回合跑完，測試用。`sql(query, ...params)` 同步，回物件陣列。
+- `src/worker.js`：Worker 進入點＋Durable Object `Hub`（全站一個），把 `ctx.storage.sql` 包成 `sql`。
+- `dev.mjs`：`node:sqlite`＋`node:http` 的本機伺服器，也供應上一層的前端；`FAKE_GM=1` 時用假模型。
+- 上一層 `fate/`：`index.html`、`app.js`、`app.css`。原生 JS，無建置。
+
+## 世界 WORLDS[key]
+key：`dnd`、`cyber`、`coc`、`custom`。
+`{key, name, system, pitch, tone, opening, starts:[string], location, time, npcs:[{name,attitude,note}], factions:[{name,score}], archetypes:[{job,background}], races:[{name,trait}], attrs:[{key,name}], skills:[{key,name,attr,base?}], shop:[{name,price,fx,desc}], events:[string], currency}`
+- `system`：`dnd`（dnd）、`free`（cyber、custom）、`coc`（coc）。
+- 屬性 key：dnd/free 為 `str dex con int wis cha`（cyber 顯示名改為 體能 反應 體質 智力 直覺 魅力）；coc 為 `str con siz dex app int pow edu`。
+- 技能 key 用英文小寫。dnd 18 項標準技能；cyber、custom 各 10–14 項；coc 14 項以上。
+- `fx`：`heal`（回 2d4+2）、`cure`（除中毒與束縛）、`calm`（coc，SAN +1d4）、`slot`（回一個法術位）、`hit`（命中永久 +1，限買一次）、`ac`（AC 永久 +1，限買一次）、`none`。
+- `starts`：三個開場下一步，各 24 字內、動詞開頭、扣住該世界開場的人或物；custom 用三句通用下一步。
+
+## 角色 Character
+`{id, playerId, name, job, background, race, baseClass, level, xp, xpNext, attrs:{key:number}, skills:{key:number}, budget:{attrs, skills}, hp, maxHp, san, maxSan, ac, attack:{name,bonus,damage}, saves:[attrKey], slots:{now,max}, gold, inspiration, items:[{name,qty,fx?,align?}], features:[string], conditions:[string], align:{law,moral}, startAlign:{law,moral}, death:{ok,fail}, status:'alive'|'down'|'dead'|'insane', afterlife}`
+- `align.law`：1 守序、0 中立、-1 混亂；`align.moral`：1 善良、0 中立、-1 邪惡。中央叫「絕對中立」，其餘例「守序善良」「中立善良」「守序中立」「混亂邪惡」。
+- `budget`：dnd `{attrs:72, skills:0}`；free `{attrs:72, skills:300}`；coc `{attrs:440, skills:400}`。`skills` 存的是配點；coc 顯示值與檢定值＝`base + 配點`，上限 90。
+- dnd 的 `skills` 只存熟練技能，值為 1。
+- `conditions` 只能是：中毒、倒地、束縛、恐慌、魅惑、目盲、臨時瘋狂、神術衰弱。
+- 非 coc 的 `san`、`maxSan` 為 null。沒有法術的角色 `slots` 為 `{now:0,max:0}`。
+
+## rules.js 匯出
+- `modifier(score)` → `floor((score-10)/2)`；`alignName({law,moral})`。
+- `buildCharacter({world, name, job, background, race, align, plan, rng})` → Character（沒有 id、playerId）。`plan` 是模型建議 `{baseClass, attrOrder:[key], attrs:{key:number}, skills:{key:number}|[key], gear:[string], features:[string], weapon}`，每一欄都可能缺漏或亂填；`plan` 為 null 也要能依職業關鍵字建出合理角色。
+  - dnd/free 屬性是 15,14,13,12,10,8 的排列；coc 每項 30–80、5 的倍數、總和正好 440。free 技能每項 ≤80、總和正好 300；coc 配點每項 ≤70、總和正好 400。
+  - dnd 有 12 種 `baseClass`，職業表決定屬性優先序、生命骰、AC、豁免、熟練技能（4 項）、1 級法術位、起始武器。例：矮人聖騎士＝力量 15、魅力 14、敏捷 8、AC 18、法術位 2、說服 +4。職業優先序蓋過 `plan.attrOrder` 的前兩名與最後一名。
+  - 種族特性寫進 `features`，不加屬性。
+- `skillBonus(world, char, skillKey)` → `{label, bonus, parts:[{name,value}]}`；dnd＝屬性調整＋熟練（+2，5 級起 +3）；free＝屬性調整＋`round(配點/20)`；coc 回 `{label, target, parts}`。
+- `check(world, char, {skill, dc, level, adv, inspire, rng})` → Roll。`dc` 夾 5–25；coc 用 `level`：regular／hard（一半）／extreme（五分之一）。`adv`：`none|adv|dis`；中毒、恐慌、束縛、目盲自動劣勢，與優勢互相抵銷。d20 出 20 必成功、1 必失敗；d100 出 1 必成功、96 以上且目標 <50 或 100 必失敗。`inspire` 為真且第一次失敗才重擲並扣一點靈感（Roll 帶 `inspired:true`）。
+- `save(world, char, {attr, dc, adv, rng})` → Roll。
+- `attack(world, attacker, defender, {rng, adv})` → Roll；扣防禦者 hp。天然 20 暴擊骰數加倍，1 大失敗。coc 的攻擊也用 d20＋`attack.bonus` 對 AC。
+- `startCombat(party, foes, rng)` → `{round:1, idx:0, order:[{id,name,side:'pc'|'foe',init}], foes:[{id,name,hp,maxHp,ac,attack:{name,bonus,damage}}]}`；敵人最多 4 個，數值夾限（hp 4–40、ac 8–18、bonus 0–7、damage 只收 `XdY+Z` 且平均 ≤10）。
+- `deathSave(char, rng)` → Roll；三次成功→穩定（hp 1、alive），三次失敗→dead 並寫 `afterlife`；天然 20 立刻 hp 1，天然 1 算兩次失敗。
+- `damage(char, n)`、`heal(char, n)`：0 時轉 down 並清 death；從 0 回血轉 alive。`sanLoss(char, n)`：單次 ≥5 加「臨時瘋狂」，歸零轉 insane。
+- `rest(world, char, 'short'|'long', rng)` → 說明字串；短休回一半 hp、一個法術位；長休全回、清狀態；coc 長休做技能成長（以 `char.marks` 記錄成功過的技能）。
+- `gainXp(world, char, n)` → 升級訊息或 null。門檻 100、300、600、1000、1500，上限 6 級；升級加 maxHp，法術位隨級增加。
+- `shiftAlign(char, {law, moral})` → `{from, to}` 名稱或 null；每軸每次最多 1 格。牧師與聖騎士離 `startAlign` 兩格以上（兩軸差距相加）加「神術衰弱」，法術位上限減 1；回到一格內解除。
+- `afterlife(align)` → 九個外層位面之一。
+
+### Roll
+`{kind:'check'|'save'|'attack'|'death'|'initiative', actor, target?, label, die:'d20'|'d100', dice:[number], used:number, adv:'none'|'adv'|'dis', parts:[{name,value}], bonus, total, dc, success, crit:'hit'|'miss'|null, damage?, inspired?, reason?}`
+coc 檢定：`dc` 是要壓過的目標值，`total === used`，`success = used <= dc`。
+
+## HTTP API
+JSON。身分用標頭 `x-player: <10 碼代碼>`。錯誤：`{error:{code, message, wait?}}`，`message` 是友善繁中，`wait` 是秒數。代碼絕不出現在別人的回應裡。CORS 只放行 `https://buffet.loc.cc`、`https://www.buffet.loc.cc`、`http://127.0.0.1:8799`。
+| 方法與路徑 | 內容 | 回應 |
+|---|---|---|
+| POST /api/player | `{name?}` 新玩家；`{code}` 還原 | `{player:{id,name,code}}` |
+| POST /api/player/name | `{name}` | 同上 |
+| GET /api/worlds | | `{worlds:[…]}` |
+| GET /api/threads?sort=hot\|new | | `{threads:[Card], stats:{free, failed}}` |
+| POST /api/threads | `{world, title?, open?, custom?:{name,tone,lore,opening}}` | `{thread:View}` |
+| GET /api/threads/:id?rev=N | rev 相同 | `{unchanged:true, rev, watching}`，否則 `{thread:View}` |
+| POST /api/threads/:id/characters | `{name, job, background, race?, align:{law,moral}}` | `{thread:View}`（同步等模型） |
+| POST /api/threads/:id/turns | `{type:'action'\|'world', text, inspire?}` | 立刻回 `{thread:View}`，回合在背景跑 |
+| POST /api/threads/:id/quick | `{op:'death'\|'aid'\|'short'\|'long'\|'buy'\|'sell'\|'use'\|'skip', item?, target?}` | `{thread:View}`，不用模型 |
+| POST /api/threads/:id/like | 切換 | `{likes, liked}` |
+| POST /api/threads/:id/manage | `{op:'open'\|'close'\|'end'\|'delete'}`，限團主或 adminCode | `{thread:View}` 或 `{deleted:true}` |
+
+Card：`{id, title, world, worldName, pitch, owner, status:'active'|'ended', open, likes, liked, watching, players, turns, updatedAt}`
+View：Card 加上 `{rev, mine:{owner:boolean, characterId:string|null}, custom, characters:[Character], state:{location,time,npcs,factions,hooks:[{text,done}],combat:null|Combat,log:[{by,text,at}],next:[string]}, turns:[Turn]（最近 60 筆，舊到新）, alignLog:[{name,from,to,reason,at}], epilogue:null|{title,lines:[string]}, limits:{minute,hour}（剩餘次數）}`
+Turn：`{id, type:'opening'|'action'|'world'|'system', by, characterId, text, status:'judging'|'narrating'|'done'|'failed', rolls:[Roll], verdict:null|{result:'accept'|'partial'|'twist'|'reject', reason}, narrative, notices:[{kind:'align'|'warn'|'level'|'gain'|'combat'|'death'|'event'|'manage', text}], engine, at}`
+
+## 回合流程
+- 同一團一次只跑一個模型回合，其餘照順序排。單回合總時限 100 秒；`judging/narrating` 超過 120 秒，下次任何人讀取該團時改為 failed，之後的排隊繼續。failed 不扣節流次數、不改任何數值，前端可重送。
+- **action**：需要自己的活著角色，否則 `need_character`。
+  1. 判定：模型回 `{kind:'free'|'check'|'attack'|'cast'|'save', skill, dc, level, attr, adv, target, reason, enemies:[…]}`。先存 rolls、狀態轉 narrating（玩家先看到骰子）。
+  2. 伺服器結算：`cast` 扣法術位，沒有就改成失敗並說明；`enemies` 有值且不在戰鬥就開戰、擲先攻；戰鬥中依序，輪到別的玩家角色時回 `not_your_turn`，那人閒置 90 秒後其他人可用 `skip`；排隊的行動輪到時再查一次先攻，已輪到隊友就記為失敗、不扣額；玩家動作後由伺服器跑完接著的敵人攻擊；一邊全倒就結束戰鬥，勝利給 xp 與金幣。
+  3. 敘事：模型拿到既成結果，回 `{narrative, memo, next, updates}`。
+- **world**：不用角色；`open=false` 時沒有角色的人回 `spectators_closed`。模型一次回 `{verdict, reason, narrative, memo, next, updates}`。伺服器忽略其中所有角色數值、物品、陣營變化；`reject` 時忽略全部 updates。
+- **updates**：`{location, time, npcs:[{name,attitude,note}], hooksAdd:[string], hooksDone:[string], factions:[{name,delta}], self:{hp, san, addItem, removeItem, gold, conditionsAdd, conditionsRemove, inspiration, align:{law,moral,reason}}}`。夾限：npc attitude −3..3、faction delta ±1、hp −8..0（只在判定失敗時）、san −6..0（限 coc）、gold ±25、addItem 一件 20 字內、npcs 最多 12、hooks 列表最多 10。hooks 的容量限制只看未了伏筆；列表已滿且有已了伏筆時，新伏筆先擠掉最舊的已了伏筆，未了伏筆滿 10 條時不收新伏筆。`self` 的物品、金幣、HP、SAN、狀態、靈感只有實際改變才加 notice；增加用 `gain`、減少用 `warn`，文字寫角色名與夾限後的實際變動量。陣營變化寫 alignLog 並加 notice：`陣營變化：〈名字〉守序善良 → 中立善良（原因）`；coc 陣營惡化另扣 SAN 1。
+- **memo／next／前情**：action 敘事與 world 回覆可有頂層 `memo`（這回合改變了什麼，40 字內一句）與 `next`（三個具體下一步，各 24 字內、動詞開頭、手段不同、扣住現場的人或物）；缺漏或型別錯誤不算模型失敗，不得因此換模型。每個完成的 action／world 回合在 `state.log` 記一筆 `{by,text,at}`，最多 40 筆；`memo` 缺漏時取敘事第一句截到 40 字。提示詞以欄名「前情」帶入全部 log，最近六回合照舊。`state.next` 保存最近三個下一步；新團用世界 `starts`，模型沒給時由未了伏筆與在場 NPC 組出三個，不沿用上一回合。舊團缺少 `log`／`next` 時以空記錄與備用下一步補齊。
+- **結局回顧**：進行中 `view.epilogue` 為 null；結團後由已存紀錄純計算 `{title,lines}`，不呼叫模型、不另外存檔。每位有行動回合的角色一到兩句：名字、判定成敗次數、最關鍵的一次判定（優先自然 20／1，否則差距最小）與該回合玩家寫的行動、陣營起訖、最後生死；另列了結與未了伏筆。同名角色按角色 id 分開統計；沒有任何回合的角色不列。
+- 判定成功給 xp 15、失敗 5。長休與短休擲 d20，15 以上觸發一則隨機事件，寫進 notice，並帶進下一回合的提示詞。
+- 敘事 150–300 字（去空白後的字元數）。模型給的少於 150 或多於 300 就換下一個模型重寫一次；仍過長則截到 300 內最後一個句號，仍過短但 ≥80 就收下。
+- 全部模型文字過 `vendor/opencc.mjs` 的 `toTW()` 轉台灣繁體。
+
+## 免費池
+端點 `https://api.kilo.ai/api/gateway/chat/completions`，不送 authorization。先問 `openrouter/free`，15 秒沒有合格答案就同時問 `kilo-auto/free`，先合格者勝；失敗立刻換下一個（最多三次），單次 75 秒、合計 100 秒，`reasoning.enabled=false`，`max_tokens` 8000。回應可能把 JSON 包在 ``` 裡或前後有雜訊，要取出最外層物件；`finish_reason` 為 length、空內容、壞 JSON、缺必要欄位都算失敗，換下一個。Turn.engine 存實際回應的 `model`。創角時三次都失敗就用 `plan=null`，engine 記 `規則引擎`；回合失敗就 failed，不假造敘事。
+
+## 節流（滑動視窗，存資料庫）
+GM 回合與創角都算：每位玩家 3 次/分、40 次/時；每團 6 次/分；全站 30 次/分；同一 IP 6 次/分。另：新玩家每 IP 每小時 10 位、開團每人每天 8 個。IP 只存加鹽雜湊。超限回 429、`code:'throttled'`、`wait` 秒數。
+輸入上限：行動與指令 300 字、背景 120 字、名字 16 字、標題 40 字、自訂世界每欄 600 字；請求 16 KB。
+
+## 進行中的回合
+- 有回合或創角在等模型時，`end` 回 409 `busy`；`delete` 照做，之後的模型回覆不得寫回。
+- 回合失敗還原角色時，保留期間新加入的角色。

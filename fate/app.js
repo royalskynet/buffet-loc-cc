@@ -27,12 +27,15 @@ const state = {
   charForm: { name: '', job: '', background: '', race: '', law: '0', moral: '0' },
   panel: null,
   sending: false,
+  charSubmitting: false,
   restoreCode: '',
   notice: ''
 };
 
 let pollTimer = 0;
 let polling = false;
+let composing = 0;
+let renderDeferred = false;
 
 async function api(path, options = {}) {
   const headers = { 'content-type': 'application/json' };
@@ -150,11 +153,45 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+function attrSel(name, value) {
+  return `[${name}="${String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"]`;
+}
+
+function captureInputFocus() {
+  const el = document.activeElement;
+  if (!el || !app.contains(el)) return null;
+  if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement) && !(el instanceof HTMLSelectElement)) return null;
+  let selector = '';
+  if (el.dataset.charField) selector = attrSel('data-char-field', el.dataset.charField);
+  else if (el.dataset.threadField) selector = attrSel('data-thread-field', el.dataset.threadField);
+  else if (el.dataset.field) selector = attrSel('data-field', el.dataset.field);
+  else if (el.dataset.testid) selector = attrSel('data-testid', el.dataset.testid);
+  if (!selector) return null;
+  return { selector, start: el.selectionStart, end: el.selectionEnd };
+}
+
+function restoreInputFocus(saved) {
+  if (!saved) return;
+  const el = app.querySelector(saved.selector);
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  if (typeof el.setSelectionRange === 'function' && saved.start !== null && saved.start !== undefined) {
+    try { el.setSelectionRange(Math.min(saved.start, el.value.length), Math.min(saved.end, el.value.length)); } catch { /* select 等元件沒有游標 */ }
+  }
+}
+
 function render() {
+  if (composing > 0) {
+    renderDeferred = true;
+    return;
+  }
+  renderDeferred = false;
+  const focused = captureInputFocus();
   const wasNearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 80;
   const oldScroll = window.scrollY;
   const content = state.route.name === 'thread' ? threadPage() : boardPage();
   app.innerHTML = content + helpOverlay() + characterModal();
+  restoreInputFocus(focused);
   if (state.route.name === 'thread') {
     const last = state.view?.turns?.at(-1);
     const sig = last ? `${state.view.id}:${last.id}:${last.status}:${last.rolls?.length || 0}` : '';
@@ -277,7 +314,7 @@ function threadPage() {
         </div>
       </section>
       <main class="story-flow">${turns || '<div class="turn"><div class="narrative">劇本還在等第一行字。</div></div>'}</main>
-      ${composer(v)}
+      ${v.status === 'ended' ? epiloguePanel(v) : composer(v)}
       ${drawer()}
     </div>`;
 }
@@ -366,6 +403,10 @@ function composer(v) {
   const explanation = state.mode === 'action'
     ? '角色行動：寫你的角色想做什麼，伺服器會判定、擲骰並改變數值。'
     : '世界指令：寫你提議的世界變化；GM 可接受、部分接受、扭曲接受或拒絕。';
+  const hook = [...(v.state?.hooks || [])].reverse().find((h) => h && !h.done && h.text);
+  const goal = hook ? `<div class="goal-line" data-testid="goal" title="${esc(hook.text)}">目標：${esc(hook.text)}</div>` : '';
+  const canAct = state.mode === 'action' && ch && ch.status === 'alive' && !actionNeedsChar && !down;
+  const suggestions = canAct ? (v.state?.next || []).filter(Boolean).slice(0, 3).map((text, i) => `<button type="button" data-action="suggest" data-index="${i}" data-testid="suggest">${esc(text)}</button>`).join('') : '';
   let body = '';
   if (actionNeedsChar) {
     body = `<div class="create-entry"><p>你還沒有角色。創角後才能送出行動；世界指令與圍觀不受影響。</p><button type="button" data-action="create-character" data-testid="create-character">創角</button></div>`;
@@ -383,8 +424,26 @@ function composer(v) {
           <button type="button" class="mode-tab${state.mode === 'world' ? ' active' : ''}" data-action="mode-world" data-testid="mode-world">世界指令</button>
         </div>
         ${helpers(v, ch) || `<div class="mode-help">${explanation}</div>`}
+        ${goal}
         ${state.error ? `<div class="error-box" data-testid="error">${esc(state.error)}</div>` : ''}
+        ${suggestions ? `<div class="suggest-row">${suggestions}</div>` : ''}
         ${body}
+      </div>
+    </footer>`;
+}
+
+function epiloguePanel(v) {
+  const e = v.epilogue;
+  const lines = (e?.lines || []).map((line) => `<p>${esc(line)}</p>`).join('');
+  return `
+    <footer class="composer epilogue-composer">
+      <div class="composer-inner">
+        ${dock()}
+        <section class="epilogue" data-testid="epilogue">
+          <h2>${esc(e?.title || '故事落幕')}</h2>
+          ${lines || '<p>這團已經結束，故事留在這頁。</p>'}
+        </section>
+        <button type="button" data-action="back">回招募板</button>
       </div>
     </footer>`;
 }
@@ -474,9 +533,11 @@ function worldPanel() {
   const npcs = (s.npcs || []).map((n) => `<div class="stat-line"><span>${esc(n.name)}</span><strong>${num(n.attitude)}</strong></div><p>${esc(n.note)}</p>`).join('');
   const factions = (s.factions || []).map((f) => `<div class="stat-line"><span>${esc(f.name)}</span><strong>${num(f.score) >= 0 ? '+' : ''}${num(f.score)}</strong></div>`).join('');
   const hooks = (s.hooks || []).map((h) => `<div class="stat-line"><span>${esc(h.text)}</span><strong>${h.done ? '已了' : '未了'}</strong></div>`).join('');
+  const logItems = [...(s.log || [])].reverse().map((x) => `<div class="log-item"><div class="stat-line"><strong>${esc(x.by || '旅人')}</strong><small>${esc(fmtTime(x.at))}</small></div><p>${esc(x.text)}</p></div>`).join('');
   return `
     <section class="paper-box"><div class="stat-line"><span>地點</span><strong>${esc(s.location)}</strong></div><div class="stat-line"><span>時間</span><strong>${esc(s.time)}</strong></div></section>
     ${combatPanel()}
+    <section class="paper-box"><h3>前情</h3>${logItems || '<p class="empty-note">還沒有前情。</p>'}</section>
     <section class="paper-box"><h3>人物</h3>${npcs || '<p class="empty-note">尚未出現重要人物。</p>'}</section>
     <section class="paper-box"><h3>陣營勢力</h3>${factions || '<p class="empty-note">尚無勢力消長。</p>'}</section>
     <section class="paper-box"><h3>伏筆</h3>${hooks || '<p class="empty-note">桌上還沒有伏筆。</p>'}</section>
@@ -518,12 +579,13 @@ function characterModal() {
   if (!state.creating) return '';
   const w = currentWorld();
   const races = (w?.races || []).map((r) => `<option value="${esc(r.name)}"${state.charForm.race === r.name ? ' selected' : ''}>${esc(r.name)}${r.trait ? `（${esc(r.trait)}）` : ''}</option>`).join('');
-  const archetypes = (w?.archetypes || []).map((a) => `${esc(a.job)}：${esc(a.background)}`).join('；');
+  const archetypes = (w?.archetypes || []).map((a, i) => `<button type="button" class="archetype" data-action="archetype" data-index="${i}" data-testid="archetype"><strong>${esc(a.job)}</strong><small>${esc(a.background)}</small></button>`).join('');
   return `
     <div class="modal">
       <section class="modal-card">
         <h2>創角</h2>
-        <p class="empty-note">職業與背景各一句話就夠。總能力固定，角色送出後一次定案。${archetypes ? `參考：${archetypes}` : ''}</p>
+        <p class="empty-note">${state.charSubmitting ? '正在創角，請稍候，不要重複送出。' : '職業與背景各一句話就夠。總能力固定，角色送出後一次定案。'}</p>
+        ${archetypes ? `<div class="archetype-list">${archetypes}</div>` : ''}
         <div class="form-grid">
           <label>角色名<input data-testid="char-name" data-char-field="name" value="${esc(state.charForm.name)}" maxlength="16"></label>
           <label>職業<input data-testid="char-job" data-char-field="job" value="${esc(state.charForm.job)}" maxlength="30" placeholder="例如：聖騎士"></label>
@@ -534,7 +596,7 @@ function characterModal() {
           </div>
           <label>善良／邪惡<select data-char-field="moral"><option value="1"${state.charForm.moral === '1' ? ' selected' : ''}>善良</option><option value="0"${state.charForm.moral === '0' ? ' selected' : ''}>中立</option><option value="-1"${state.charForm.moral === '-1' ? ' selected' : ''}>邪惡</option></select></label>
           ${state.error ? `<div class="error-box" data-testid="error">${esc(state.error)}</div>` : ''}
-          <div class="two-col"><button type="button" data-action="close-character">取消</button><button type="button" data-action="submit-character" data-testid="submit-character">送出創角</button></div>
+          <div class="two-col"><button type="button" data-action="close-character">取消</button><button type="button" data-action="submit-character" data-testid="submit-character" ${state.charSubmitting ? 'disabled' : ''}>${state.charSubmitting ? '正在創角…' : '送出創角'}</button></div>
         </div>
       </section>
     </div>`;
@@ -594,7 +656,7 @@ async function createThread() {
 }
 
 async function submitCharacter() {
-  if (!state.view?.id) return;
+  if (!state.view?.id || state.charSubmitting) return;
   const body = {
     name: state.charForm.name.trim(),
     job: state.charForm.job.trim(),
@@ -608,15 +670,18 @@ async function submitCharacter() {
     return;
   }
   state.error = '';
+  state.charSubmitting = true;
+  render();
   try {
     const data = await api(`/api/threads/${encodeURIComponent(state.view.id)}/characters`, { method: 'POST', body });
     state.view = data.thread;
     state.creating = false;
-    render();
-    schedulePoll();
   } catch (e) {
     state.error = e.message;
+  } finally {
+    state.charSubmitting = false;
     render();
+    schedulePoll();
   }
 }
 
@@ -779,9 +844,29 @@ function handleAction(el, ev) {
     if (!state.charForm.race) state.charForm.race = race;
     render();
   }
+  else if (a === 'archetype') {
+    const picked = currentWorld()?.archetypes?.[num(el.dataset.index, -1)];
+    if (picked) {
+      state.charForm.job = picked.job || '';
+      state.charForm.background = picked.background || '';
+    }
+    render();
+  }
   else if (a === 'close-character') { state.creating = false; state.error = ''; render(); }
   else if (a === 'submit-character') return submitCharacter();
   else if (a === 'send') return sendTurn();
+  else if (a === 'suggest') {
+    const text = state.view?.state?.next?.[num(el.dataset.index, -1)];
+    if (text) {
+      state.drafts.action = text;
+      render();
+      const box = app.querySelector('[data-testid="turn-input"]');
+      if (box) {
+        box.focus({ preventScroll: true });
+        box.setSelectionRange(box.value.length, box.value.length);
+      }
+    }
+  }
   else if (a === 'resend') return sendTurn(el.dataset.text || '', el.dataset.type || state.mode);
   else if (a === 'open-character') { state.panel = 'character'; render(); }
   else if (a === 'open-align') { state.panel = 'align'; render(); }
@@ -792,6 +877,16 @@ function handleAction(el, ev) {
   else if (a === 'manage') return manage(el.dataset.op);
   else if (a === 'quick') return quick(el.dataset.op, el.dataset.item || '', el.dataset.target || '');
 }
+
+app.addEventListener('compositionstart', (ev) => {
+  if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) composing += 1;
+}, true);
+
+app.addEventListener('compositionend', (ev) => {
+  if (!(ev.target instanceof HTMLInputElement) && !(ev.target instanceof HTMLTextAreaElement)) return;
+  composing = Math.max(0, composing - 1);
+  if (!composing && renderDeferred) setTimeout(render, 0);
+}, true);
 
 app.addEventListener('change', (ev) => { if (ev.target.matches('[data-inspire]')) state.inspire = ev.target.checked; });
 
@@ -839,7 +934,11 @@ window.addEventListener('hashchange', () => {
   try {
     await ensurePlayer();
     await loadWorlds();
-    await route();
+    // 載入期間就能點「開團」「怎麼玩」；route() 會重設它們，這裡保留已打開的。
+    const { showCreate, help } = state;
+    const routed = route();
+    if (state.route.name === 'board') Object.assign(state, { showCreate, help });
+    await routed;
   } catch (e) {
     state.boardError = e.message || '無法連上命運接龍伺服器。';
     app.innerHTML = `<div class="app-shell"><header class="topbar"><div class="seal">命</div><h1 class="brand">命運接龍</h1></header><div class="error-box" data-testid="error">${esc(state.boardError)}</div></div>`;
