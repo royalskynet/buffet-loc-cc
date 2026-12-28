@@ -148,6 +148,8 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
   const count = (key, since) => int(one('SELECT COUNT(*) AS c FROM throttle WHERE k = ? AND at >= ?', key, since)?.c, 0);
   const deleteUsage = (batch) => { if (batch) rows('DELETE FROM throttle WHERE batch = ?', batch); };
 
+  const deletedThreads = new Set();
+
   function loadThread(threadId) {
     if (cache.has(threadId)) return cache.get(threadId);
     const row = one('SELECT data FROM threads WHERE id = ?', threadId);
@@ -163,6 +165,7 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
   }
 
   function persist(thread, { rev = true } = {}) {
+    if (deletedThreads.has(thread.id)) return; // 等模型期間被刪的團，不得寫回復活
     if (rev) thread.rev = int(thread.rev, 0) + 1;
     thread.updatedAt = now();
     rows('INSERT OR REPLACE INTO threads (id, data) VALUES (?, ?)', thread.id, JSON.stringify(thread));
@@ -170,6 +173,7 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
   }
 
   function deleteThread(thread) {
+    deletedThreads.add(thread.id);
     rows('DELETE FROM threads WHERE id = ?', thread.id);
     cache.delete(thread.id);
   }
@@ -483,6 +487,13 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
       }
       state.npcs = state.npcs.slice(0, 12);
     }
+    if (Array.isArray(updates.hooksDone)) {
+      for (const raw of updates.hooksDone) {
+        const value = text(raw, 120);
+        if (!value) continue;
+        for (const hook of state.hooks) if (hook.text === value || hook.text.includes(value)) hook.done = true;
+      }
+    }
     if (Array.isArray(updates.hooksAdd)) {
       for (const raw of updates.hooksAdd) {
         const value = toTW(text(raw, 120));
@@ -494,13 +505,6 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
           state.hooks.splice(oldestDone, 1);
         }
         if (state.hooks.length < 10) state.hooks.push({ text: value, done: false });
-      }
-    }
-    if (Array.isArray(updates.hooksDone)) {
-      for (const raw of updates.hooksDone) {
-        const value = text(raw, 120);
-        if (!value) continue;
-        for (const hook of state.hooks) if (hook.text === value || hook.text.includes(value)) hook.done = true;
       }
     }
     if (Array.isArray(updates.factions)) {
@@ -749,6 +753,7 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
   async function processActionTurn(thread, turn, player, input) {
     const char = thread.characters.find((c) => c.id === turn.characterId);
     if (!char || char.status !== 'alive') throw new Error('character unavailable');
+    combatGate(thread, char); // 排隊期間先攻可能已輪到隊友
     const judgmentOut = await gm.judgeAction({ world: worldFor(thread), thread, character: char, input: { type: 'action', text: turn.text } });
     turn.engine = judgmentOut.engine;
     const result = resolveActionRolls(thread, turn, char, judgmentOut.data, input);
@@ -773,7 +778,8 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
   function restoreSnapshot(thread, turn) {
     const snap = snapshots.get(turn.id);
     if (!snap) return;
-    thread.characters = clone(snap.characters);
+    const known = new Set(snap.characters.map((c) => c.id));
+    thread.characters = [...clone(snap.characters), ...thread.characters.filter((c) => !known.has(c.id))];
     thread.state = clone(snap.state);
     thread.alignLog = clone(snap.alignLog);
     snapshots.delete(turn.id);
@@ -1090,7 +1096,12 @@ export function createGame({ sql, fetch, now, rng, adminCode, ipSalt = '' }) {
     }
     if (op === 'open') thread.open = true;
     if (op === 'close') thread.open = false;
-    if (op === 'end') thread.status = 'ended';
+    if (op === 'end') {
+      const busy = (thread.turns || []).some((t) => t.status === 'judging' || t.status === 'narrating')
+        || [...characterLocks].some((key) => key.startsWith(`${thread.id}:`));
+      if (busy) throwErr('busy', '還有回合或創角在進行，等它寫完再落幕。', 409);
+      thread.status = 'ended';
+    }
     const message = op === 'open' ? '團主重新開放圍觀指令。' : op === 'close' ? '團主關閉了圍觀指令。' : '團主為這段命運落下了帷幕。';
     systemTurn(thread, player || { name: '管理者' }, `管理操作 ${op}`, { notices: [{ kind: 'manage', text: message }] });
     persist(thread);

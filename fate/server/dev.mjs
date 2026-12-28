@@ -123,7 +123,8 @@ async function sendStatic(req, res) {
   catch { pathname = '/'; }
   if (pathname === '/') pathname = '/index.html';
   const file = path.normalize(path.join(webRoot, pathname));
-  if (!file.startsWith(webRoot + path.sep) && file !== path.join(webRoot, 'index.html')) {
+  // 前端在上一層；本目錄（含開發資料庫）不對外送出。
+  if (!file.startsWith(webRoot + path.sep) || file.toLowerCase().startsWith(root.toLowerCase())) {
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
     res.end('forbidden');
     return;
