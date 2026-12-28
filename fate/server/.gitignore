@@ -1,0 +1,4 @@
+node_modules
+.wrangler
+.dev.sqlite*
+.fate-dev.sqlite*
