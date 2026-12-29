@@ -151,6 +151,13 @@ export function isThreatText(value) {
   return /威脅|恐嚇|恫嚇|逼問|逼迫|脅迫|拷問/.test(String(value || ''));
 }
 
+// 模型常把有代價的大事判成 free；只補很明確的動作，問句與否定不算。
+export function isRiskyText(value) {
+  const s = String(value || '');
+  if (/[？?嗎呢]\s*$/.test(s) || /^(問|詢問|請教|打聽)/.test(s)) return false;
+  return /(?<![不沒別])(?:擋住|擋下|攔住|搶救|救出|救起|救回|去救|談條件|討價還價|說服|哄騙|欺騙|偷走|偷拿|潛入|溜進|溜過|闖進|闖過|撬開|追上|甩開|攀上|爬上|跳過)/.test(s);
+}
+
 function isUnarmedText(value, weaponName) {
   const s = String(value || '');
   if (!/拳|踢|踹|肘擊/.test(s)) return false;
@@ -1161,7 +1168,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const push = input?.push && typeof input.push === 'object' ? input.push : null;
     const judgedKind = ['free', 'check', 'attack', 'cast', 'save'].includes(judgment.kind) ? judgment.kind : 'check';
     let kind = push ? 'check' : judgedKind;
-    if (!push && judgedKind === 'free' && judgment.risky === true) kind = 'check';
+    if (!push && judgedKind === 'free' && (judgment.risky === true || isRiskyText(turn?.text))) kind = 'check';
     judgment = { ...judgment, horror: judgment.horror === 'minor' || judgment.horror === 'major' ? judgment.horror : 'none' };
     if (lastStand) {
       kind = 'check';
