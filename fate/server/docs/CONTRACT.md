@@ -64,23 +64,33 @@ JSON。身分用標頭 `x-player: <10 碼代碼>`。錯誤：`{error:{code, mess
 | POST /api/threads/:id/turns | `{type:'action'\|'world', text, inspire?}` | 立刻回 `{thread:View}`，回合在背景跑 |
 | POST /api/threads/:id/quick | `{op:'death'\|'aid'\|'short'\|'long'\|'buy'\|'sell'\|'use'\|'skip', item?, target?}` | `{thread:View}`，不用模型 |
 | POST /api/threads/:id/like | 切換 | `{likes, liked}` |
-| POST /api/threads/:id/manage | `{op:'open'\|'close'\|'end'\|'delete'}`，限團主或 adminCode | `{thread:View}` 或 `{deleted:true}` |
+| POST /api/threads/:id/manage | `{op:'open'\|'close'\|'end'\|'delete'\|'quest'}`，限團主或 adminCode | `{thread:View}` 或 `{deleted:true}` |
 
 Card：`{id, title, world, worldName, pitch, owner, status:'active'|'ended', open, likes, liked, watching, players, turns, updatedAt}`
-View：Card 加上 `{rev, mine:{owner:boolean, characterId:string|null}, custom, characters:[Character], state:{location,time,npcs,factions,hooks:[{text,done}],combat:null|Combat,log:[{by,text,at}],next:[string]}, turns:[Turn]（最近 60 筆，舊到新）, alignLog:[{name,from,to,reason,at}], epilogue:null|{title,lines:[string]}, limits:{minute,hour}（剩餘次數）}`
-Turn：`{id, type:'opening'|'action'|'world'|'system', by, characterId, text, status:'judging'|'narrating'|'done'|'failed', rolls:[Roll], verdict:null|{result:'accept'|'partial'|'twist'|'reject', reason}, narrative, notices:[{kind:'align'|'warn'|'level'|'gain'|'combat'|'death'|'event'|'manage', text}], engine, at}`
+View：Card 加上 `{rev, mine:{owner:boolean, characterId:string|null}, custom, quest:null|PublicQuest, characters:[Character], state:{location,time,npcs,factions,hooks:[{text,done}],combat:null|Combat,log:[{by,text,at}],next:[string]}, turns:[Turn]（最近 60 筆，舊到新）, alignLog:[{name,from,to,reason,at}], epilogue:null|{title,lines:[string]}, limits:{minute,hour}（剩餘次數）}`。`state` 不輸出內部委託資料。
+Turn：`{id, type:'opening'|'quest'|'action'|'world'|'system', by, characterId, text, status:'judging'|'narrating'|'done'|'failed', rolls:[Roll], verdict:null|{result:'accept'|'partial'|'twist'|'reject', reason}, narrative, notices:[{kind:'align'|'warn'|'level'|'gain'|'combat'|'death'|'event'|'manage', text}], engine, at}`
+
+## 委託
+- 開團時立刻排入一個 `{type:'quest', by:'委託', status:'narrating', text:'有人上門求助'}` 回合，走同一條回合佇列；委託類型由伺服器用注入的 `rng` 從「陰謀調查／戰鬥／解謎／沒有陰謀」抽一種，只把抽到的一種交給模型。模型依當下世界產生真相、求助者、困擾、期限、段落、線索、NPC 與可行第一步；不得寫死任何一份委託內容。
+- 結構不合格就換下一個模型：真相至少 2 句且合計 80 字、求助至少 50 字、2–3 段且每段有 goal／done／至少 3 條 clues、NPC 與 starts 各至少 2 個，主要 goal 不得提到隱藏人物（名字出現在真相、未出現在求助、也不是求助者）。
+- 產生成功後內部存 `state.quest={kind,truth,giver,plea,goal,deadline,consequence,stages,endings,reward,stage:0,status:'open',raised:false}`；字串限長並轉台灣繁體。`consequence` 或 starts 提到隱藏人物時，前者存空字串、後者丟掉。NPC 併入 `state.npcs`（同名不重複且包含求助者），`state.next` 換成剩下的 starts，原本沒有地點才填入產生的地點。報酬：cyber 120、coc 40、其他 60。
+- 委託回合完成時 `by` 換成求助者，敘事是求助者的話，另起一行寫每人報酬（數字與該世界 currency）和期限。產生失敗、逾時或重啟中斷時移除該回合，`quest` 為 null，不留失敗回合。
+- `manage` 的 `op:'quest'` 讓沒有委託的舊團補產生；限團主或 adminCode、進行中、沒有委託、沒有正在產生，套用既有 GM 節流；已有委託回 409。不自動改舊團。
+- PublicQuest：`{giver,plea,goal,deadline,reward,consequence,status,stage,total,stageGoal}`；stage 從 1 起算，reward 含加價。truth、done、clues、endings、kind、未到段落的 goal 與其他內部委託資料不得出現在任何進行中 API 回應。
+- 有委託時，判定、敘事與世界指令提示詞都帶真相、目前段落 goal／done／clues、結局與 status；線索必須指向真相，不另編幕後黑手或改寫真相，不直接說破。敘事輸出可有 `quest:{stageDone,raise,declined}`。只有角色行動、`stageDone===true` 且該角色沒有失敗判定時才推進，一回合最多一段；最後一段還有活著敵人時不算完成。`raise===true` 且這回合該角色有成功判定時，報酬加 50%，一團一次。`declined` 是布林才切換 `declined/open`。推進與狀態改變要有 notice。
+- 最後一段完成時 status 變 `done`，每位沒死亡的角色各得一次報酬與 50 經驗並有 notice；之後不再推進或重發。
 
 ## 回合流程
 - 同一團一次只跑一個模型回合，其餘照順序排。單回合總時限 100 秒；`judging/narrating` 超過 120 秒，下次任何人讀取該團時改為 failed，之後的排隊繼續。failed 不扣節流次數、不改任何數值，前端可重送。
 - **action**：需要自己的活著角色，否則 `need_character`。
   1. 判定：模型回 `{kind:'free'|'check'|'attack'|'cast'|'save', strike:boolean, skill, dc, level, attr, adv, target, reason, enemies:[…]}`。先存 rolls、狀態轉 narrating（玩家先看到骰子）。
   2. 伺服器結算：`cast` 扣法術位，沒有就改成失敗並說明；`enemies` 有值且不在戰鬥就開戰、擲先攻；戰鬥中依序，輪到別的玩家角色時回 `not_your_turn`，那人閒置 90 秒後其他人可用 `skip`；排隊的行動輪到時再查一次先攻，已輪到隊友就記為失敗、不扣額；玩家動作後由伺服器跑完接著的敵人攻擊；已開戰且玩家親手傷敵時（模型回 `strike:true`，或原文字面明確，見 `isAttackText`），`free/check/save` 改以 `attack` 結算，`cast` 有法術位也扣一格後改以 `attack` 結算；一邊全倒就結束戰鬥，勝利給 xp 與該世界貨幣。
-  3. 敘事：模型拿到既成結果，回 `{narrative, memo, next, updates}`。
-- **world**：不用角色；`open=false` 時沒有角色的人回 `spectators_closed`。模型一次回 `{verdict, reason, narrative, memo, next, updates}`。伺服器忽略其中所有角色數值、物品、陣營變化；`reject` 時忽略全部 updates。
+  3. 敘事：模型拿到既成結果，回 `{narrative, memo, next, updates, quest}`。
+- **world**：不用角色；`open=false` 時沒有角色的人回 `spectators_closed`。模型一次回 `{verdict, reason, narrative, memo, next, updates, quest}`。伺服器忽略其中所有角色數值、物品、陣營變化；`reject` 時忽略全部 updates。
 - **updates**：`{location, time, npcs:[{name,attitude,note}], hooksAdd:[string], hooksDone:[string], factions:[{name,delta}], self:{hp, san, addItem, removeItem, gold, conditionsAdd, conditionsRemove, inspiration, align:{law,moral,reason}}}`。夾限：npc attitude −3..3、faction delta ±1、hp −8..0（只在判定失敗時）、san −6..0（限 coc）、gold ±25、addItem 一件 20 字內、npcs 最多 12、hooks 列表最多 10。hooks 的容量限制只看未了伏筆；列表已滿且有已了伏筆時，新伏筆先擠掉最舊的已了伏筆，未了伏筆滿 10 條時不收新伏筆。`self` 的物品、金錢、HP、SAN、狀態、靈感只有實際改變才加 notice，金錢用該世界 `currency` 稱呼；增加用 `gain`、減少用 `warn`，文字寫角色名與夾限後的實際變動量。陣營變化寫 alignLog 並加 notice：`陣營變化：〈名字〉守序善良 → 中立善良（原因）`；coc 陣營惡化另扣 SAN 1。
 - **佔位文字**：輸出範例中的說明文字（如「地點」「線索」「一件20字內物品」）被模型照抄時一律當成未填，不進物品、地點、時間、NPC、勢力、伏筆、前情、下一步、敵人名稱或陣營原因。
 - **memo／next／前情**：action 敘事與 world 回覆可有頂層 `memo`（這回合改變了什麼，40 字內一句）與 `next`（三個具體下一步，各 24 字內、動詞開頭、手段不同、扣住現場的人或物）；缺漏或型別錯誤不算模型失敗，不得因此換模型。每個完成的 action／world 回合在 `state.log` 記一筆 `{by,text,at}`，最多 40 筆；`memo` 缺漏時取敘事第一句截到 40 字。提示詞以欄名「前情」帶入全部 log，最近六回合照舊。`state.next` 保存最近三個下一步；新團用世界 `starts`，模型沒給時由未了伏筆與在場 NPC 組出三個，不沿用上一回合。舊團缺少 `log`／`next` 時以空記錄與備用下一步補齊。
-- **結局回顧**：進行中 `view.epilogue` 為 null；結團後由已存紀錄純計算 `{title,lines}`，不呼叫模型、不另外存檔。每位有行動回合的角色一到兩句：名字、判定成敗次數、最關鍵的一次判定（優先自然 20／1，否則離門檻最近）與該回合玩家寫的完整行動、陣營起訖、最後生死；判定結果用門檻白話寫明方向。另列最多 3 筆非 reject 世界指令與結果、前情最後 3 筆、結團時仍站著的敵人與 HP；有伏筆才分了結與未了列出。同名角色按角色 id 分開統計；沒有任何回合的角色不列。
+- **結局回顧**：進行中 `view.epilogue` 為 null；結團後由已存紀錄純計算 `{title,lines}`，不呼叫模型、不另外存檔。每位有行動回合的角色一到兩句：名字、判定成敗次數、最關鍵的一次判定（優先自然 20／1，否則離門檻最近）與該回合玩家寫的完整行動、陣營起訖、最後生死；判定結果用門檻白話寫明方向。另列最多 3 筆非 reject 世界指令與結果、前情最後 3 筆、結團時仍站著的敵人與 HP；有伏筆才分了結與未了列出；有委託則寫明是否完成，未完成寫 consequence，最後交代真相（只有 ended 才出現）。同名角色按角色 id 分開統計；沒有任何回合的角色不列。
 - 判定成功給 xp 15、失敗 5。長休與短休擲 d20，15 以上觸發一則隨機事件，寫進 notice，並帶進下一回合的提示詞。
 - 敘事 150–300 字（去空白後的字元數）。模型給的少於 150 或多於 300 就換下一個模型重寫一次；仍過長則截到 300 內最後一個句號，仍過短但 ≥80 就收下。
 - 全部模型文字過 `vendor/opencc.mjs` 的 `toTW()` 轉台灣繁體。

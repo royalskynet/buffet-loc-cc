@@ -7,10 +7,13 @@ function setup() {
   const db = new DatabaseSync(':memory:');
   const sql = (q, ...p) => { const s = db.prepare(q); return s.columns().length ? s.all(...p) : (s.run(...p), []); };
   const f = { t: 1_800_000_000_000, reply: {}, gate: null, fail: false, calls: 0 };
-  const fetch = async () => {
+  const fetch = async (_url, init) => {
     f.calls++;
     const reply = f.reply;
-    if (f.gate) await f.gate;
+    let system = '';
+    try { system = JSON.parse(init?.body || '{}').messages?.[0]?.content || ''; } catch { system = ''; }
+    const actionNarrative = system.includes('"narrative"') && system.includes('"self"');
+    if (actionNarrative && f.gate) await f.gate;
     if (f.fail) return new Response('x', { status: 500 });
     const data = { kind: 'check', skill: 'persuasion', dc: 5, level: 'regular', adv: 'none', reason: '測試', enemies: [], baseClass: 'fighter', verdict: 'accept', narrative: '雨落在石階上，火光晃了一下。'.repeat(14), updates: {}, ...reply };
     return Response.json({ model: 'fake/x', choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(data) } }] });
@@ -93,8 +96,8 @@ const quick = (f, code, body) => f.api('POST', f.path + '/quick', body, code);
 const char = (v, name) => v.characters.find((c) => c.name === name);
 
 function gateNarration(f) {
-  let open; const wait = new Promise((r) => { open = r; }); const base = f.calls;
-  Object.defineProperty(f, 'gate', { configurable: true, get: () => (f.calls > base + 1 ? wait : null), set: () => {} });
+  let open; const wait = new Promise((r) => { open = r; });
+  Object.defineProperty(f, 'gate', { configurable: true, get: () => wait, set: () => {} });
   return () => { Object.defineProperty(f, 'gate', { configurable: true, writable: true, value: null }); open(); };
 }
 

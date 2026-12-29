@@ -97,6 +97,43 @@ function validObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value);
 }
 
+
+const qtext = (v) => typeof v === 'string' ? v.trim() : '';
+const qlen = (v) => qtext(v).replace(/\s/g, '').length;
+
+export function hiddenQuestNames(data) {
+  const truth = Array.isArray(data?.truth) ? data.truth.map(qtext).filter(Boolean).join('') : '';
+  const problem = qtext(data?.problem);
+  const giver = qtext(data?.giver);
+  const names = [];
+  for (const npc of Array.isArray(data?.npcs) ? data.npcs : []) {
+    const name = qtext(npc?.name);
+    if (name && !names.includes(name)) names.push(name);
+  }
+  return names.filter((name) => truth.includes(name) && !problem.includes(name) && !giver.includes(name));
+}
+
+export function validateQuestData(data) {
+  const truth = Array.isArray(data?.truth) ? data.truth.map(qtext).filter(Boolean) : [];
+  if (truth.length < 2 || truth.join('').replace(/\s/g, '').length < 80) return 'truth';
+  if (qlen(data?.problem) < 50) return 'problem';
+  for (const key of ['giver', 'goal', 'deadline', 'consequence', 'endings']) if (!qtext(data?.[key])) return key;
+  const stages = Array.isArray(data?.stages) ? data.stages : [];
+  if (stages.length < 2 || stages.length > 3) return 'stages';
+  for (const stage of stages) {
+    if (!qtext(stage?.goal) || !qtext(stage?.done)) return 'stages';
+    const clues = Array.isArray(stage?.clues) ? stage.clues.filter((x) => qtext(x)) : [];
+    if (clues.length < 3) return 'stages';
+  }
+  const npcs = Array.isArray(data?.npcs) ? data.npcs.filter((x) => qtext(x?.name)) : [];
+  if (npcs.length < 2) return 'npcs';
+  const starts = Array.isArray(data?.starts) ? data.starts.filter((x) => qtext(x)) : [];
+  if (starts.length < 2) return 'starts';
+  const hidden = hiddenQuestNames(data);
+  if (hidden.some((name) => qtext(data.goal).includes(name) || qtext(stages[0]?.goal).includes(name))) return 'goal leaks hidden character';
+  return null;
+}
+
 export function makeFreePoolAdapter({ fetch = globalThis.fetch, now = Date.now, aliases = ALIASES, timeoutMs = 75_000, totalMs = 100_000, hedgeMs = 15_000 } = {}) {
   return async ({ system, user, validate }) => {
     const deadline = now() + totalMs;
@@ -224,6 +261,26 @@ const SYSTEM_BASE = `你是命運接龍的遊戲主持人（GM）。你負責寫
 - 世界指令的敘事第一句就要讓玩家看到指令的內容怎麼發生；只寫世界與 NPC，不替任何玩家角色做決定或行動。
 `;
 
+const QUEST_SYSTEM = `你是跑團的劇本設計師，只用台灣繁體中文，只輸出一個 JSON 物件。
+依玩家給的世界設定，設計一份短篇委託：有人帶著具體的困擾來求助。先想好真相，再倒推線索。
+類型依指定：陰謀調查＝有人在幕後；戰鬥＝要正面擋下威脅，沒有幕後；解謎＝機關或謎題，謎底要寫明確；沒有陰謀＝看似可疑，其實是意外或誤會。
+規則：人事物都要出自這個世界，不可套用別的世界；真相必須解釋既有開場裡的怪事；每條線索都是玩家看得到或問得到的具體事實，而且指向真相；真相要能解釋求助裡的每個怪事；不可留下答案不明的地方。
+"goal"、"consequence"、"starts"、npc 的 "note"、第一段的 "goal" 都不得洩漏幕後是誰或謎底。
+欄位：
+"truth" 三到四句的陣列：到底發生什麼事、誰做的或什麼造成的、為什麼。
+"giver" 求助者的名字與身分。
+"problem" 求助者親口說的話，60 到 120 字：發生什麼事、為什麼急、求你們做什麼。不要洩漏真相，不要提報酬。
+"goal" 要完成的事，20 字內。
+"deadline" 期限。
+"consequence" 沒人處理會怎樣，40 字內。
+"location" 開場地點。
+"npcs" 三個物件的陣列，各有 "name"、"note"。
+"stages" 兩到三個物件的陣列，各有 "goal"（玩家看得到，不可洩漏真相）、"done"（怎樣算走完這段）、"clues"（三個字串）。
+"starts" 三個玩家可做的第一步，各 20 字內。
+"endings" 一句話：成功與失敗各會怎樣。`;
+
+const QUEST_RULES = `委託規則：線索必須指向真相，不另編幕後黑手或改寫真相；不直接說破，讓玩家自己查到；每回合的故事與 next 至少一項和目前這段有關；玩家卡住就給一條還沒出現過的線索；玩家可以拒絕委託，被拒絕後讓後果慢慢發生。`;
+
 function compactTurns(turns) {
   return (turns || []).slice(-6).map((t) => ({
     type: t.type,
@@ -243,6 +300,20 @@ function characterSummary(c) {
   };
 }
 
+function questContext(thread) {
+  const quest = thread.state?.quest;
+  if (!quest || !Array.isArray(quest.stages) || !quest.stages.length) return null;
+  const stage = quest.stages[Math.min(Math.max(Number(quest.stage) || 0, 0), quest.stages.length - 1)] || {};
+  return {
+    真相: quest.truth,
+    目前目標: stage.goal,
+    完成條件: stage.done,
+    線索: stage.clues,
+    結局: quest.endings,
+    狀態: quest.status,
+  };
+}
+
 function contextPayload({ world, thread, character, input, results }) {
   return {
     世界: {
@@ -258,6 +329,7 @@ function contextPayload({ world, thread, character, input, results }) {
     當前角色: character ? characterSummary(character) : null,
     既成判定結果: results || null,
     技能表: (world.skills || []).map((x) => `${x.key}（${x.name}）`),
+    ...(questContext(thread) ? { 委託: questContext(thread) } : {}),
   };
 }
 
@@ -269,9 +341,9 @@ function outputContract(kind) {
     return '輸出 JSON：{"kind":"free|check|attack|cast|save","strike":true或false,"skill":"技能key","dc":5到25,"level":"regular|hard|extreme","attr":"屬性key","adv":"none|adv|dis","target":"目標","reason":"一句判定理由","enemies":[{"name":"敵人","hp":4到40,"ac":8到18,"attack":{"name":"攻擊","bonus":0到7,"damage":"2d4+2"}}]}。strike 是「玩家這次有沒有親自動手傷害在場的敵人」：真的出手才是 true；威脅、假裝、觀察、閃躲、阻止別人、發問、破壞物件都是 false。沒有敵人時 enemies 給空陣列。戰鬥中動手傷敵就用 attack，不可用潛行或觀察代替；單純問話或查看、沒有風險時用 free。';
   }
   if (kind === 'world') {
-    return '輸出 JSON：{"verdict":"accept|partial|twist|reject","reason":"對玩家說的一句話，30字內，不提規則或系統","narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}]}}。updates 不得包含角色數值、物品或角色陣營。';
+    return '輸出 JSON：{"verdict":"accept|partial|twist|reject","reason":"對玩家說的一句話，30字內，不提規則或系統","narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"quest":{"stageDone":true或false,"raise":true或false,"declined":true或false},"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}]}}。updates 不得包含角色數值、物品或角色陣營。';
   }
-  return '輸出 JSON：{"narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}],"self":{"hp":-8到0,"san":-6到0,"removeItem":"物品名","gold":-25到25,"conditionsAdd":["狀態"],"conditionsRemove":["狀態"],"inspiration":1,"align":{"law":-1到1,"moral":-1到1,"reason":"原因"}}}}。self 只能影響當前角色，且必須符合既成判定；得到東西時可加 "addItem":"20字內的具體物品"，沒有得到東西就省略該欄。';
+  return '輸出 JSON：{"narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"quest":{"stageDone":true或false,"raise":true或false,"declined":true或false},"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}],"self":{"hp":-8到0,"san":-6到0,"removeItem":"物品名","gold":-25到25,"conditionsAdd":["狀態"],"conditionsRemove":["狀態"],"inspiration":1,"align":{"law":-1到1,"moral":-1到1,"reason":"原因"}}}}。self 只能影響當前角色，且必須符合既成判定；得到東西時可加 "addItem":"20字內的具體物品"，沒有得到東西就省略該欄。';
 }
 
 function prompt(kind, payload, extra = '') {
@@ -300,6 +372,7 @@ export function makeGM({ fetch, now }) {
   const pool = makeFreePoolAdapter({ fetch, now });
   const call = async (kind, payload, validate, extra) => {
     const p = prompt(kind, payload, extra);
+    if (kind !== 'character' && payload.委託) p.system += `\n${QUEST_RULES}`;
     if (kind === 'judge') p.system += `\nskill 只能填這些 key：${(payload.技能表 || []).join('、')}。`;
     const out = await pool({ ...p, validate });
     if (out.data && typeof out.data.narrative === 'string') out.data.narrative = toTW(out.data.narrative);
@@ -307,6 +380,21 @@ export function makeGM({ fetch, now }) {
   };
 
   return {
+    async createQuest({ world, thread, kind }) {
+      const user = {
+        世界: {
+          名稱: world.name,
+          基調: world.tone,
+          設定: thread.custom?.lore || world.pitch,
+          開場: world.opening,
+          地點: thread.state?.location || world.location || '',
+          時間: thread.state?.time || world.time || '',
+          既有人物: thread.state?.npcs || [],
+        },
+        類型: kind,
+      };
+      return pool({ system: QUEST_SYSTEM, user, validate: validateQuestData });
+    },
     async createCharacter({ world, thread, input }) {
       return call('character', contextPayload({ world, thread, input }), (x) => {
         const keys = ['baseClass', 'attrOrder', 'attrs', 'skills', 'gear', 'features', 'weapon'];
