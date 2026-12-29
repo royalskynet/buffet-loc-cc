@@ -11,9 +11,16 @@ function poolTimeoutError(ms) {
 }
 
 // 一個計時器同時涵蓋標頭與內文；race 是為了對付不遵守 abort 的注入 fetch。
-async function fetchTextWithin(fetchImpl, url, init, timeoutMs) {
+async function fetchTextWithin(fetchImpl, url, init, timeoutMs, parentSignal = null) {
   if (!(timeoutMs > 0)) throw poolTimeoutError(0);
   const controller = new AbortController();
+  const stopParent = () => {
+    try { controller.abort(); } catch { /* best effort */ }
+  };
+  if (parentSignal) {
+    if (parentSignal.aborted) stopParent();
+    else parentSignal.addEventListener('abort', stopParent, { once: true });
+  }
   let timer;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => {
@@ -29,6 +36,7 @@ async function fetchTextWithin(fetchImpl, url, init, timeoutMs) {
     return { res, text };
   } finally {
     clearTimeout(timer);
+    if (parentSignal) parentSignal.removeEventListener?.('abort', stopParent);
   }
 }
 
@@ -139,8 +147,12 @@ export function validateQuestData(data) {
 }
 
 export function makeFreePoolAdapter({ fetch = globalThis.fetch, now = Date.now, aliases = ALIASES, timeoutMs = 75_000, totalMs = 100_000, hedgeMs = 15_000 } = {}) {
-  return async ({ system, user, validate }) => {
-    const deadline = now() + totalMs;
+  return async ({ system, user, validate, deadlineAt = null, totalMs: callTotalMs = null } = {}) => {
+    const hasCallBudget = callTotalMs !== null && callTotalMs !== undefined && Number.isFinite(Number(callTotalMs));
+    const budgetMs = hasCallBudget ? Number(callTotalMs) : totalMs;
+    const hasDeadline = deadlineAt !== null && deadlineAt !== undefined && Number.isFinite(Number(deadlineAt));
+    const deadline = hasDeadline ? Number(deadlineAt) : now() + budgetMs;
+    const cancel = new AbortController();
     const failures = [];
     const messages = [
       { role: 'system', content: system },
@@ -159,7 +171,7 @@ export function makeFreePoolAdapter({ fetch = globalThis.fetch, now = Date.now, 
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ model, temperature: 0.4, max_tokens: 8000, reasoning: { enabled: false }, messages }),
-        }, Math.min(timeoutMs, left));
+        }, Math.min(timeoutMs, left), cancel.signal);
         if (!res.ok) {
           const e = new Error(String(res.status));
           e.poolReason = String(res.status);
@@ -219,7 +231,14 @@ export function makeFreePoolAdapter({ fetch = globalThis.fetch, now = Date.now, 
       let active = 0;
       let settled = false;
       let timer;
-      const finish = (value) => { settled = true; clearTimeout(timer); resolve(value); };
+      const finish = (value) => {
+        settled = true;
+        clearTimeout(timer);
+        if (value) {
+          try { cancel.abort(); } catch { /* best effort */ }
+        }
+        resolve(value);
+      };
       const launch = () => {
         clearTimeout(timer);
         if (settled) return;
@@ -293,7 +312,8 @@ const QUEST_SYSTEM = `你是跑團的劇本設計師，只用台灣繁體中文�
 const QUEST_RULES = `委託規則：線索必須指向真相，不另編幕後黑手或改寫真相；不直接說破，讓玩家自己查到；每回合的故事與 next 至少一項和目前這段有關；玩家卡住就給一條還沒出現過的線索；玩家可以拒絕委託，被拒絕後讓後果慢慢發生。`;
 
 // 玩家行動的中文相鄰雙字組至少要有一些進故事，否則模型多半自顧自寫。
-export function ignoresAction(text, narrative) {
+// 已在最近故事出現過的雙字組不算這次新行動的證據，避免把上一回合重寫一遍也蒙混過關。
+export function ignoresAction(text, narrative, recent = '') {
   const grams = [];
   let run = [];
   const flush = () => {
@@ -305,9 +325,12 @@ export function ignoresAction(text, narrative) {
     else flush();
   }
   flush();
-  if (grams.length < 8) return false;
   const story = toTW(String(narrative || ''));
-  return !grams.some((gram) => story.includes(gram));
+  if (grams.length >= 8 && !grams.some((gram) => story.includes(gram))) return true;
+  const before = toTW(String(recent || ''));
+  if (!before) return false;
+  const fresh = grams.filter((gram) => !before.includes(gram));
+  return fresh.length >= 8 && !fresh.some((gram) => story.includes(gram));
 }
 
 // 連續小寫英文多半是程式欄位或模型殘字；玩家與世界本來用過的字不算。
@@ -439,13 +462,19 @@ function isQuestionText(value) {
   return /[?？問]|打聽|詢問|探問/.test(String(value || ''));
 }
 
+function speculativeStakes(value) {
+  const raw = String(value || '').trim();
+  const match = raw.match(/^(若|如果|一旦)(.*)$/u);
+  return !!match && !/^(?:判定)?失敗/u.test(match[2].trim());
+}
+
 // 判定失敗時由伺服器寫好第一句，模型接著寫；失敗才不會在故事裡消失。
 export function failLead(results) {
   if (results?.success !== false || results?.lastStand) return '';
   const roll = (results.rolls || []).find((x) => x.success === false && ['check', 'save'].includes(x.kind) && !x.sideEffect);
   if (!roll) return '';
   const rawStakes = String(results.stakes || '').trim();
-  const cost = /成功/.test(rawStakes) ? '' : rawStakes
+  const cost = /成功/.test(rawStakes) || speculativeStakes(rawStakes) ? '' : rawStakes
     .replace(/^(?:若|如果|一旦)?(?:判定)?失敗(?:了|時|的話)?(?:則|就|會)?[，,：:]?/, '')
     .split(/或(?!許)|[。；;]/)[0].replace(/^(?:可能)?會?/, '').replace(/[，、\s]+$/, '');
   const real = cost.length >= 4 && !/^(?:無|沒有|none)/i.test(cost);
@@ -467,7 +496,7 @@ export function factLines(results, state) {
       : `${results.lastStand.actor}行動開始時正倒在地上，這次沒有撐過來。`);
   }
   if (results?.pushFailed) lines.push('這次是推骰失敗，必須寫出比原本失敗更嚴重的後果。');
-  if (results?.success === false && results?.stakes && !/成功/.test(String(results.stakes))) lines.push(`判定失敗的直接後果是：${results.stakes}。`);
+  if (results?.success === false && results?.stakes && !/成功/.test(String(results.stakes)) && !speculativeStakes(results.stakes)) lines.push(`判定失敗的直接後果是：${results.stakes}。`);
   const fallen = new Set();
   for (const f of state?.combat?.foes || []) {
     lines.push(f.hp > 0 ? `${f.name}還活著，仍在戰鬥，不可寫成倒下或死亡。` : `${f.name}已被打倒。`);
@@ -504,17 +533,17 @@ function endingOutcome(quest) {
 
 export function makeGM({ fetch, now, contradictsAttack } = {}) {
   const pool = makeFreePoolAdapter({ fetch, now });
-  const call = async (kind, payload, validate, extra) => {
+  const call = async (kind, payload, validate, extra, timing = null) => {
     const p = prompt(kind, payload, extra);
     if (kind !== 'character' && payload.委託) p.system += `\n${QUEST_RULES}`;
     if (kind === 'judge') p.system += `\nskill 只能填這些 key：${(payload.技能表 || []).join('、')}。`;
-    const out = await pool({ ...p, validate });
+    const out = await pool({ ...p, validate, deadlineAt: timing?.deadlineAt });
     if (out.data && typeof out.data.narrative === 'string') out.data.narrative = toTW(out.data.narrative);
     return out;
   };
 
   return {
-    async createQuest({ world, thread, kind }) {
+    async createQuest({ world, thread, kind }, timing = null) {
       const user = {
         世界: {
           名稱: world.name,
@@ -527,7 +556,7 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
         },
         類型: kind,
       };
-      return pool({ system: QUEST_SYSTEM, user, validate: validateQuestData });
+      return pool({ system: QUEST_SYSTEM, user, validate: validateQuestData, deadlineAt: timing?.deadlineAt });
     },
     async createCharacter({ world, thread, input }) {
       return call('character', contextPayload({ world, thread, input }), (x) => {
@@ -535,13 +564,13 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
         return keys.some((k) => x[k] !== undefined) ? null : 'missing character plan';
       });
     },
-    async judgeAction({ world, thread, character, input }) {
+    async judgeAction({ world, thread, character, input }, timing = null) {
       return call('judge', contextPayload({ world, thread, character, input }), (x) => {
         if (!['free', 'check', 'attack', 'cast', 'save'].includes(x.kind)) return 'missing valid kind';
         return null;
-      });
+      }, '', timing);
     },
-    async narrateAction({ world, thread, character, input, results }) {
+    async narrateAction({ world, thread, character, input, results }, timing = null) {
       const facts = factLines(results, thread.state);
       const extras = [];
       if (facts.length) extras.push(`以下是已發生的事實，故事必須完全符合：\n${facts.map((x) => `- ${x}`).join('\n')}`);
@@ -561,10 +590,15 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
         ...(thread?.state?.npcs || []).map((npc) => npc?.name),
       ].filter(Boolean);
       const attackRolls = (results?.rolls || []).filter((roll) => roll?.kind === 'attack');
+      const recent = (thread?.turns || [])
+        .filter((turn) => turn.status === 'done' && typeof turn.narrative === 'string')
+        .slice(-3)
+        .map((turn) => turn.narrative)
+        .join('\n');
       const problemsFor = (narrative) => {
         const problems = [];
         if (isRepeatedNarrative(thread, narrative)) problems.push('上一次的答案照抄了前面回合的故事');
-        if (ignoresAction(input?.text, narrative)) problems.push('故事沒有寫到玩家這次的行動');
+        if (ignoresAction(input?.text, narrative, recent)) problems.push('故事沒有寫到玩家這次的行動');
         if (strayEnglish(narrative, allowed)) problems.push('故事夾雜玩家沒用過的英文或程式字眼');
         if (typeof contradictsAttack === 'function' && contradictsAttack(narrative, attackRolls)) problems.push('故事把攻擊結果寫反');
         return problems;
@@ -572,15 +606,29 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
       const ask = () => call('narrative', contextPayload({ world, thread, character, input, results }), (x) => {
         if (typeof x.narrative !== 'string' || !x.narrative.trim()) return 'missing narrative';
         return null;
-      }, extras.join('\n'));
-      const first = await ask();
-      const firstText = toTW(String(first?.data?.narrative || ''));
-      const problems = problemsFor(firstText);
-      if (!problems.length) return first;
-      extras.push(`${problems.join('；')}，已退回。這次只寫「玩家輸入」這個行動之後發生的新事，故事要寫到玩家實際做的事，並完全符合骰子結果；不要重述前面的場景，也不要夾英文或程式字眼。`);
-      return ask();
+      }, extras.join('\n'), timing);
+      const inspect = (out) => {
+        const narrative = toTW(String(out?.data?.narrative || ''));
+        return { out, narrative, problems: problemsFor(narrative) };
+      };
+      const adopt = (draft) => {
+        if (!(typeof contradictsAttack === 'function' && contradictsAttack(draft.narrative, attackRolls))) return draft.out;
+        const data = { ...(draft.out?.data || {}) };
+        delete data.updates;
+        delete data.quest;
+        delete data.memo;
+        delete data.next;
+        return { ...(draft.out || {}), data };
+      };
+      const first = inspect(await ask());
+      if (!first.problems.length) return first.out;
+      extras.push(`${first.problems.join('；')}，已退回。這次只寫「玩家輸入」這個行動之後發生的新事，故事要寫到玩家實際做的事，並完全符合骰子結果；不要重述前面的場景，也不要夾英文或程式字眼。`);
+      let second = null;
+      try { second = inspect(await ask()); } catch { /* 重寫失敗時收下第一稿，不讓整個回合失敗。 */ }
+      const chosen = second && second.problems.length < first.problems.length ? second : first;
+      return adopt(chosen);
     },
-    async writeEnding({ world, thread }) {
+    async writeEnding({ world, thread }, timing = null) {
       const quest = thread.state?.quest || null;
       const payload = {
         ...contextPayload({ world, thread }),
@@ -599,15 +647,15 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
         return endingProblem(toTW(x.narrative.trim()), quest);
       }, `這是結團收尾：帶入委託真相、結局走向、委託是否完成、前情與角色狀態；交代眾人與世界後來怎麼了，不開新懸念。
 這次沒有下一回合，不適用「停在需要玩家回應的局面」：從事情結束之後寫起，最後一句要收場。用角色名字稱呼角色，不用「你」。只用資料裡有的人物與事件，不可寫成真相無人知道，不可新增沒發生過的事件，不寫任何數值或規則用語。
-${endingOutcome(quest)}`);
+${endingOutcome(quest)}`, timing);
     },
-    async worldTurn({ world, thread, input }) {
+    async worldTurn({ world, thread, input }, timing = null) {
       return call('world', contextPayload({ world, thread, input }), (x) => {
         const verdict = typeof x.verdict === 'string' ? x.verdict : x.verdict?.result;
         if (!['accept', 'partial', 'twist', 'reject'].includes(verdict)) return 'missing valid verdict';
         if (typeof x.narrative !== 'string' || !x.narrative.trim()) return 'missing narrative';
         return null;
-      }, '世界指令不能改角色數值；reject 時updates會全部被忽略。');
+      }, '世界指令不能改角色數值；reject 時updates會全部被忽略。', timing);
     },
   };
 }

@@ -419,8 +419,10 @@ function removeRepeatedSentences(thread, narrative) {
   return nlen(joined) >= 80 ? joined : narrative;
 }
 
-const ATTACK_MISS_WRITTEN = /未能觸及|沒有任何反應|沒有命中|未命中|沒打中|落空|撲空|毫髮無傷|毫髮未傷|擦過空氣|只劃過|只擦過|只擦破|只劃破|側身一閃|偏頭避|避開|閃開/;
+const ATTACK_MISS_WRITTEN = /未能觸及|沒有任何反應|沒有命中|未命中|沒打中|沒被打中|並未擊中|沒有擊中|落空|撲空|毫髮無傷|毫髮未傷|擦過空氣|只劃過|只擦過|只擦破|只劃破|側身一閃|偏頭避|避開|閃開/;
 const ATTACK_WOUND_WRITTEN = /刺進|刺入|砍中|劈中|擊中|命中|打中|鮮血|血流|受傷|傷口|打傷|重創|撕裂|骨折|踉蹌|倒下|倒地/;
+const ATTACK_OUTCOME_VERB = /刺進|刺入|刺穿|砍中|劈中|擊中|命中|打中|打傷|砍傷|抓傷|咬住|撕裂/;
+const ATTACK_ACT_VERB = /揮|砍|劈|斬|刺|捅|戳|揍|砸|打|敲|踢|踹|射|咬|抓|撕|撲|襲|擊|攻/;
 
 function attackRollList(attackRolls) {
   return (Array.isArray(attackRolls) ? attackRolls : []).filter((roll) => roll?.kind === 'attack');
@@ -458,31 +460,141 @@ function mixedAttackContradictionIndexes(narrative, attackRolls) {
   return bad;
 }
 
-export function contradictsAttack(narrative, attackRolls) {
-  const rolls = attackRollList(attackRolls);
-  if (!rolls.length) return false;
-  const allHit = rolls.every((roll) => roll.success === true);
-  const allMiss = rolls.every((roll) => roll.success !== true);
-  if (allHit) return ATTACK_MISS_WRITTEN.test(String(narrative || ''));
-  if (allMiss) return ATTACK_WOUND_WRITTEN.test(String(narrative || ''));
-  return mixedAttackContradictionIndexes(narrative, rolls).length > 0;
+function negatedAttackOutcome(sentence, index) {
+  const before = sentence.slice(Math.max(0, index - 7), index);
+  return /(?:沒有|沒被|並未|並不|未能|不曾|未曾|沒|未|不)[^，。；！？]{0,3}$/u.test(before);
 }
 
-function pruneAttackContradictions(narrative, attackRolls) {
+function unnegatedWoundIn(sentence) {
+  const re = new RegExp(ATTACK_WOUND_WRITTEN.source, 'g');
+  for (const match of sentence.matchAll(re)) {
+    if (!negatedAttackOutcome(sentence, match.index)) return true;
+  }
+  return false;
+}
+
+function attackParticipants(rolls) {
+  return [...new Set(rolls.flatMap((roll) => [roll.actor, roll.target]).map((x) => String(x || '')).filter(Boolean))]
+    .sort((a, b) => b.length - a.length);
+}
+
+function attackReferenceTokens(names) {
+  return [...new Set([...names, '我', '你', '他', '她', '牠', '它'])].sort((a, b) => b.length - a.length);
+}
+
+function resolveAttackReference(token, primaryActor, lastFocus) {
+  if (token === '我' || token === '你') return primaryActor || token;
+  if (/^[他她牠它]$/u.test(token)) return lastFocus || token;
+  return token;
+}
+
+function attackTargetOf(rolls, attacker, sentence = '') {
+  const mine = (rolls || []).filter((roll) => roll?.actor === attacker);
+  return mine.find((roll) => roll.target && sentence.includes(roll.target))?.target || mine[0]?.target || '';
+}
+
+function explicitAttackVictim(sentence, names, primaryActor, lastFocus) {
+  const tokens = attackReferenceTokens(names);
+  const resolve = (token) => resolveAttackReference(token, primaryActor, lastFocus);
+  const outcome = new RegExp(ATTACK_OUTCOME_VERB.source, 'g');
+  for (const match of sentence.matchAll(outcome)) {
+    const rest = sentence.slice(match.index + match[0].length, match.index + match[0].length + 14).replace(/^了/u, '');
+    for (const token of tokens) {
+      if (rest.startsWith(token)) return resolve(token);
+    }
+  }
+  for (const token of tokens) {
+    let at = -1;
+    while ((at = sentence.indexOf(token, at + 1)) >= 0) {
+      const after = sentence.slice(at + token.length, at + token.length + 20);
+      if (/^的(?:傷口|傷|手臂|胳膊|肩膀|肩|胸口|胸膛|背|腿|腳|脚|頭|頭部|臉|臉頰|喉嚨|脖子|頸|腹部|肚子|身體|翅膀|翼|血)/u.test(after)) return resolve(token);
+      if (/^(?:受傷|被打傷|倒下|倒地|踉蹌|血流|鮮血|吐血)/u.test(after)) return resolve(token);
+      if (/^(?:尖叫|後退|倒退|昏倒)/u.test(after) && unnegatedWoundIn(sentence)) return resolve(token);
+    }
+  }
+  return '';
+}
+
+function explicitAttackAttacker(sentence, names, primaryActor, lastFocus) {
+  const tokens = attackReferenceTokens(names);
+  for (const token of tokens) {
+    let at = -1;
+    while ((at = sentence.indexOf(token, at + 1)) >= 0) {
+      const after = sentence.slice(at + token.length, at + token.length + 14);
+      if (/^的(?:傷口|手臂|肩膀|胸口|胸膛|背|腿|腳|脚|頭|臉|喉嚨|身體|翅膀|血)/u.test(after)) continue;
+      if (/^(?:受傷|被打傷|倒下|倒地|踉蹌|血流|鮮血|吐血|尖叫|後退)/u.test(after)) continue;
+      const act = new RegExp(`^.{0,5}(?:${ATTACK_ACT_VERB.source})`, 'u');
+      if (act.test(after)) return resolveAttackReference(token, primaryActor, lastFocus);
+    }
+  }
+  return '';
+}
+
+// 落空卻寫出傷勢時，先找受傷的是誰。受傷者必須是某個真的被命中的目標；
+// 「我／你」或名字後面接揮砍刺等出手動詞時是攻擊者，不把攻擊者誤當受害者。
+function woundAttackContradictionIndexes(narrative, attackRolls) {
   const rolls = attackRollList(attackRolls);
-  if (!rolls.length) return narrative;
+  if (!rolls.length) return [];
+  const hitTargets = new Set(rolls.filter((roll) => roll.success === true).map((roll) => String(roll.target || '')).filter(Boolean));
+  const missTargets = new Set(rolls.filter((roll) => roll.success !== true).map((roll) => String(roll.target || '')).filter(Boolean));
+  if (!missTargets.size) return [];
+  const allMiss = rolls.every((roll) => roll.success !== true);
+  const names = attackParticipants(rolls);
+  const primaryActor = String(rolls[0]?.actor || '');
+  const sentences = splitSentences(narrative);
+  const bad = [];
+  let contextVictim = '';
+  let contextAttacker = '';
+  let lastFocus = '';
+  sentences.forEach((sentence, index) => {
+    const attacker = explicitAttackAttacker(sentence, names, primaryActor, lastFocus);
+    const directedTarget = attacker ? attackTargetOf(rolls, attacker, sentence) : '';
+    let victim = '';
+    if (unnegatedWoundIn(sentence)) {
+      victim = explicitAttackVictim(sentence, names, primaryActor, lastFocus)
+        || directedTarget
+        || contextVictim
+        || (contextAttacker ? attackTargetOf(rolls, contextAttacker, sentence) : '')
+        || lastFocus;
+      if (victim && missTargets.has(victim) && !hitTargets.has(victim)) bad.push(index);
+      else if (!victim && allMiss) bad.push(index);
+    }
+    if (attacker) {
+      contextAttacker = attacker;
+      if (directedTarget) contextVictim = directedTarget;
+    }
+    if (victim) contextVictim = victim;
+    for (const name of names) if (sentence.includes(name)) lastFocus = name;
+  });
+  return [...new Set(bad)];
+}
+
+function attackContradictionIndexes(narrative, attackRolls) {
+  const rolls = attackRollList(attackRolls);
+  if (!rolls.length) return [];
   const allHit = rolls.every((roll) => roll.success === true);
   const allMiss = rolls.every((roll) => roll.success !== true);
   const sentences = splitSentences(narrative);
-  let badIndexes;
-  if (allHit) badIndexes = sentences.map((sentence, i) => ATTACK_MISS_WRITTEN.test(sentence) ? i : -1).filter((i) => i >= 0);
-  else if (allMiss) badIndexes = sentences.map((sentence, i) => ATTACK_WOUND_WRITTEN.test(sentence) ? i : -1).filter((i) => i >= 0);
-  else badIndexes = mixedAttackContradictionIndexes(narrative, rolls);
+  if (allHit) return sentences.map((sentence, i) => ATTACK_MISS_WRITTEN.test(sentence) ? i : -1).filter((i) => i >= 0);
+  if (allMiss) return woundAttackContradictionIndexes(narrative, rolls);
+  return [...new Set([...mixedAttackContradictionIndexes(narrative, rolls), ...woundAttackContradictionIndexes(narrative, rolls)])].sort((a, b) => a - b);
+}
+
+export function contradictsAttack(narrative, attackRolls) {
+  return attackContradictionIndexes(narrative, attackRolls).length > 0;
+}
+
+export function pruneAttackContradictions(narrative, attackRolls) {
+  const rolls = attackRollList(attackRolls);
+  if (!rolls.length) return narrative;
+  const badIndexes = attackContradictionIndexes(narrative, rolls);
   if (!badIndexes.length) return narrative;
+  const sentences = splitSentences(narrative);
   const bad = new Set(badIndexes);
   const kept = sentences.filter((_, i) => !bad.has(i));
   const joined = kept.join('');
-  return nlen(joined) >= 80 ? joined : narrative;
+  if (joined) return joined;
+  return attackLead(rolls) || '攻擊沒有造成傷害。';
 }
 
 function removeNumericDamageSentences(narrative) {
@@ -518,13 +630,15 @@ function attackLead(rolls) {
   return out || cutChars(parts[0], 120);
 }
 
-export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt = '' }) {
+export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt = '', turnMs = 150_000 }) {
   if (typeof sql !== 'function') throw new Error('createGame needs sql');
   if (typeof fetch !== 'function') throw new Error('createGame needs fetch');
   if (typeof now !== 'function') throw new Error('createGame needs now');
   if (typeof sourceRng !== 'function') throw new Error('createGame needs rng');
 
   const gm = makeGM({ fetch, now, contradictsAttack });
+  const turnLimitMs = Math.max(1, int(turnMs, 150_000));
+  const runningTurns = new Set();
   const cache = new Map();
   const queues = new Map();
   const watchers = new Map();
@@ -949,10 +1063,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     return turn;
   }
 
-  async function processQuestTurn(thread, turn) {
+  async function processQuestTurn(thread, turn, timing) {
     if (thread.state?.quest) throw new Error('quest already exists');
     const world = worldFor(thread);
     const out = await gm.createQuest({ world, thread, kind: turn.questKind || drawQuestKind() });
+    assertTurnActive(thread, turn);
     turn.engine = out.engine;
     const prepared = prepareQuest(thread, out.data, turn.questKind || QUEST_KINDS[0]);
     applyPreparedQuest(thread, prepared);
@@ -1762,8 +1877,9 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     }
   }
 
-  async function processEndingTurn(thread, turn) {
-    const out = await gm.writeEnding({ world: worldFor(thread), thread });
+  async function processEndingTurn(thread, turn, timing) {
+    const out = await gm.writeEnding({ world: worldFor(thread), thread }, timing);
+    assertTurnActive(thread, turn);
     turn.engine = out.engine;
     let narrative = toTW(String(out.data?.narrative || '').replace(/\r/g, '').trim());
     if (!narrative) throw new Error('empty ending');
@@ -1795,8 +1911,9 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     return clues.find((clue) => !recent.includes(clue)) || clues[0];
   }
 
-  async function processWorldTurn(thread, turn, player) {
-    const out = await gm.worldTurn({ world: worldFor(thread), thread, input: { type: 'world', text: turn.text } });
+  async function processWorldTurn(thread, turn, player, timing) {
+    const out = await gm.worldTurn({ world: worldFor(thread), thread, input: { type: 'world', text: turn.text } }, timing);
+    assertTurnActive(thread, turn);
     turn.engine = out.engine;
     beginUndo(thread, turn);
     const verdict = normalizeVerdict(out.data);
@@ -1812,7 +1929,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     recordRoundMemory(thread, turn, out.data);
   }
 
-  async function processActionTurn(thread, turn, player, input) {
+  async function processActionTurn(thread, turn, player, input, timing) {
     const char = thread.characters.find((c) => c.id === turn.characterId);
     const spentBefore = spentMentionedFor(thread, char, turn.text);
     const lastStand = lastStandFor(thread, char);
@@ -1823,7 +1940,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       const available = pushDetails(thread, char, turn.id);
       if (!available || available.turnId !== input.push.turnId) throw new Error('push no longer available');
     }
-    const judgmentOut = await gm.judgeAction({ world: worldFor(thread), thread, character: char, input: { type: 'action', text: turn.text } });
+    const judgmentOut = await gm.judgeAction({ world: worldFor(thread), thread, character: char, input: { type: 'action', text: turn.text } }, timing);
+    assertTurnActive(thread, turn);
     turn.engine = judgmentOut.engine;
     beginUndo(thread, turn);
     const judgmentInput = { ...judgmentOut.data, stakes: cleanStakes(judgmentOut.data?.stakes) };
@@ -1836,7 +1954,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       world: worldFor(thread), thread, character: char,
       input: { type: 'action', text: turn.text },
       results: { rolls: result.rolls, success: result.success, reason: judgmentOut.data.reason || '', stakes: result.judgment.stakes || '', combat: result.combat, defeatedFoes: result.defeatedFoes, downedCharacters: result.downedCharacters, pushFailed: result.pushFailed, pushDamage: result.pushDamage, lastStand: result.lastStand, clueHint: failureStreakClue(thread, char, result) },
-    });
+    }, timing);
+    assertTurnActive(thread, turn);
     turn.engine = narrativeOut.engine;
     const normalized = normalizeNarrativeResult(narrativeOut.data);
     let narrativeText = fixUnclosedQuotes(normalized.narrative, [...(thread.characters || []).map((c) => c.name), ...(thread.state?.npcs || []).map((npc) => npc.name)]);
@@ -1919,6 +2038,14 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     persist(thread);
   }
 
+  function assertTurnActive(thread, turn) {
+    const current = (thread.turns || []).find((x) => x.id === turn.id);
+    if (!deletedThreads.has(thread.id) && current && current.status !== 'done' && current.status !== 'failed') return;
+    const error = new Error('turn no longer active');
+    error.turnStopped = true;
+    throw error;
+  }
+
   async function processTurn(threadId, turnId) {
     const thread = loadThread(threadId);
     if (!thread) return;
@@ -1926,17 +2053,23 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     if (!turn || turn.status === 'done' || turn.status === 'failed') return;
     const player = findPlayer(turn.playerId);
     const input = turn.input || {};
+    turn.startedAt = now();
+    const timing = { deadlineAt: int(turn.startedAt, 0) + turnLimitMs };
+    const runningKey = `${threadId}:${turnId}`;
+    runningTurns.add(runningKey);
     try {
-      if (turn.type === 'world') await processWorldTurn(thread, turn, player);
-      else if (turn.type === 'quest') await processQuestTurn(thread, turn);
-      else if (turn.type === 'ending') await processEndingTurn(thread, turn);
-      else await processActionTurn(thread, turn, player, input);
+      if (turn.type === 'world') await processWorldTurn(thread, turn, player, timing);
+      else if (turn.type === 'quest') await processQuestTurn(thread, turn, timing);
+      else if (turn.type === 'ending') await processEndingTurn(thread, turn, timing);
+      else await processActionTurn(thread, turn, player, input, timing);
       delete thread.undo;
     } catch (e) {
-      console.error('turn failed', turn.type, e?.message || e);
+      if (!e?.turnStopped) console.error('turn failed', turn.type, e?.message || e);
       if (turn.type === 'quest') removeQuestTurn(thread, turn);
       else if (turn.type === 'ending') removeEndingTurn(thread, turn);
       else failTurn(thread, turn);
+    } finally {
+      runningTurns.delete(runningKey);
     }
     persist(thread);
   }
@@ -1957,7 +2090,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   function sweepStuck(thread) {
     let changed = false;
     for (const turn of thread.turns || []) {
-      if ((turn.status === 'judging' || turn.status === 'narrating') && now() - int(turn.at, 0) > 300_000) {
+      if (turn.status !== 'judging' && turn.status !== 'narrating') continue;
+      // 仍在記憶體佇列等待的回合還沒開始執行，不得用送出的時間誤判逾時。
+      if (!runningTurns.has(`${thread.id}:${turn.id}`)) continue;
+      const startedAt = int(turn.startedAt, 0);
+      if (startedAt && now() - startedAt > 300_000) {
         if (turn.type === 'quest') removeQuestTurn(thread, turn);
         else if (turn.type === 'ending') removeEndingTurn(thread, turn);
         else failTurn(thread, turn);
