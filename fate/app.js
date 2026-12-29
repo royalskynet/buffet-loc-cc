@@ -415,7 +415,7 @@ function renderRoll(r) {
       <div class="roll-main">
         <div class="roll-big">${num(r.used)}</div>
         <div>
-          <div class="roll-label">${esc(r.actor)}：${esc(r.label)}${adv ? `（${adv}）` : ''}${crit}</div>
+          <div class="roll-label">${esc(r.actor)}：${esc(r.label)}${r.pushed ? '<span class="push-badge">推骰</span>' : ''}${adv ? `（${adv}）` : ''}${crit}</div>
           <div class="roll-plain">${esc(sentence)}</div>
           ${r.reason ? `<div>${esc(r.reason)}</div>` : ''}
           ${r.damage ? `<div>傷害 ${num(r.damage)}</div>` : ''}
@@ -461,6 +461,7 @@ function helpers(v, ch) {
   }
   if (ch?.status === 'alive') {
     (v?.characters || []).filter((x) => x.status === 'down' && x.id !== ch.id).forEach((x) => out.push(`<button type="button" data-action="quick" data-op="aid" data-target="${esc(x.id)}">救援 ${esc(x.name)}</button>`));
+    if (state.mode === 'action' && v?.push) out.push(`<button type="button" class="push-button" data-action="push" data-testid="push" ${state.sending ? 'disabled' : ''}>推骰：換個做法再試〈${esc(v.push.skill)}〉，再失敗會受傷</button>`);
     if (state.mode === 'action' && num(ch.inspiration) > 0) out.push(`<label class="inspire"><input type="checkbox" data-inspire ${state.inspire ? 'checked' : ''}> 失敗時用靈感重擲（剩 ${num(ch.inspiration)}）</label>`);
   }
   return out.length ? `<div class="helpers">${out.join('')}</div>` : '';
@@ -769,12 +770,12 @@ async function submitCharacter() {
   }
 }
 
-async function sendTurn(textOverride = null, typeOverride = null) {
+async function sendTurn(textOverride = null, typeOverride = null, push = false) {
   if (!state.view?.id) return;
-  const type = typeOverride || state.mode;
+  const type = push ? 'action' : typeOverride || state.mode;
   const text = (textOverride ?? state.drafts[type] ?? '').trim();
   if (!text) {
-    state.error = '請先寫一點內容再送出。';
+    state.error = push ? '先寫下你要換什麼做法，再按推骰。' : '請先寫一點內容再送出。';
     render();
     return;
   }
@@ -783,13 +784,16 @@ async function sendTurn(textOverride = null, typeOverride = null) {
   state.error = '';
   render();
   try {
+    const body = { type, text: text.slice(0, 300) };
+    if (push) body.push = true;
+    else if (type === 'action' && state.inspire) body.inspire = true;
     const data = await api(`/api/threads/${encodeURIComponent(state.view.id)}/turns`, {
       method: 'POST',
-      body: { type, text: text.slice(0, 300), ...(type === 'action' && state.inspire ? { inspire: true } : {}) }
+      body
     });
     state.view = data.thread;
     if (!textOverride) state.drafts[type] = '';
-    state.inspire = false;
+    if (!push) state.inspire = false;
   } catch (e) {
     state.error = e.info?.wait ? `${e.message}` : e.message;
   } finally {
@@ -958,6 +962,7 @@ function handleAction(el, ev) {
   else if (a === 'close-character') { state.creating = false; state.error = ''; render(); }
   else if (a === 'submit-character') return submitCharacter();
   else if (a === 'send') return sendTurn();
+  else if (a === 'push') return sendTurn(null, 'action', true);
   else if (a === 'suggest') {
     const text = state.view?.state?.next?.[num(el.dataset.index, -1)];
     if (text) {
