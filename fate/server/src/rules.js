@@ -46,6 +46,55 @@ const alignAxis = (v) => {
   return 0;
 };
 const cleanText = (v, fallback = '') => typeof v === 'string' && v.trim() ? v.trim() : fallback;
+
+// 清理模型文字常見的標點錯誤：句末標點連用只留第一個，並拿掉沒有開頭的閉引號。
+export function cleanPunctuation(value) {
+  const source = String(value ?? '');
+  if (!source) return '';
+  let collapsed = '';
+  let i = 0;
+  while (i < source.length) {
+    if (source.startsWith('……', i)) {
+      collapsed += '……';
+      i += 2;
+      continue;
+    }
+    if (source.startsWith('？！', i) || source.startsWith('！？', i)) {
+      collapsed += source.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    const ch = source[i];
+    if ('。！？'.includes(ch)) {
+      collapsed += ch;
+      i += 1;
+      while (i < source.length) {
+        if (source.startsWith('……', i) || source.startsWith('？！', i) || source.startsWith('！？', i)) break;
+        if (!'。！？、，'.includes(source[i])) break;
+        i += 1;
+      }
+      continue;
+    }
+    collapsed += ch;
+    i += 1;
+  }
+  let out = '';
+  let corner = 0;
+  let book = 0;
+  for (const ch of collapsed) {
+    if (ch === '「') corner += 1;
+    else if (ch === '」') {
+      if (corner > 0) corner -= 1;
+      else continue;
+    } else if (ch === '『') book += 1;
+    else if (ch === '』') {
+      if (book > 0) book -= 1;
+      else continue;
+    }
+    out += ch;
+  }
+  return out;
+}
 const unit = (rng) => {
   const x = typeof rng === 'function' ? num(rng(), 0.5) : 0.5;
   return Math.min(0.999999999, Math.max(0, x));

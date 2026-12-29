@@ -149,7 +149,7 @@ test('期間使用藥水，還原後的結果用同一次擲骰', async () => {
   const f = setup(); await f.open();
   const shop = (await f.api('GET', '/api/worlds')).body.worlds.find((w) => w.key === 'dnd').shop;
   const potion = shop.find((x) => x.fx === 'heal');
-  f.reply = { updates: { self: { gold: 40, hp: -8 } } }; await f.act(f.a, '受傷'); await f.game.idle(); f.reply = {};
+  f.reply = { narrative: '他拿到一筆報酬，雨落在石階上，火光晃了一下。'.repeat(14), updates: { self: { gold: 40, hp: -8 } } }; await f.act(f.a, '受傷'); await f.game.idle(); f.reply = {};
   const bought = await quick(f, f.a, { op: 'buy', item: potion.name });
   assert.equal(bought.status, 200);
   const before = char(await f.view(), '鐵砧');
