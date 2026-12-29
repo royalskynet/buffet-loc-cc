@@ -311,10 +311,29 @@ function threadPage() {
           <span>行動次數：每分鐘還能送 ${num(v.limits?.minute)} 次</span>
         </div>
       </section>
+      ${questCard(v)}
       <main class="story-flow">${turns || '<div class="turn"><div class="narrative">劇本還在等第一行字。</div></div>'}</main>
       ${v.status === 'ended' ? epiloguePanel(v) : composer(v)}
       ${drawer()}
     </div>`;
+}
+
+function questCard(v) {
+  const q = v.quest;
+  if (!q) return '';
+  const status = { open: '進行中', declined: '你們沒接下', done: '已完成' }[q.status] || '進行中';
+  const currency = currentWorld()?.currency || '金幣';
+  return `
+    <section class="quest-card" data-testid="quest-card">
+      <div class="quest-title"><h2>委託</h2><span class="quest-status">${esc(status)}</span></div>
+      <dl class="quest-list">
+        <div class="quest-row"><dt>委託人</dt><dd>${esc(q.giver)}</dd></div>
+        <div class="quest-row"><dt>要做的事</dt><dd>${esc(q.goal)}</dd></div>
+        <div class="quest-row"><dt>期限</dt><dd>${esc(q.deadline)}</dd></div>
+        <div class="quest-row"><dt>報酬</dt><dd>每人 ${num(q.reward)} ${esc(currency)}</dd></div>
+        <div class="quest-row"><dt>不管的話</dt><dd>${esc(q.consequence)}</dd></div>
+      </dl>
+    </section>`;
 }
 
 function renderTurn(t) {
@@ -405,7 +424,18 @@ function composer(v) {
     ? '角色行動：寫你的角色想做什麼，AI 主持人會接著說故事，並擲骰決定結果。'
     : '世界指令：寫你提議的世界變化；AI 主持人可能接受、部分接受、讓意外成真，或拒絕。';
   const hook = [...(v.state?.hooks || [])].reverse().find((h) => h && !h.done && h.text);
-  const goal = hook ? `<div class="goal-line" data-testid="goal" title="${esc(hook.text)}">目標：${esc(hook.text)}</div>` : '';
+  const q = v.quest;
+  let goal = '';
+  if (q) {
+    const text = q.status === 'declined'
+      ? `沒接下委託：${q.goal || ''}`
+      : q.status === 'done'
+        ? `委託完成：${q.goal || ''}`
+        : `任務 ${num(q.stage)}/${num(q.total)}：${q.stageGoal || ''}`;
+    goal = `<button type="button" class="goal-line quest-goal" data-testid="goal" data-action="quest-goal" title="${esc(text)}">${esc(text)}</button>`;
+  } else if (hook) {
+    goal = `<div class="goal-line" data-testid="goal" title="${esc(hook.text)}">目標：${esc(hook.text)}</div>`;
+  }
   const canAct = state.mode === 'action' && ch && ch.status === 'alive' && !actionNeedsChar && !down;
   const suggestions = canAct ? (v.state?.next || []).filter(Boolean).slice(0, 3).map((text, i) => `<button type="button" data-action="suggest" data-index="${i}" data-testid="suggest">${esc(text)}</button>`).join('') : '';
   let body = '';
@@ -541,7 +571,7 @@ function worldPanel() {
     <section class="paper-box"><h3>前情</h3>${logItems || '<p class="empty-note">還沒有前情。</p>'}</section>
     <section class="paper-box"><h3>人物</h3>${npcs || '<p class="empty-note">尚未出現重要人物。</p>'}</section>
     <section class="paper-box"><h3>陣營勢力</h3>${factions || '<p class="empty-note">尚無勢力消長。</p>'}</section>
-    <section class="paper-box"><h3>伏筆</h3>${hooks || '<p class="empty-note">桌上還沒有伏筆。</p>'}</section>
+    <section class="paper-box"><h3>線索</h3>${hooks || '<p class="empty-note">桌上還沒有伏筆。</p>'}</section>
     ${managePanel()}`;
 }
 
@@ -873,6 +903,7 @@ function handleAction(el, ev) {
     }
   }
   else if (a === 'resend') return sendTurn(el.dataset.text || '', el.dataset.type || state.mode);
+  else if (a === 'quest-goal') app.querySelector('[data-testid="quest-card"]')?.scrollIntoView({ block: 'start' });
   else if (a === 'open-character') { state.panel = 'character'; render(); }
   else if (a === 'open-align') { state.panel = 'align'; render(); }
   else if (a === 'open-world') { state.panel = 'world'; render(); }
