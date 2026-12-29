@@ -95,6 +95,8 @@ function fakePayload(system, userText = '') {
     adv: 'none',
     target: '',
     reason: '情勢需要你小心應對。',
+    stakes: '錯過眼前最重要的線索。',
+    horror: 'none',
     enemies: [],
     verdict: 'accept',
     narrative: fakeNarrative(),

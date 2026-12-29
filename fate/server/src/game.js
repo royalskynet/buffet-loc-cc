@@ -133,6 +133,11 @@ function modelText(value, max = 0) {
   return text(raw, max);
 }
 
+function cleanStakes(value) {
+  const clean = modelText(value);
+  return clean ? toTW(cutChars(clean, 30)) : '';
+}
+
 // 備援：模型沒看出來時，只認字面上毫無疑問的攻擊。逐個短句看，拿不準就不算。
 const NOT_STRIKE = /[不別勿沒躲避閃擋等趁]|停止|住手|阻止|防止|防禦|防備|假裝|佯裝|裝作|威脅|觀察|打量|打聽|打開|看|聽|問|說服|勸|叫|拔出|模式|空檔|刺[探耳眼青激繡客鼻]|(砍|切|割)斷|(門|桌|椅|窗|牆|鎖|繩|箱|櫃|板|柱|石頭|玻璃|機器|控制[台檯]|道具)[^的]{0,2}$/;
 const STRIKE = /攻擊|襲擊|開槍|開火|射擊|射向|射殺|毆打|刺[下進向穿中他她牠它]|[刺砍劈斬捅揍砸踢踹][^，。]{0,8}[他她牠它]|(用|揮|舉|拿|掄)[^，。]{1,8}[刺砍劈斬捅揍砸打敲踢][^，。]{0,10}(他|她|牠|它|頭|臉|手|腳|腿|胸|背|肩|喉|膝)|[朝向對往][^，。]{1,10}(刺|砍|劈|斬|捅|揮拳|射)|揮[劍刀斧][砍劈斬刺向]|一[拳刀劍腳槍][^，。]{0,3}[揍打砍刺劈踢踹]/;
@@ -649,7 +654,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       let failure = 0;
       let best = null;
       for (const turn of ownTurns) {
-        for (const roll of (turn.rolls || []).filter((x) => x && typeof x === 'object' && x.actor === char.name)) {
+        for (const roll of (turn.rolls || []).filter((x) => x && typeof x === 'object' && x.actor === char.name && x.kind !== 'san' && !x.sideEffect)) {
           if (roll.success === true) success += 1;
           if (roll.success === false) failure += 1;
           const critical = rollCritical(roll);
@@ -752,6 +757,31 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     };
   }
 
+  function pushDetails(thread, char, excludeTurnId = '') {
+    if (!char || worldFor(thread).system !== 'coc' || thread.state?.combat) return null;
+    const last = [...(thread.turns || [])].reverse().find((t) => t.type === 'action' && t.characterId === char.id && t.status === 'done');
+    if (!last || last.input?.push) return null;
+    const pendingPush = (thread.turns || []).some((t) => t.type === 'action' && t.characterId === char.id && t.id !== excludeTurnId && t.input?.push?.turnId === last.id && (t.status === 'judging' || t.status === 'narrating' || t.status === 'done'));
+    if (pendingPush) return null;
+    const roll = (last.rolls || []).find((x) => x && x.kind === 'check' && x.die === 'd100' && !x.sideEffect && !x.pushed);
+    if (!roll || roll.success !== false || int(roll.dc, 0) <= 0) return null;
+    const world = worldFor(thread);
+    const skillKey = text(roll.skill, 40) || keyOf(world.skills, roll.label);
+    return {
+      turnId: last.id,
+      skill: text(roll.label, 40),
+      skillKey,
+      dc: int(roll.dc, 0),
+      level: roll.level === 'hard' || roll.level === 'extreme' ? roll.level : 'regular',
+      adv: roll.adv === 'adv' || roll.adv === 'dis' ? roll.adv : 'none',
+    };
+  }
+
+  function pushOffer(thread, char) {
+    const details = pushDetails(thread, char);
+    return details ? { turnId: details.turnId, skill: details.skill } : null;
+  }
+
   function view(thread, player, watching) {
     const mineChar = player ? activeCharacter(thread, player.id) : null;
     const publicState = clone(thread.state || {});
@@ -766,6 +796,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       },
       custom: thread.custom || null,
       quest: publicQuest(thread),
+      push: pushOffer(thread, mineChar),
       characters: clone(thread.characters || []),
       state: publicState,
       turns: clone((thread.turns || []).slice(-60).map(turnPublic)),
@@ -893,10 +924,6 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       const amount = clamp(self.hp, -8, 0, 0);
       if (amount < 0) R.damage(char, -amount);
     }
-    if (thread.world === 'coc' && self.san !== undefined) {
-      const amount = clamp(self.san, -6, 0, 0);
-      if (amount < 0) R.sanLoss(char, -amount);
-    }
     const failed = rollSuccess === false;
     const addItem = failed ? '' : modelText(self.addItem, 20);
     const removeItem = modelText(self.removeItem, 20);
@@ -1019,7 +1046,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
 
   function startCombatFor(thread, actor, enemies, turn, notices) {
     const pcs = livePcs(thread);
-    const combat = R.startCombat(pcs, enemies, rng);
+    const combat = R.startCombat(pcs, enemies, rng, worldFor(thread).system);
     combat.idx = -1;
     combat.waitingSince = now();
     thread.state.combat = combat;
@@ -1043,14 +1070,50 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     return live[0];
   }
 
+  function resolveSanity(thread, turn, char, judgment, rolls) {
+    if (worldFor(thread).system !== 'coc' || !char || char.san === null) return;
+    const horror = judgment?.horror === 'minor' || judgment?.horror === 'major' ? judgment.horror : 'none';
+    if (horror === 'none' || rolls.some((x) => x?.kind === 'san')) return;
+    const beforeSan = Math.max(0, int(char.san, 0));
+    const used = rollDie(100);
+    const success = used <= beforeSan;
+    const loss = horror === 'major' ? (success ? 1 : rollDie(8)) : (success ? 0 : rollDie(4));
+    rolls.push({
+      kind: 'san', actor: char.name, label: '理智檢定', die: 'd100', dice: [used], used,
+      adv: 'none', parts: [], bonus: 0, total: used, dc: beforeSan, success, crit: null,
+      horror, loss,
+    });
+    R.loseSan(char, loss);
+    addNotice(turn, loss ? 'warn' : 'event', `〈${char.name}〉理智檢定${success ? '成功' : '失敗'}${loss ? `，失去 ${loss} 點 SAN` : '，沒有失去 SAN'}。`);
+    if (loss >= 5) {
+      const intTarget = clamp(char.attrs?.int, 1, 99, 0);
+      const intUsed = rollDie(100);
+      const intSuccess = intTarget > 0 && intUsed <= intTarget;
+      rolls.push({
+        kind: 'check', sideEffect: 'sanity-int', actor: char.name, label: '智力檢定（臨時瘋狂）', die: 'd100', dice: [intUsed], used: intUsed,
+        adv: 'none', parts: [{ name: '智力', value: intTarget }], bonus: 0, total: intUsed, dc: intTarget, success: intSuccess, crit: null,
+      });
+      char.conditions = Array.isArray(char.conditions) ? char.conditions : [];
+      if (intSuccess) {
+        if (!char.conditions.includes('臨時瘋狂')) char.conditions.push('臨時瘋狂');
+        addNotice(turn, 'warn', `〈${char.name}〉智力檢定成功，陷入「臨時瘋狂」。`);
+      } else {
+        addNotice(turn, 'event', `〈${char.name}〉智力檢定失敗，沒有陷入「臨時瘋狂」。`);
+      }
+    }
+    if (int(char.san, 0) === 0) addNotice(turn, 'warn', `〈${char.name}〉理智歸零，陷入瘋狂。`);
+  }
+
   function resolveActionRolls(thread, turn, char, judgment, input) {
     const world = worldFor(thread);
     const rolls = [];
     const notices = [];
+    const push = input?.push && typeof input.push === 'object' ? input.push : null;
     const judgedKind = ['free', 'check', 'attack', 'cast', 'save'].includes(judgment.kind) ? judgment.kind : 'check';
-    let kind = judgedKind;
+    let kind = push ? 'check' : judgedKind;
+    judgment = { ...judgment, horror: judgment.horror === 'minor' || judgment.horror === 'major' ? judgment.horror : 'none' };
     const explicitAttack = isAttackText(turn?.text);
-    const threatOnly = isThreatText(turn?.text) && !explicitAttack;
+    const threatOnly = !push && isThreatText(turn?.text) && !explicitAttack;
     if (threatOnly) {
       kind = 'check';
       judgment = {
@@ -1061,18 +1124,39 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
         skill: (world.skills || []).some((x) => x.key === 'intimidate') ? 'intimidate' : judgment.skill,
       };
     }
-    const enemies = Array.isArray(judgment.enemies) ? judgment.enemies.filter((x) => x && typeof x === 'object') : [];
+    const enemies = push ? [] : (Array.isArray(judgment.enemies) ? judgment.enemies.filter((x) => x && typeof x === 'object') : []);
     const cleanEnemies = enemies.map((enemy) => isPlaceholderText(enemy.name) ? { ...enemy, name: '' } : enemy);
     const hadCombat = !!thread.state.combat;
     if (cleanEnemies.length && !thread.state.combat) startCombatFor(thread, char, cleanEnemies, turn, notices);
     const startedCombat = !hadCombat && !!thread.state.combat;
     const involvedFoes = [...(thread.state.combat?.foes || [])];
 
-    const attackIntent = !threatOnly && !!thread.state.combat && (judgment.strike === true || explicitAttack);
+    const attackIntent = !push && !threatOnly && !!thread.state.combat && (judgment.strike === true || explicitAttack);
     if (attackIntent && ['free', 'check', 'save'].includes(kind)) kind = 'attack';
 
     let success = null;
-    if (judgedKind === 'cast') {
+    let pushFailed = false;
+    let pushDamage = 0;
+    if (push) {
+      const roll = R.check(world, char, {
+        skill: text(push.skillKey, 40) || keyOf(world.skills, push.skill),
+        level: push.level,
+        targetDc: push.dc,
+        adv: push.adv,
+        inspire: false,
+        rng,
+      });
+      roll.pushed = true;
+      rolls.push(roll);
+      success = roll.success;
+      if (!success) {
+        pushFailed = true;
+        pushDamage = rollDie(3);
+        R.damage(char, pushDamage);
+        notices.push({ kind: 'warn', text: `${char.name}推骰失敗，失去 ${pushDamage} 點 HP。` });
+        if (char.status === 'down') notices.push({ kind: 'death', text: `${char.name}倒下了，需要救援或死亡豁免。` });
+      }
+    } else if (judgedKind === 'cast') {
       if (int(char.slots?.now, 0) <= 0) {
         const roll = {
           kind: 'check', actor: char.name, label: '施法', die: 'd20', dice: [], used: 0, adv: 'none', parts: [],
@@ -1087,7 +1171,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       }
     }
 
-    if (success !== false && (kind === 'check' || kind === 'cast')) {
+    if (!push && success !== false && (kind === 'check' || kind === 'cast')) {
       const roll = R.check(world, char, {
         skill: keyOf(world.skills, judgment.skill) || world.skills?.[0]?.key,
         dc: judgment.dc,
@@ -1098,11 +1182,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       });
       rolls.push(roll);
       success = roll.success;
-    } else if (success !== false && kind === 'save') {
+    } else if (!push && success !== false && kind === 'save') {
       const roll = R.save(world, char, { attr: keyOf(world.attrs, judgment.attr), dc: judgment.dc, adv: judgment.adv, rng });
       rolls.push(roll);
       success = roll.success;
-    } else if (success !== false && kind === 'attack') {
+    } else if (!push && success !== false && kind === 'attack') {
       const target = pickAttackTarget(thread.state.combat, judgment, turn?.text);
       if (target) {
         const roll = R.attack(world, char, target, { rng, adv: judgment.adv });
@@ -1119,6 +1203,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       }
     }
 
+    resolveSanity(thread, turn, char, judgment, rolls);
     if (success !== null) {
       const xp = success ? 15 : 5;
       const levelText = R.gainXp(world, char, xp);
@@ -1130,7 +1215,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     for (const notice of notices) addNotice(turn, notice.kind, notice.text);
     const defeatedFoes = [...new Set(involvedFoes.filter((foe) => int(foe.hp, 0) <= 0).map((foe) => foe.name).filter(Boolean))];
     const downedCharacters = (thread.characters || []).filter((c) => c.status === 'down').map((c) => c.name).filter(Boolean);
-    return { rolls, success, judgment: { ...judgment, kind }, combat: clone(thread.state.combat), defeatedFoes, downedCharacters };
+    return { rolls, success, judgment: { ...judgment, kind }, combat: clone(thread.state.combat), defeatedFoes, downedCharacters, pushFailed, pushDamage };
   }
 
   function normalizeNarrativeResult(raw) {
@@ -1152,7 +1237,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       }
     }
     const actor = thread.characters.find((c) => c.id === turn.characterId);
-    const ownRolls = (Array.isArray(rolls) ? rolls : []).filter((roll) => !actor || roll.actor === actor.name);
+    const ownRolls = (Array.isArray(rolls) ? rolls : []).filter((roll) => (!actor || roll.actor === actor.name) && roll.kind !== 'san' && !roll.sideEffect);
     if (rawQuest.raise === true && !quest.raised && ownRolls.some((roll) => roll.success === true)) {
       quest.reward = Math.floor(int(quest.reward, 0) * 1.5);
       quest.raised = true;
@@ -1210,10 +1295,15 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const char = thread.characters.find((c) => c.id === turn.characterId);
     if (!char || char.status !== 'alive') throw new Error('character unavailable');
     combatGate(thread, char); // 排隊期間先攻可能已輪到隊友
+    if (input.push && typeof input.push === 'object') {
+      const available = pushDetails(thread, char, turn.id);
+      if (!available || available.turnId !== input.push.turnId) throw new Error('push no longer available');
+    }
     const judgmentOut = await gm.judgeAction({ world: worldFor(thread), thread, character: char, input: { type: 'action', text: turn.text } });
     turn.engine = judgmentOut.engine;
     beginUndo(thread, turn);
-    const result = resolveActionRolls(thread, turn, char, judgmentOut.data, input);
+    const judgmentInput = { ...judgmentOut.data, stakes: cleanStakes(judgmentOut.data?.stakes) };
+    const result = resolveActionRolls(thread, turn, char, judgmentInput, input);
     turn.rolls = result.rolls;
     turn.status = 'narrating';
     persist(thread);
@@ -1221,7 +1311,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const narrativeOut = await gm.narrateAction({
       world: worldFor(thread), thread, character: char,
       input: { type: 'action', text: turn.text },
-      results: { rolls: result.rolls, success: result.success, reason: judgmentOut.data.reason || '', combat: result.combat, defeatedFoes: result.defeatedFoes, downedCharacters: result.downedCharacters },
+      results: { rolls: result.rolls, success: result.success, reason: judgmentOut.data.reason || '', stakes: result.judgment.stakes || '', combat: result.combat, defeatedFoes: result.defeatedFoes, downedCharacters: result.downedCharacters, pushFailed: result.pushFailed, pushDamage: result.pushDamage },
     });
     turn.engine = narrativeOut.engine;
     const normalized = normalizeNarrativeResult(narrativeOut.data);
@@ -1505,10 +1595,23 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     } else if (!thread.open && !char) {
       throwErr('spectators_closed', '這團已關閉圍觀指令，先加入角色才能參與。', 403);
     }
+    let pushInput = null;
+    if (body.push === true) {
+      const details = type === 'action' ? pushDetails(thread, char) : null;
+      if (!details) throwErr('no_push', '現在不能推骰。', 409);
+      pushInput = {
+        turnId: details.turnId,
+        skill: details.skill,
+        skillKey: details.skillKey,
+        dc: details.dc,
+        level: details.level,
+        adv: details.adv,
+      };
+    }
     checkGmThrottle({ player, thread, iphash });
     const turn = {
       id: id('turn'), type, by: player.name, playerId: player.id, characterId: type === 'action' ? char.id : null,
-      text: content, input: { inspire: !!body.inspire }, status: 'judging', rolls: [], verdict: null, narrative: '',
+      text: content, input: { inspire: !!body.inspire, ...(pushInput ? { push: pushInput } : {}) }, status: 'judging', rolls: [], verdict: null, narrative: '',
       notices: [], engine: '', at: now(),
     };
     thread.turns.push(turn);

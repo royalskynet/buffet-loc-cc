@@ -258,6 +258,8 @@ const SYSTEM_BASE = `你是命運接龍的遊戲主持人（GM）。你負責寫
   只有直接替角色升級、加數值、塞神器或金錢、殺死玩家角色、宣布故事結束，才用 reject，並在故事中寫成幻象破滅；不可描述任何角色因此受傷、死亡、得到或失去物品。
 - 伺服器已完成的判定是既成事實，敘事不得推翻骰子結果。
 - 判定失敗時要寫出失敗原因，讓局面往前走，並留下一個還能用的辦法；不得給出玩家原本要的結果。
+- 敘事順序固定：描述現場→寫出這次行動的結果→停在需要玩家回應的局面；不替玩家決定下一步。
+- 通往委託的關鍵線索不因失敗而消失；失敗時改成付出代價才拿到，或換一條線索。
 - 世界指令的敘事第一句就要讓玩家看到指令的內容怎麼發生；只寫世界與 NPC，不替任何玩家角色做決定或行動。
 `;
 
@@ -338,7 +340,7 @@ function outputContract(kind) {
     return '輸出 JSON：{"baseClass":"英文職業或職業名","attrOrder":["str"],"attrs":{"str":15},"skills":["skill_key"]或{"skill_key":30},"gear":["物品"],"features":["特性"],"weapon":{"name":"武器","bonus":2,"damage":"1d8+2"}}。只給建議，伺服器會校正。';
   }
   if (kind === 'judge') {
-    return '輸出 JSON：{"kind":"free|check|attack|cast|save","strike":true或false,"skill":"技能key","dc":5到25,"level":"regular|hard|extreme","attr":"屬性key","adv":"none|adv|dis","target":"目標","reason":"一句判定理由","enemies":[{"name":"敵人","hp":4到40,"ac":8到18,"attack":{"name":"攻擊","bonus":0到7,"damage":"2d4+2"}}]}。strike 是「玩家這次有沒有親自動手傷害在場的敵人」：真的出手才是 true；威脅、假裝、觀察、閃躲、阻止別人、發問、破壞物件都是 false。沒有敵人時 enemies 給空陣列。戰鬥中動手傷敵就用 attack，不可用潛行或觀察代替；單純問話或查看、沒有風險時用 free。';
+    return '輸出 JSON：{"kind":"free|check|attack|cast|save","strike":true或false,"skill":"技能key","dc":5到25,"level":"regular|hard|extreme","attr":"屬性key","adv":"none|adv|dis","target":"目標","reason":"一句判定理由","stakes":"失敗會怎樣，30字內","horror":"none|minor|major","enemies":[{"name":"敵人","hp":4到40,"ac":8到18,"dex":20到90,"attack":{"name":"攻擊","bonus":0到7,"damage":"2d4+2"}}]}。只有結果不確定而且失敗會有後果才擲骰，否則用 free。難度表：5 很容易、10 容易、15 中等、20 困難、25 極難。stakes 寫失敗後最具體的直接後果；coc 中角色這次親眼面對恐怖才把 horror 填 minor 或 major，否則填 none。strike 是「玩家這次有沒有親自動手傷害在場的敵人」：真的出手才是 true；威脅、假裝、觀察、閃躲、阻止別人、發問、破壞物件都是 false。沒有敵人時 enemies 給空陣列。戰鬥中動手傷敵就用 attack，不可用潛行或觀察代替；單純問話或查看、沒有風險時用 free。';
   }
   if (kind === 'world') {
     return '輸出 JSON：{"verdict":"accept|partial|twist|reject","reason":"對玩家說的一句話，30字內，不提規則或系統","narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"quest":{"stageDone":true或false,"raise":true或false,"declined":true或false},"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}]}}。updates 不得包含角色數值、物品或角色陣營。';
@@ -346,7 +348,7 @@ function outputContract(kind) {
   if (kind === 'ending') {
     return '輸出 JSON：{"narrative":"200到500字收尾故事"}。只寫故事收場，不要下一步、更新或額外欄位。';
   }
-  return '輸出 JSON：{"narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"quest":{"stageDone":true或false,"raise":true或false,"declined":true或false},"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}],"self":{"hp":-8到0,"san":-6到0,"removeItem":"物品名","gold":-25到25,"conditionsAdd":["狀態"],"conditionsRemove":["狀態"],"inspiration":1,"align":{"law":-1到1,"moral":-1到1,"reason":"原因"}}}}。self 只能影響當前角色，且必須符合既成判定；得到東西時可加 "addItem":"20字內的具體物品"，沒有得到東西就省略該欄。';
+  return '輸出 JSON：{"narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"quest":{"stageDone":true或false,"raise":true或false,"declined":true或false},"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}],"self":{"hp":-8到0,"removeItem":"物品名","gold":-25到25,"conditionsAdd":["狀態"],"conditionsRemove":["狀態"],"inspiration":1,"align":{"law":-1到1,"moral":-1到1,"reason":"原因"}}}}。self 只能影響當前角色，且必須符合既成判定；得到東西時可加 "addItem":"20字內的具體物品"，沒有得到東西就省略該欄。';
 }
 
 function prompt(kind, payload, extra = '') {
@@ -364,9 +366,13 @@ function isQuestionText(value) {
 export function factLines(results, state) {
   const rolls = Array.isArray(results) ? results : results?.rolls || [];
   const lines = rolls.map((x) => {
+    if (x.kind === 'san') return `${x.actor}的理智檢定：${x.success ? '成功' : '失敗'}${x.loss ? `，失去 ${x.loss} 點 SAN` : '，沒有失去 SAN'}。`;
+    if (x.sideEffect === 'sanity-int') return `${x.actor}的智力檢定：${x.success ? '成功，陷入臨時瘋狂' : '失敗，沒有陷入臨時瘋狂'}。`;
     if (x.kind === 'attack') return `${x.actor}攻擊${x.target || '對手'}：${x.success ? `命中，造成 ${x.damage || 0} 點傷害` : '沒有命中，目標毫髮無傷'}。`;
     return `${x.actor}的「${x.label}」判定：${x.success ? '成功，他達到了目的' : '失敗，他沒有達到目的，對方沒有答應、沒有透露、東西沒有到手'}。`;
   });
+  if (results?.pushFailed) lines.push('這次是推骰失敗，必須寫出比原本失敗更嚴重的後果。');
+  if (results?.success === false && results?.stakes) lines.push(`判定失敗的直接後果是：${results.stakes}。`);
   const fallen = new Set();
   for (const f of state?.combat?.foes || []) {
     lines.push(f.hp > 0 ? `${f.name}還活著，仍在戰鬥，不可寫成倒下或死亡。` : `${f.name}已被打倒。`);
