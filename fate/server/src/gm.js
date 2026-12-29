@@ -133,7 +133,9 @@ export function validateQuestData(data) {
   const stages = Array.isArray(data?.stages) ? data.stages : [];
   if (stages.length < 2 || stages.length > 3) return 'stages';
   for (const stage of stages) {
-    if (!qtext(stage?.goal) || !qtext(stage?.done)) return 'stages';
+    const done = qtext(stage?.done);
+    if (!qtext(stage?.goal) || !done) return 'stages';
+    if ((done.match(/、/g) || []).length >= 2 || /全部|以及/.test(done)) return 'stages';
     const clues = Array.isArray(stage?.clues) ? stage.clues.filter((x) => qtext(x)) : [];
     if (clues.length < 3) return 'stages';
   }
@@ -144,6 +146,60 @@ export function validateQuestData(data) {
   const hidden = hiddenQuestNames(data);
   if (hidden.some((name) => qtext(data.goal).includes(name) || qtext(stages[0]?.goal).includes(name))) return 'goal leaks hidden character';
   return null;
+}
+
+const CAUSE_SPECULATION = /[?？]|會不會|是不是|是否|莫非|難道|也許|或許|可能|說不定|搞不好|像是|彷彿|好似|猜測|猜想|懷疑/;
+const CAUSE_PATTERNS = [
+  ['tamper', /人為|動手腳|做手腳|被人[^，。；、]{0,8}(?:剪|割|切|弄|破壞|調包|動)|(?:剪|割|切|弄)(?:斷|掉|的|過)|破壞|調包|竄改/],
+  ['intentional', /故意|存心|蓄意/],
+  ['helper', /在幫|幫[^，。；、]{0,10}(?:開路|遮掩|掩護|逃走|做事)|內應|接應|協助|配合/],
+  ['mastermind', /幕後|主使|內鬼|黑手|元兇|元凶|罪魁/],
+  ['murderer', /兇手|凶手|犯人|殺人者/],
+  ['humanAct', /有人(?:在)?(?:幫|故意|動手腳|做手腳|剪|割|切|破壞|殺|害|放|藏|引|安排|設下|製造|操縱|控制)/],
+];
+const CAUSE_NEGATION = /沒有|沒人|無人|並非|不是|並無|不曾|並不/;
+
+function causeKindsInSentence(sentence) {
+  const source = String(sentence || '');
+  if (!source.trim() || CAUSE_SPECULATION.test(source)) return [];
+  const kinds = new Set();
+  for (const clause of source.split(/[，,、；;：:——]/u)) {
+    for (const [kind, pattern] of CAUSE_PATTERNS) {
+      const match = clause.match(pattern);
+      if (!match) continue;
+      const before = clause.slice(0, match.index);
+      if (CAUSE_NEGATION.test(before)) continue;
+      kinds.add(kind);
+    }
+  }
+  return [...kinds];
+}
+
+function causeSentences(value) {
+  return String(value || '').match(/[^。！？!?]+[。！？!?]?/g) || [];
+}
+
+// 只擋「斷言」；疑問、猜測與已知真相裡本來就有的人為原因不算捏造。
+export function inventsCause(narrative, known) {
+  const knownKinds = new Set((Array.isArray(known) ? known : [known]).flatMap(causeKindsInSentence));
+  return causeSentences(narrative).some((sentence) => {
+    const kinds = causeKindsInSentence(sentence);
+    return kinds.some((kind) => !knownKinds.has(kind));
+  });
+}
+
+export function stripInventedCauses(narrative, known) {
+  return causeSentences(narrative).filter((sentence) => !inventsCause(sentence, known)).join('');
+}
+
+function questKnownFacts(thread) {
+  const quest = thread?.state?.quest;
+  if (!quest) return [];
+  return [
+    quest.plea,
+    ...(Array.isArray(quest.truth) ? quest.truth : []),
+    ...(Array.isArray(quest.stages) ? quest.stages.flatMap((stage) => Array.isArray(stage?.clues) ? stage.clues : []) : []),
+  ].filter((x) => typeof x === 'string' && x.trim());
 }
 
 export function makeFreePoolAdapter({ fetch = globalThis.fetch, now = Date.now, aliases = ALIASES, timeoutMs = 75_000, totalMs = 100_000, hedgeMs = 15_000 } = {}) {
@@ -293,7 +349,7 @@ const SYSTEM_BASE = `你是命運接龍的遊戲主持人（GM）。你負責寫
 const QUEST_SYSTEM = `你是跑團的劇本設計師，只用台灣繁體中文，只輸出一個 JSON 物件。
 依玩家給的世界設定，設計一份短篇委託：有人帶著具體的困擾來求助。先想好真相，再倒推線索。
 類型依指定：陰謀調查＝有人在幕後；戰鬥＝要正面擋下威脅，沒有幕後；解謎＝機關或謎題，謎底要寫明確；沒有陰謀＝看似可疑，其實是意外或誤會。
-規則：人事物都要出自這個世界，不可套用別的世界；真相必須解釋既有開場裡的怪事；每條線索都是玩家看得到或問得到的具體事實，而且指向真相；truth 要依序講清楚誰、做了什麼、為什麼，並解釋每一件怪事；problem 裡是誰出事要說清楚；starts 只能提開場或求助裡出現過的人事物；truth 裡的關鍵人物都要列進 npcs；不可留下答案不明的地方。
+規則：人事物都要出自這個世界，不可套用別的世界；真相必須解釋既有開場裡的怪事；每條線索都是玩家看得到或問得到的具體事實，而且指向真相；truth 要依序講清楚誰、做了什麼、為什麼，並解釋每一件怪事；problem 裡是誰出事要說清楚；starts 只能提開場或求助裡出現過的人事物；truth 裡的關鍵人物都要列進 npcs；不可留下答案不明的地方；每段 done 只能寫一件玩家看得到的事，而且要和該段 goal 說同一件事，不可列好幾個對象，也不可用「全部」或「以及」把事情併在一起。
 輸出前逐項核對，有矛盾就改掉：problem、goal、deadline、consequence 說的是同一件事；已經發生的事不可再當期限（鐘已經響過，就不可寫「鐘響之前」）；problem 要照先後說清楚「發生什麼事→所以有什麼危險→求你們做什麼」，不可混進和求助無關的怪事；goal 做到了，consequence 就不會發生。
 "goal"、"consequence"、"starts"、npc 的 "note"、第一段的 "goal" 都不得洩漏幕後是誰或謎底。
 欄位：
@@ -396,7 +452,7 @@ function questStageInstruction(thread) {
   if (!stage.goal && !stage.done) return '';
   return `目前這段的目標：${stage.goal || ''}
 完成條件：${stage.done || ''}
-逐條核對：這回合的故事已經做到完成條件，stageDone 必須填 true；還沒做到就填 false，也不可寫成已經做到。`;
+逐條核對：這回合的故事已經做到目前目標或完成條件其中一項，stageDone 必須填 true；兩項都還沒做到就填 false，也不可寫成已經做到。`;
 }
 
 function itemNameMentioned(textValue, name) {
@@ -559,7 +615,9 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
       return pool({ system: QUEST_SYSTEM, user, validate: validateQuestData, deadlineAt: timing?.deadlineAt });
     },
     async createCharacter({ world, thread, input }) {
-      return call('character', contextPayload({ world, thread, input }), (x) => {
+      const payload = contextPayload({ world, thread, input });
+      delete payload.委託;
+      return call('character', payload, (x) => {
         const keys = ['baseClass', 'attrOrder', 'attrs', 'skills', 'gear', 'features', 'weapon'];
         return keys.some((k) => x[k] !== undefined) ? null : 'missing character plan';
       });
@@ -581,6 +639,8 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
       if (lead) extras.push(`故事的第一句已經寫好：「${lead}」narrative 從下一句開始寫，不要重複這句。接著寫他怎麼失手、這個後果如何真的發生；他原本想做到的事這回合沒有做到，結尾也不可寫成做到了。`);
       if (isQuestionText(input?.text)) extras.push('玩家提問：被問的對象要用對白正面回應；判定成功或 free 要給出具體答案，判定失敗則說明為何答不了並留一條線索。');
       if (results?.clueHint) extras.push(`這次仍然失敗，但現場必須另外出現這條線索：${results.clueHint}。把它寫成玩家可看見、聽見或問到的具體事實，不要直接說破真相。`);
+      if (results?.availableClue) extras.push(`這次可以發現的線索：${results.availableClue}。玩家在查看、詢問或調查時，把它寫成可看見、聽見或問到的具體事實；其他原因、兇手、動機一律寫成還看不出來。`);
+      if (results?.stepDone) extras.push(`指定行動已經成功，故事必須把「${results.stepDone}」寫成已經發生，不可寫成還沒做到。`);
       const stageInstruction = questStageInstruction(thread);
       if (stageInstruction) extras.push(stageInstruction);
       const allowed = [
@@ -601,6 +661,7 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
         if (ignoresAction(input?.text, narrative, recent)) problems.push('故事沒有寫到玩家這次的行動');
         if (strayEnglish(narrative, allowed)) problems.push('故事夾雜玩家沒用過的英文或程式字眼');
         if (typeof contradictsAttack === 'function' && contradictsAttack(narrative, attackRolls)) problems.push('故事把攻擊結果寫反');
+        if (inventsCause(narrative, questKnownFacts(thread))) problems.push('故事捏造了線索不支持的人為原因');
         return problems;
       };
       const ask = () => call('narrative', contextPayload({ world, thread, character, input, results }), (x) => {
@@ -612,16 +673,18 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
         return { out, narrative, problems: problemsFor(narrative) };
       };
       const adopt = (draft) => {
-        if (!(typeof contradictsAttack === 'function' && contradictsAttack(draft.narrative, attackRolls))) return draft.out;
         const data = { ...(draft.out?.data || {}) };
-        delete data.updates;
-        delete data.quest;
-        delete data.memo;
-        delete data.next;
+        if (inventsCause(data.narrative, questKnownFacts(thread))) data.narrative = stripInventedCauses(data.narrative, questKnownFacts(thread));
+        if (typeof contradictsAttack === 'function' && contradictsAttack(draft.narrative, attackRolls)) {
+          delete data.updates;
+          delete data.quest;
+          delete data.memo;
+          delete data.next;
+        }
         return { ...(draft.out || {}), data };
       };
       const first = inspect(await ask());
-      if (!first.problems.length) return first.out;
+      if (!first.problems.length) return adopt(first);
       extras.push(`${first.problems.join('；')}，已退回。這次只寫「玩家輸入」這個行動之後發生的新事，故事要寫到玩家實際做的事，並完全符合骰子結果；不要重述前面的場景，也不要夾英文或程式字眼。`);
       let second = null;
       try { second = inspect(await ask()); } catch { /* 重寫失敗時收下第一稿，不讓整個回合失敗。 */ }
@@ -646,7 +709,7 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
         if (typeof x.narrative !== 'string' || !x.narrative.trim()) return 'missing narrative';
         return endingProblem(toTW(x.narrative.trim()), quest);
       }, `這是結團收尾：帶入委託真相、結局走向、委託是否完成、前情與角色狀態；交代眾人與世界後來怎麼了，不開新懸念。
-這次沒有下一回合，不適用「停在需要玩家回應的局面」：從事情結束之後寫起，最後一句要收場。用角色名字稱呼角色，不用「你」。只用資料裡有的人物與事件，不可寫成真相無人知道，不可新增沒發生過的事件，不寫任何數值或規則用語。
+這次沒有下一回合，不適用「停在需要玩家回應的局面」：從事情結束之後寫起，最後一句要收場。用角色名字稱呼角色，不用「你」。只用資料裡有的人物與事件，不可寫成真相無人知道，不可新增沒發生過的事件，不寫任何數值或規則用語。前情若和真相不合，用一句話說明那是誤會。
 ${endingOutcome(quest)}`, timing);
     },
     async worldTurn({ world, thread, input }, timing = null) {
