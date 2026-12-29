@@ -94,6 +94,7 @@ function turnPublic(t) {
     type: t.type,
     by: t.by,
     characterId: t.characterId ?? null,
+    step: t.input?.step === true,
     text: t.text,
     status: t.status,
     rolls: t.rolls || [],
@@ -1762,6 +1763,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const enemies = push ? [] : (Array.isArray(judgment.enemies) ? judgment.enemies.filter((x) => x && typeof x === 'object') : []);
     const cleanEnemies = enemies.map((enemy) => isPlaceholderText(enemy.name) ? { ...enemy, name: '' } : enemy);
     const hadCombat = !!thread.state.combat;
+    const partyHadLive = livePcs(thread).length > 0;
     if (cleanEnemies.length && !thread.state.combat) startCombatFor(thread, char, cleanEnemies, turn, notices);
     const startedCombat = !hadCombat && !!thread.state.combat;
     const involvedFoes = [...(thread.state.combat?.foes || [])];
@@ -1872,7 +1874,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     for (const notice of notices) addNotice(turn, notice.kind, notice.text);
     const defeatedFoes = [...new Set(involvedFoes.filter((foe) => int(foe.hp, 0) <= 0).map((foe) => foe.name).filter(Boolean))];
     const downedCharacters = (thread.characters || []).filter((c) => c.status === 'down').map((c) => c.name).filter(Boolean);
-    return { rolls, success, judgment: { ...judgment, kind }, combat: clone(thread.state.combat), combatTouched: hadCombat || startedCombat || !!thread.state.combat, defeatedFoes, downedCharacters, pushFailed, pushDamage, lastStand: lastStandResult };
+    const teamDefeated = (hadCombat || startedCombat) && partyHadLive && livePcs(thread).length === 0;
+    return { rolls, success, judgment: { ...judgment, kind }, combat: clone(thread.state.combat), combatTouched: hadCombat || startedCombat || !!thread.state.combat, defeatedFoes, downedCharacters, pushFailed, pushDamage, lastStand: lastStandResult, teamDefeated };
   }
 
   function normalizeNarrativeResult(raw) {
@@ -1883,12 +1886,12 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     };
   }
 
-  function advanceQuestStage(thread, turn) {
+  function advanceQuestStage(thread, turn, { teamDefeated = false } = {}) {
     const quest = thread.state?.quest;
     if (!quest || quest.status !== 'open' || !Array.isArray(quest.stages) || !quest.stages.length) return false;
     const index = questStageIndex(quest);
     const finalStage = index >= quest.stages.length - 1;
-    if (finalStage && liveFoes(thread.state.combat).length) return false;
+    if (finalStage && (teamDefeated || liveFoes(thread.state.combat).length)) return false;
     quest.stageActs = 0;
     if (!finalStage) {
       quest.stage = index + 1;
@@ -1906,7 +1909,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     return true;
   }
 
-  function stepAdvanceInfo(thread, turn, rolls, input) {
+  function stepAdvanceInfo(thread, turn, rolls, input, { teamDefeated = false } = {}) {
     if (!input?.step) return null;
     const quest = thread.state?.quest;
     if (!quest || quest.status !== 'open' || !Array.isArray(quest.stages) || !quest.stages.length) return null;
@@ -1915,11 +1918,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const stage = quest.stages[index] || {};
     const ownRolls = ownActionRolls(thread, turn, rolls);
     const finalStage = index >= quest.stages.length - 1;
-    const canPass = !ownRolls.some((roll) => roll.success === false) && !(finalStage && liveFoes(thread.state.combat).length);
+    const canPass = !ownRolls.some((roll) => roll.success === false) && !(finalStage && (teamDefeated || liveFoes(thread.state.combat).length));
     return { index, done: text(stage.done, 140), canPass };
   }
 
-  function applyQuestOutcome(thread, turn, rawQuest, { action, rolls, proofNarrative = '' }) {
+  function applyQuestOutcome(thread, turn, rawQuest, { action, rolls, proofNarrative = '', step = false, teamDefeated = false }) {
     const quest = thread.state?.quest;
     if (!quest || quest.status === 'done') return;
     if (action && quest.status === 'open') quest.stageActs = int(quest.stageActs, 0) + 1;
@@ -1937,11 +1940,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       quest.raised = true;
       addNotice(turn, 'gain', `委託報酬提高為 ${quest.reward} ${worldFor(thread).currency}。`);
     }
-    if (!action || rawQuest.stageDone !== true || quest.status !== 'open') return;
+    if (!action || step || rawQuest.stageDone !== true || quest.status !== 'open') return;
     if (ownRolls.some((roll) => roll.success === false)) return;
-    if (!ownRolls.some((roll) => roll.success === true) && int(quest.stageActs, 0) < 2) return;
+    if (int(quest.stageActs, 0) < 2) return;
     if (!proofMatches(rawQuest.proof, proofNarrative || turn.narrative)) return;
-    advanceQuestStage(thread, turn);
+    advanceQuestStage(thread, turn, { teamDefeated });
   }
 
   function serverEndingNarrative(thread) {
@@ -2011,6 +2014,26 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     return clues.find((clue) => !recent.includes(clue)) || clues[0];
   }
 
+  function assertStepEligible(thread, turn, char) {
+    if (!char || char.status !== 'alive') throw new Error('step character unavailable');
+    if (turn.input?.stepCharacterId && turn.input.stepCharacterId !== char.id) throw new Error('step character changed');
+    const quest = thread.state?.quest;
+    if (!quest || quest.status !== 'open' || !Array.isArray(quest.stages) || !quest.stages.length) throw new Error('step no longer available');
+    const index = questStageIndex(quest);
+    if (int(turn.input?.stepStage, -1) !== index || !questStepGoal(thread)) throw new Error('step no longer available');
+  }
+
+  function assertActionEligible(thread, turn, char, input, lastStand) {
+    if (input?.step === true) {
+      assertStepEligible(thread, turn, char);
+      combatGate(thread, char);
+      return;
+    }
+    if (!char || (char.status !== 'alive' && !lastStand)) throw new Error('character unavailable');
+    if (lastStand && !lastStandFor(thread, char)) throw new Error('last stand no longer available');
+    if (!lastStand) combatGate(thread, char); // 排隊期間先攻可能已輪到隊友
+  }
+
   async function processWorldTurn(thread, turn, player, timing) {
     const out = await gm.worldTurn({ world: worldFor(thread), thread, input: { type: 'world', text: turn.text } }, timing);
     assertTurnActive(thread, turn);
@@ -2033,9 +2056,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   async function processActionTurn(thread, turn, player, input, timing) {
     const char = thread.characters.find((c) => c.id === turn.characterId);
     const spentBefore = spentMentionedFor(thread, char, turn.text);
-    const lastStand = lastStandFor(thread, char);
-    if (!char || (char.status !== 'alive' && !lastStand)) throw new Error('character unavailable');
-    if (!lastStand) combatGate(thread, char); // 排隊期間先攻可能已輪到隊友
+    const lastStand = input.lastStand === true;
+    assertActionEligible(thread, turn, char, input, lastStand);
     if (input.push && typeof input.push === 'object') {
       if (lastStand) throw new Error('push no longer available');
       const available = pushDetails(thread, char, turn.id);
@@ -2043,11 +2065,12 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     }
     const judgmentOut = await gm.judgeAction({ world: worldFor(thread), thread, character: char, input: { type: 'action', text: turn.text } }, timing);
     assertTurnActive(thread, turn);
+    assertActionEligible(thread, turn, char, input, lastStand);
     turn.engine = judgmentOut.engine;
     beginUndo(thread, turn);
     const judgmentInput = { ...judgmentOut.data, stakes: cleanStakes(judgmentOut.data?.stakes) };
     const result = resolveActionRolls(thread, turn, char, judgmentInput, input, { lastStand });
-    const stepInfo = stepAdvanceInfo(thread, turn, result.rolls, input);
+    const stepInfo = stepAdvanceInfo(thread, turn, result.rolls, input, { teamDefeated: result.teamDefeated });
     turn.rolls = result.rolls;
     turn.status = 'narrating';
     persist(thread);
@@ -2082,9 +2105,9 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       playerText: turn.text,
       spentItems: spentBefore,
     });
-    applyQuestOutcome(thread, turn, normalized.quest, { action: true, rolls: result.rolls, proofNarrative });
+    applyQuestOutcome(thread, turn, normalized.quest, { action: true, rolls: result.rolls, proofNarrative, step: input.step === true, teamDefeated: result.teamDefeated });
     if (stepInfo?.canPass && thread.state?.quest?.status === 'open' && questStageIndex(thread.state.quest) === stepInfo.index) {
-      advanceQuestStage(thread, turn);
+      advanceQuestStage(thread, turn, { teamDefeated: result.teamDefeated });
     }
     turn.status = 'done';
     recordRoundMemory(thread, turn, narrativeOut.data);
@@ -2363,10 +2386,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const combat = thread.state.combat;
     if (!combat || !char) return;
     const entry = combat.order?.[int(combat.idx, 0)];
-    if (entry?.side === 'pc' && entry.id !== char.id) {
-      const waited = now() - int(combat.waitingSince, now());
-      if (waited < 90_000) throwErr('not_your_turn', '現在輪到另一位角色行動。', 409);
-    }
+    if (entry?.side === 'pc' && entry.id !== char.id) throwErr('not_your_turn', '現在輪到另一位角色行動。', 409);
   }
 
   function postTurn(thread, body, player, iphash) {
@@ -2374,20 +2394,27 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const type = body.type;
     if (!['action', 'world'].includes(type)) throwErr('bad_input', '回合類型不正確。', 400);
     const wantsStep = body.step === true;
+    if (wantsStep && body.push === true) throwErr('step_push', '指定行動不能同時推骰。', 409);
     let content = toTW(text(body.text, 300));
     let stepInput = null;
+    const char = activeCharacter(thread, player.id);
+    const lastStand = type === 'action' && lastStandFor(thread, char);
     if (wantsStep) {
       if (type !== 'action') throwErr('bad_input', '指定行動只能是角色行動。', 400);
+      if (!char || char.status !== 'alive') throwErr('need_character', '指定行動需要一位活著的角色。', 409);
       const quest = thread.state?.quest;
       const index = quest ? questStageIndex(quest) : 0;
       content = questStepGoal(thread) || '';
       if (!content) throwErr('step_unavailable', '現在還沒有指定行動。', 409);
-      stepInput = { step: true, stepStage: index };
+      const pending = (thread.turns || []).some((turn) => turn.type === 'action'
+        && turn.input?.step === true
+        && int(turn.input.stepStage, -1) === index
+        && (turn.status === 'judging' || turn.status === 'narrating'));
+      if (pending) throwErr('step_pending', '這一段已經有指定行動在處理。', 409);
+      stepInput = { step: true, stepStage: index, stepCharacterId: char.id };
     } else if (!content) {
       throwErr('bad_input', '請先寫一點內容再送出。', 400);
     }
-    const char = activeCharacter(thread, player.id);
-    const lastStand = type === 'action' && lastStandFor(thread, char);
     if (type === 'action') {
       if (!char || (char.status !== 'alive' && !lastStand)) throwErr('need_character', '你需要一位仍能行動的角色。', 409);
       if (!lastStand) combatGate(thread, char);
@@ -2411,7 +2438,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     checkGmThrottle({ player, thread, iphash });
     const turn = {
       id: id('turn'), type, by: player.name, playerId: player.id, characterId: type === 'action' ? char.id : null,
-      text: content, input: { inspire: !!body.inspire, ...(pushInput ? { push: pushInput } : {}), ...(stepInput || {}) }, status: 'judging', rolls: [], verdict: null, narrative: '',
+      text: content, input: { inspire: !!body.inspire, lastStand, ...(pushInput ? { push: pushInput } : {}), ...(stepInput || {}) }, status: 'judging', rolls: [], verdict: null, narrative: '',
       notices: [], engine: '', at: now(),
     };
     thread.turns.push(turn);

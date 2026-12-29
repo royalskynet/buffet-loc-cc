@@ -411,7 +411,7 @@ function renderTurn(t) {
   const cls = t.type === 'world' ? ' world-turn' : '';
   const failed = t.status === 'failed' ? ' failed-turn' : '';
   const who = t.type === 'opening' ? '開場' : t.type === 'system' ? '系統' : esc(t.by || '旅人');
-  const typeName = { world: '世界指令', action: '角色行動', quest: '求助', ending: '收尾' }[t.type] || '';
+  const typeName = t.step ? '指定行動' : { world: '世界指令', action: '角色行動', quest: '求助', ending: '收尾' }[t.type] || '';
   const original = t.text && ['action', 'world', 'quest'].includes(t.type) ? `<div class="turn-text">${esc(t.text)}</div>` : '';
   const waiting = t.type === 'quest'
     ? '<div class="status-line">有人正趕來求助……</div>'
@@ -419,7 +419,7 @@ function renderTurn(t) {
       ? '<div class="status-line">說書人正在寫收尾……</div>'
       : '';
   const status = waiting && (t.status === 'judging' || t.status === 'narrating') ? waiting : t.status === 'judging' ? '<div class="status-line">判定中，骰子正在桌上轉……</div>' : t.status === 'narrating' ? '<div class="status-line">結果已定，說書人正在落筆……</div>' : '';
-  const failure = t.status === 'failed' ? `<div class="failed-note">這回合沒有跑完，數值沒有改變。</div><button type="button" data-action="resend" data-type="${esc(t.type)}" data-text="${esc(t.text)}">再送一次</button>` : '';
+  const failure = t.status === 'failed' ? `<div class="failed-note">這回合沒有跑完，數值沒有改變。</div><button type="button" data-action="resend" data-type="${esc(t.type)}" data-text="${esc(t.text)}" data-step="${t.step ? 'true' : 'false'}">再送一次</button>` : '';
   const narrative = t.narrative ? `<div class="narrative">${esc(t.narrative)}</div>` : '';
   const rolls = (t.rolls || []).map(renderRoll).join('');
   const verdict = t.verdict ? `<div><span class="verdict-badge verdict-${esc(t.verdict.result)}" data-testid="verdict">${esc(verdictText(t.verdict.result))}</span><div class="verdict-reason">${esc(t.verdict.reason)}</div></div>` : '';
@@ -854,8 +854,8 @@ async function sendTurn(textOverride = null, typeOverride = null, push = false, 
   try {
     const body = { type, text: text.slice(0, 300) };
     if (push) body.push = true;
-    else if (questStep) body.step = true;
-    else if (type === 'action' && state.inspire && mineChar()?.status !== 'down') body.inspire = true;
+    if (questStep) body.step = true;
+    if (!push && type === 'action' && state.inspire && mineChar()?.status !== 'down') body.inspire = true;
     const data = await api(`/api/threads/${encodeURIComponent(state.view.id)}/turns`, {
       method: 'POST',
       body
@@ -1065,7 +1065,7 @@ function handleAction(el, ev) {
       }
     }
   }
-  else if (a === 'resend') return sendTurn(el.dataset.text || '', el.dataset.type || state.mode);
+  else if (a === 'resend') return sendTurn(el.dataset.text || '', el.dataset.type || state.mode, false, el.dataset.step === 'true' || el.dataset.step === true);
   else if (a === 'quest-goal') app.querySelector('[data-testid="quest-card"]')?.scrollIntoView({ block: 'start' });
   else if (a === 'open-character') { state.panel = 'character'; render(); }
   else if (a === 'open-align') { state.panel = 'align'; render(); }
