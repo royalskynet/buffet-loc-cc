@@ -240,7 +240,7 @@ function render() {
   const focused = captureInputFocus();
   const wasNearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 80;
   const oldScroll = window.scrollY;
-  const content = state.route.name === 'thread' ? threadPage() : boardPage();
+  const content = state.creating ? '' : (state.route.name === 'thread' ? threadPage() : boardPage());
   app.innerHTML = content + helpOverlay() + characterModal();
   syncThreadSpacing();
   restoreInputFocus(focused);
@@ -263,82 +263,107 @@ function render() {
   }
 }
 
+
+const XICONS = {
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  heart: '<path d="M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0 1 12 7.4 4.2 4.2 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>'
+};
+const xIco = (name) => `<svg class="x-ico" viewBox="0 0 24 24" aria-hidden="true">${XICONS[name] || ''}</svg>`;
+
+function artForWorld(key) {
+  return ['dnd', 'cyber', 'coc', 'custom'].includes(key) ? key : 'custom';
+}
+
 function boardPage() {
-  const cards = state.cards.map((c) => `
-    <article class="thread-card" data-testid="thread-card" data-action="open-thread" data-id="${esc(c.id)}" role="button" tabindex="0">
-      <h3>${esc(c.title)}</h3>
-      <p>${esc(c.pitch)}</p>
-      <div class="card-meta">
-        <span>${esc(c.worldName)}</span><span>團主 ${esc(c.owner)}</span><span>${esc(c.status === 'ended' ? '已完結' : '進行中')}</span>
-        <span>${c.open ? '開放加入' : '限角色發言'}</span><span>圍觀 ${num(c.watching)}</span><span>${num(c.players)} 人</span>
+  if (state.showCreate) return createPanel();
+  const cards = state.cards.map((c) => {
+    const art = artForWorld(c.world);
+    const ended = c.status === 'ended';
+    return `
+    <article class="x-paper x-table thread-card${ended ? ' ended' : ''}" data-testid="thread-card" data-action="open-thread" data-id="${esc(c.id)}" role="button" tabindex="0">
+      <div class="x-table-art"><img src="./art/${art}.webp" alt=""><b>${esc(c.worldName)}</b><i>${ended ? '已完結' : '進行中'}</i></div>
+      <div class="x-table-body">
+        <h3>${esc(c.title)}</h3>
+        <p>${esc(c.pitch)}</p>
+        <div class="x-table-foot">
+          <span>團主 ${esc(c.owner)}・${num(c.players)} 人・${num(c.turns)} 回合<br>${c.open ? '開放加入' : '限角色發言'}・圍觀 ${num(c.watching)}・${esc(fmtTime(c.updatedAt))}</span>
+          <button type="button" class="x-btn x-like like-button${c.liked ? ' liked' : ''}" data-testid="like" data-action="like" data-id="${esc(c.id)}" aria-label="喜歡，目前 ${num(c.likes)}">${xIco('heart')}${num(c.likes)}</button>
+        </div>
       </div>
-      <div class="card-actions">
-        <span class="hint">${num(c.turns)} 回合・${esc(fmtTime(c.updatedAt))}</span>
-        <button type="button" class="like-button${c.liked ? ' liked' : ''}" data-testid="like" data-action="like" data-id="${esc(c.id)}">喜歡 ${num(c.likes)}</button>
-      </div>
-    </article>`).join('');
+    </article>`;
+  }).join('');
   return `
-    <div class="app-shell">
-      <header class="topbar">
-        <div class="seal">命</div>
-        <h1 class="brand">命運接龍</h1>
-        <span class="spacer"></span>
-        <button type="button" data-action="help" data-testid="help">怎麼玩</button>
+    <div class="x x-home">
+      <header class="x-top">
+        <span class="seal">命</span>
+        <strong class="brand">命運接龍</strong>
+        <button type="button" class="x-btn quiet" data-action="help" data-testid="help">怎麼玩</button>
       </header>
-      <section class="hero">
-        <div class="hero-row">
-          <div style="flex:1;min-width:0">
-            <h1>夜裡的木桌，攤開一頁共同的劇本。</h1>
-            <p>這是一個和朋友一起寫故事的網站。挑一桌加入，或自己開一桌；你寫角色想做什麼，AI 主持人接著說故事、擲骰子並算結果。行動範例：「我舉起油燈，檢查門縫裡的刮痕。」</p>
-          </div>
+      <section class="x-hero">
+        <h1>夜裡的木桌，攤開一頁共同的劇本。</h1>
+        <p>寫一句「我想做什麼」，AI 主持人擲骰，接著把故事說下去。</p>
+        <div class="x-hero-act">
+          <button type="button" class="x-btn primary" data-action="create-thread" data-testid="create-thread">開始一團新故事</button>
+          <button type="button" class="x-btn quiet" data-action="browse-board">看看別人的團</button>
         </div>
       </section>
       ${state.boardError ? `<div class="error-box" data-testid="error">${esc(state.boardError)}</div>` : ''}
       ${state.notice ? `<div class="notice-strip">${esc(state.notice)}</div>` : ''}
-      <div class="stats-strip">
-        <span>已完成回合 ${num(state.stats?.free)}</span>
-      </div>
-      <div class="board-head">
-        <h2>招募板</h2>
-        <button type="button" data-action="create-thread" data-testid="create-thread">開團</button>
-      </div>
-      ${state.showCreate ? createPanel() : ''}
-      <section class="thread-list">${cards || '<div class="paper-panel empty-note">現在還沒有團，點「開團」寫下第一頁。</div>'}</section>
-      <section class="player-strip">
-        <h2>玩家代碼：換手機時用來找回角色</h2>
-        <code data-testid="player-code">${esc(state.code)}</code>
-        <input data-testid="restore-code" data-field="restoreCode" value="${esc(state.restoreCode)}" maxlength="10" placeholder="輸入代碼" aria-label="還原玩家代碼">
-        <button type="button" data-action="restore">還原</button>
-        <input data-testid="nickname" data-field="nickname" value="${esc(state.nickname ?? state.player?.name ?? '')}" maxlength="16" placeholder="你的暱稱" aria-label="暱稱">
-        <button type="button" data-action="rename" data-testid="rename">改暱稱</button>
-      </section>
+      <main class="x-board" id="board">
+        <div class="x-board-head"><h2>招募板</h2><span>已完成 ${num(state.stats?.free)} 回合</span></div>
+        <div class="x-tables">${cards || '<div class="x-paper empty-note x-empty-table">還沒有人開桌，你來開第一團。</div>'}</div>
+        <details class="x-player">
+          <summary><span>暱稱與玩家代碼（換手機時用來找回角色）</span>${xIco('down')}</summary>
+          <div class="x-player-grid">
+            <div>你的玩家代碼<br><code data-testid="player-code">${esc(state.code)}</code></div>
+            <label>用代碼還原<span class="x-field-row"><input data-testid="restore-code" data-field="restoreCode" value="${esc(state.restoreCode)}" maxlength="10" placeholder="輸入代碼" aria-label="還原玩家代碼"><button type="button" class="x-btn" data-action="restore">還原</button></span></label>
+            <label>暱稱<span class="x-field-row"><input data-testid="nickname" data-field="nickname" value="${esc(state.nickname ?? state.player?.name ?? '')}" maxlength="16" placeholder="你的暱稱" aria-label="暱稱"><button type="button" class="x-btn" data-action="rename" data-testid="rename">改暱稱</button></span></label>
+          </div>
+        </details>
+      </main>
     </div>`;
 }
 
 function createPanel() {
-  const ws = state.worlds.map((w) => `
-    <button type="button" class="world-choice${state.selectedWorld === w.key ? ' selected' : ''}" data-action="select-world" data-key="${esc(w.key)}" data-testid="world-${esc(w.key)}">
-      <strong>${esc(w.name)}</strong>
-      <small>${esc(w.pitch)}</small>
-    </button>`).join('');
+  const ws = state.worlds.map((w) => {
+    const art = artForWorld(w.key);
+    const selected = state.selectedWorld === w.key;
+    const short = w.tone || w.pitch || '自己寫世界與開場';
+    return `
+    <button type="button" class="x-world${selected ? ' on' : ''}" role="radio" aria-checked="${selected ? 'true' : 'false'}" data-action="select-world" data-key="${esc(w.key)}" data-testid="world-${esc(w.key)}">
+      <img src="./art/${art}.webp" alt=""><span><strong>${esc(w.name)}</strong>${esc(short)}</span>
+    </button>`;
+  }).join('');
+  const w = state.worlds.find((x) => x.key === state.selectedWorld) || state.worlds[0] || { name: '自訂世界', system: 'free', pitch: '' };
+  const intro = w.pitch || '名稱、基調、背景和開場都由你寫，AI 主持人會照著說下去。';
+  const diceRule = w.system === 'coc' ? '擲百分骰，越低越好' : '擲 d20，越高越好';
   const custom = state.selectedWorld === 'custom' ? `
-    <label>世界名稱<input data-thread-field="customName" value="${esc(state.threadForm.customName)}" maxlength="600" placeholder="例如：蒸氣古城"></label>
-    <label>基調<input data-thread-field="customTone" value="${esc(state.threadForm.customTone)}" maxlength="600" placeholder="例如：黑色幽默、雨、齒輪"></label>
-    <label>世界背景<textarea data-thread-field="customLore" maxlength="600">${esc(state.threadForm.customLore)}</textarea></label>
-    <label>開場<textarea data-thread-field="customOpening" maxlength="600">${esc(state.threadForm.customOpening)}</textarea></label>` : '';
+        <label>世界名稱<input data-thread-field="customName" value="${esc(state.threadForm.customName)}" maxlength="600" placeholder="例如：山海旅社"></label>
+        <label>基調<input data-thread-field="customTone" value="${esc(state.threadForm.customTone)}" maxlength="600" placeholder="例如：溫柔、奇幻、帶點懸疑"></label>
+        <label>世界背景<textarea data-thread-field="customLore" maxlength="600" placeholder="這裡是什麼地方？有什麼規矩？">${esc(state.threadForm.customLore)}</textarea></label>
+        <label>開場<textarea data-thread-field="customOpening" maxlength="600" placeholder="故事從哪一刻開始？">${esc(state.threadForm.customOpening)}</textarea></label>` : '';
   return `
-    <section class="create-panel">
-      <h2>開一桌新團</h2>
-      <div class="form-grid">
-        <label>團名（可留空）<input data-thread-field="title" value="${esc(state.threadForm.title)}" maxlength="40" placeholder="給這段命運一個名字"></label>
-        <div>
-          <div class="section-title on-paper">選世界</div>
-          <div class="world-grid">${ws}</div>
-        </div>
-        ${custom}
-        <button type="button" data-action="submit-thread" data-testid="submit-thread">用這個世界開始</button>
-      </div>
-    </section>`;
+    <div class="x x-world-page">
+      <header class="x-top">
+        <button type="button" class="x-btn quiet" data-action="cancel-create" aria-label="返回">${xIco('back')}返回</button>
+        <strong class="brand">命運接龍</strong>
+        <button type="button" class="x-btn quiet" data-action="help" data-testid="help">怎麼玩</button>
+      </header>
+      <main class="x-page create-panel x-create-panel">
+        <h1>今晚去哪個世界？</h1>
+        <div class="x-worlds" role="radiogroup" aria-label="世界">${ws}</div>
+        <section class="x-paper x-chosen">
+          <div><h2>${esc(w.name)}</h2><p>${esc(intro)}</p><p class="rule">${esc(diceRule)}</p></div>
+          <div class="x-form">
+            <label>團名<small>可以留空，會用世界名稱</small><input data-thread-field="title" value="${esc(state.threadForm.title)}" maxlength="40" placeholder="例如：第十三下鐘聲"></label>
+            ${custom}
+          </div>
+        </section>
+        ${state.boardError ? `<div class="error-box" data-testid="error">${esc(state.boardError)}</div>` : ''}
+      </main>
+      <div class="x-cta"><button type="button" class="x-btn primary" data-action="submit-thread" data-testid="submit-thread">用這個世界開始</button></div>
+    </div>`;
 }
 
 function threadPage() {
@@ -700,8 +725,9 @@ function helpOverlay() {
       <article class="help-paper">
         <button type="button" data-action="close-help">關閉</button>
         <h1>怎麼玩</h1>
+        <p>這是一個和朋友一起寫故事的網站。挑一桌加入，或自己開一桌；你寫角色想做什麼，AI 主持人接著說故事、擲骰子並算結果。行動範例：「我舉起油燈，檢查門縫裡的刮痕。」</p>
         <h2>開團</h2>
-        <p>在招募板點「開團」，選一個世界就能開始。用團頁右上的「邀請朋友」，大家都能圍觀或加入。</p>
+        <p>在首頁點開始，選一個世界就能開一桌。用團頁右上的「邀請朋友」，大家都能圍觀或加入。</p>
         <h2>創角</h2>
         <p>填角色名、職業，再用一句話寫背景。職業與背景只要一句話即可；總能力點數固定，系統會依規則配好，而且創角一次定案，送出後不能反覆重捏。</p>
         <h2>兩種輸入</h2>
@@ -730,28 +756,56 @@ function helpOverlay() {
 function characterModal() {
   if (!state.creating) return '';
   const w = currentWorld();
-  const races = (w?.races || []).map((r) => `<option value="${esc(r.name)}"${state.charForm.race === r.name ? ' selected' : ''}>${esc(r.name)}</option>`).join('');
-  const raceTrait = (w?.races || []).find((r) => r.name === state.charForm.race)?.trait || '';
-  const archetypes = (w?.archetypes || []).map((a, i) => `<button type="button" class="archetype" data-action="archetype" data-index="${i}" data-testid="archetype"><strong>${esc(a.job)}</strong><small>${esc(a.background)}</small></button>`).join('');
+  const selectedRace = state.charForm.race;
+  const raceTrait = (w?.races || []).find((r) => r.name === selectedRace)?.trait || '';
+  const races = [{ name: '', label: '由規則決定' }, ...(w?.races || []).map((r) => ({ ...r, label: r.name }))].map((r) => {
+    const on = selectedRace === r.name;
+    return `<button type="button" class="x-chip${on ? ' on' : ''}" data-action="select-race" data-value="${esc(r.name)}" aria-pressed="${on ? 'true' : 'false'}">${esc(r.label)}</button>`;
+  }).join('');
+  const archetypes = (w?.archetypes || []).map((a, i) => {
+    const on = state.charForm.job === (a.job || '') && state.charForm.background === (a.background || '');
+    return `<button type="button" class="archetype x-type${on ? ' on' : ''}" data-action="archetype" data-index="${i}" data-testid="archetype"><strong>${esc(a.job)}</strong><small>${esc(a.background)}</small></button>`;
+  }).join('');
+  const alignments = [];
+  for (const moral of [1, 0, -1]) {
+    for (const law of [1, 0, -1]) {
+      const on = num(state.charForm.law) === law && num(state.charForm.moral) === moral;
+      alignments.push(`<button type="button" class="x-al${on ? ' on' : ''}" data-action="select-align" data-law="${law}" data-moral="${moral}" aria-pressed="${on ? 'true' : 'false'}">${esc(alignName({ law, moral }))}</button>`);
+    }
+  }
+  const invalid = (name) => state.error && !String(state.charForm[name] || '').trim() ? ' aria-invalid="true"' : '';
+  const worldName = state.view?.worldName || w?.name || '';
   return `
-    <div class="modal">
-      <section class="modal-card">
-        <h2>創角</h2>
-        <p class="empty-note">${state.charSubmitting ? '正在創角，請稍候，不要重複送出。' : '職業與背景各一句話就夠。總能力固定，角色送出後一次定案。'}</p>
-        ${archetypes ? `<div class="archetype-list">${archetypes}</div>` : ''}
-        <div class="form-grid">
-          <label>角色名字<input data-testid="char-name" data-char-field="name" value="${esc(state.charForm.name)}" maxlength="16"></label>
-          <label>職業<input data-testid="char-job" data-char-field="job" value="${esc(state.charForm.job)}" maxlength="30" placeholder="例如：聖騎士"></label>
-          <label>背景一句話<textarea data-testid="char-background" data-char-field="background" maxlength="120" placeholder="例如：失去教團後四處流浪">${esc(state.charForm.background)}</textarea></label>
-          <div class="two-col">
-            <label>種族<select data-char-field="race"><option value="">由規則決定</option>${races}</select>${raceTrait ? `<small class="race-trait" data-testid="race-trait">${esc(raceTrait)}</small>` : ''}</label>
-            <label>守序／混亂<select data-char-field="law"><option value="1"${state.charForm.law === '1' ? ' selected' : ''}>守序</option><option value="0"${state.charForm.law === '0' ? ' selected' : ''}>中立</option><option value="-1"${state.charForm.law === '-1' ? ' selected' : ''}>混亂</option></select></label>
-          </div>
-          <label>善良／邪惡<select data-char-field="moral"><option value="1"${state.charForm.moral === '1' ? ' selected' : ''}>善良</option><option value="0"${state.charForm.moral === '0' ? ' selected' : ''}>中立</option><option value="-1"${state.charForm.moral === '-1' ? ' selected' : ''}>邪惡</option></select></label>
-          ${state.error ? `<div class="error-box" data-testid="error">${esc(state.error)}</div>` : ''}
-          <div class="two-col"><button type="button" data-action="close-character">取消</button><button type="button" data-action="submit-character" data-testid="submit-character" ${state.charSubmitting ? 'disabled' : ''}>${state.charSubmitting ? '正在創角…' : '送出創角'}</button></div>
+    <div class="x x-character-page">
+      <header class="x-top">
+        <button type="button" class="x-btn quiet icon" data-action="close-character" aria-label="返回故事">${xIco('back')}</button>
+        <div class="x-top-title">加入這一團<small>${esc(state.view?.title || '')}${worldName ? `・${esc(worldName)}` : ''}</small></div>
+      </header>
+      <main class="x-page">
+        <h1>你是誰？</h1>
+        <div class="x-create">
+          <section class="x-paper x-step">
+            <h2>挑一個，直接用</h2>
+            <div class="x-types">${archetypes || '<p class="empty-note">這個世界沒有預設職業，直接填右邊。</p>'}</div>
+          </section>
+          <section class="x-paper x-step x-form">
+            <h2>再改成你的</h2>
+            ${state.error ? `<p class="error" data-testid="error">${esc(state.error)}</p>` : ''}
+            <p class="empty-note">${state.charSubmitting ? '正在創角，請稍候，不要重複送出。' : '職業與背景各一句話就夠。總能力固定，角色送出後一次定案。'}</p>
+            <div class="x-two">
+              <label>名字<input data-testid="char-name" data-char-field="name" value="${esc(state.charForm.name)}" maxlength="16" placeholder="同伴怎麼叫你？"${invalid('name')}></label>
+              <label>職業<input data-testid="char-job" data-char-field="job" value="${esc(state.charForm.job)}" maxlength="30" placeholder="例如：聖騎士"${invalid('job')}></label>
+            </div>
+            <label>背景一句話<textarea data-testid="char-background" data-char-field="background" maxlength="120" placeholder="例如：失去教團後四處流浪"${invalid('background')}>${esc(state.charForm.background)}</textarea></label>
+            <div class="lab">種族<div class="x-chips">${races}</div>${raceTrait ? `<small class="race-trait" data-testid="race-trait">${esc(raceTrait)}</small>` : ''}</div>
+            <div class="lab">陣營<div class="x-al-grid" role="group" aria-label="陣營">${alignments.join('')}</div><small>你的行動會讓陣營慢慢改變，現在選個大概就好。</small></div>
+          </section>
         </div>
-      </section>
+      </main>
+      <div class="x-cta">
+        <button type="button" class="x-btn quiet" data-action="close-character">取消</button>
+        <button type="button" class="x-btn primary" data-action="submit-character" data-testid="submit-character" ${state.charSubmitting ? 'disabled' : ''}>${state.charSubmitting ? '正在創角…' : '送出創角'}</button>
+      </div>
     </div>`;
 }
 
@@ -1002,6 +1056,8 @@ function handleAction(el, ev) {
     render();
     requestAnimationFrame(() => app.querySelector('.create-panel')?.scrollIntoView({ block: 'start' }));
   }
+  else if (a === 'browse-board') app.querySelector('#board')?.scrollIntoView({ block: 'start' });
+  else if (a === 'cancel-create') { state.showCreate = false; render(); }
   else if (a === 'select-world') { state.selectedWorld = el.dataset.key || 'dnd'; render(); }
   else if (a === 'submit-thread') return createThread();
   else if (a === 'open-thread') { location.hash = `#/t/${encodeURIComponent(el.dataset.id)}`; }
@@ -1026,6 +1082,8 @@ function handleAction(el, ev) {
     }
     render();
   }
+  else if (a === 'select-race') { state.charForm.race = el.dataset.value || ''; render(); }
+  else if (a === 'select-align') { state.charForm.law = el.dataset.law || '0'; state.charForm.moral = el.dataset.moral || '0'; render(); }
   else if (a === 'close-character') { state.creating = false; state.error = ''; render(); }
   else if (a === 'submit-character') return submitCharacter();
   else if (a === 'toggle-composer') {

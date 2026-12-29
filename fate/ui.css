@@ -75,12 +75,14 @@
 .x-player summary::-webkit-details-marker { display: none; }
 .x-player[open] summary .x-ico { transform: rotate(180deg); }
 .x-player-grid { display: grid; gap: 16px; padding: 4px 0 12px; }
+.x-player:not([open]) > .x-player-grid { display: none; }
 .x-player-grid label { font-weight: 400; color: var(--muted-dark-bg); }
 .x-field-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .x-player code { color: var(--gold-soft); font-size: 20px; letter-spacing: .08em; }
 
 /* 2 選世界 */
 .x-page { width: min(100%, 1160px); margin: 0 auto; padding: 18px 16px 110px; }
+.x-create-panel { color: var(--text-dark-bg); background: none; box-shadow: none; }
 .x-page > h1 { color: var(--gold-soft); font-family: var(--serif); font-size: 26px; letter-spacing: .05em; }
 .x-worlds { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
 .x .x-world { position: relative; display: block; overflow: hidden; width: 100%; padding: 0; aspect-ratio: 3 / 4; text-align: left; border: 2px solid #4b3d2a; border-radius: var(--r-card); background: var(--felt-deep); box-shadow: 0 6px 18px rgba(0,0,0,.35); }
