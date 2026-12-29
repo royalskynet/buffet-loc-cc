@@ -58,11 +58,6 @@ function cutNarrative(value) {
     if (last >= 0 && nlen(cut.slice(0, last + 1)) >= 150) cut = cut.slice(0, last + 1);
     s = cut;
   }
-  const len = nlen(s);
-  if (len < 150) {
-    if (len >= 80) return s;
-    throw new Error('narrative too short');
-  }
   return s;
 }
 
@@ -249,6 +244,7 @@ function itemNamesOverlap(a, b) {
 const CONSUMABLE_NAME = /針劑|嗎啡|藥|繃帶|紗布|火把|火柴|香菸|子彈|炸藥|酒|油|乾糧|口糧/;
 const CONSUMABLE_USE = /全數|整管|整瓶|注射|喝下|喝光|吞下|用完|用盡|耗盡|倒光|灑光|全灑|燒完|打碎|摔碎/;
 const CONSUMABLE_NEGATION = /沒有|還沒|差點|險些/;
+const ITEM_SPEND_EVENT = /用掉|用完|用盡|耗盡|注射|喝下|喝光|吞下|倒光|灑光|全灑|燒完|打碎|摔碎|送給|交給|遞給|給了|贈送|丟掉|扔掉|拋棄|弄丟|丟失|遺失/;
 
 function npcNameParts(value) {
   const raw = String(value || '').trim();
@@ -585,17 +581,103 @@ export function contradictsAttack(narrative, attackRolls) {
   return attackContradictionIndexes(narrative, attackRolls).length > 0;
 }
 
-export function pruneAttackContradictions(narrative, attackRolls) {
-  const rolls = attackRollList(attackRolls);
-  if (!rolls.length) return narrative;
-  const badIndexes = attackContradictionIndexes(narrative, rolls);
-  if (!badIndexes.length) return narrative;
+const MODEL_ATTACK_OUTCOME = /未能觸及|沒有任何反應|沒有命中|未命中|沒打中|沒被打中|並未擊中|沒有擊中|落空|撲空|毫髮無傷|毫髮未傷|擦過空氣|只劃過|只擦過|只擦破|只劃破|側身一閃|偏頭避|避開|閃開|刺進|刺入|刺穿|砍中|劈中|擊中|命中|打中|鮮血|血流|受傷|傷口|打傷|砍傷|咬傷|抓傷|重創|撕裂|骨折|踉蹌|打倒|擊倒|倒下|倒地|死亡|斃命|斷氣|(?:\d+|[零〇一二兩三四五六七八九十百千]+)\s*點(?:傷害|HP|生命)/u;
+
+function filterSentences(narrative, drop) {
   const sentences = splitSentences(narrative);
-  const bad = new Set(badIndexes);
-  const kept = sentences.filter((_, i) => !bad.has(i));
-  const joined = kept.join('');
-  if (joined) return joined;
-  return attackLead(rolls) || '攻擊沒有造成傷害。';
+  const kept = sentences.filter((sentence) => !drop(sentence));
+  if (kept.length === sentences.length) return narrative;
+  return kept.join('');
+}
+
+function stripAttackOutcomeSentences(narrative) {
+  return filterSentences(narrative, (sentence) => MODEL_ATTACK_OUTCOME.test(sentence));
+}
+
+// 攻擊回合的命中、落空、傷勢與倒下都由伺服器另寫；模型稿中的這類整句一律拿掉，
+// 不再猜主詞是誰。舊的 contradictsAttack 仍保留給相容測試直接呼叫。
+export function pruneAttackContradictions(narrative, attackRolls) {
+  if (!attackRollList(attackRolls).length) return narrative;
+  return stripAttackOutcomeSentences(narrative);
+}
+
+function compactFact(value) {
+  return Array.from(toTW(String(value || '')).replace(/[\p{P}\s]/gu, '')).join('');
+}
+
+function factEchoed(sentence, fact) {
+  const a = compactFact(sentence);
+  const b = compactFact(fact);
+  if (a.length < 6 || b.length < 6) return false;
+  if (a.includes(b) || b.includes(a)) return true;
+  const grams = (value) => new Set(Array.from(value).slice(1).map((_, i) => value.slice(i, i + 2)));
+  const ga = grams(a);
+  const gb = grams(b);
+  if (!ga.size || !gb.size) return false;
+  let same = 0;
+  for (const gram of ga) if (gb.has(gram)) same += 1;
+  return same / Math.min(ga.size, gb.size) >= 0.65;
+}
+
+function outcomeFactText(value) {
+  const raw = toTW(String(typeof value === 'string' ? value : '').trim().replace(/\s+/g, ' '));
+  const len = Array.from(raw.replace(/\s/g, '')).length;
+  if (len < 6 || len > 80 || isPlaceholderText(raw)) return '';
+  if (/[?？]|如果|若|一旦|可能|也許|或許|說不定|成功|失敗|判定|骰子|擲骰|尚未|還沒|不明/.test(raw)) return '';
+  const clean = R.cleanPunctuation(raw).replace(/[，、；：,.;:]+$/u, '');
+  return clean ? clean + (/[。！？!?]$/u.test(clean) ? '' : '。') : '';
+}
+
+function chosenOutcomeFact(judgment, success) {
+  if (success !== true && success !== false) return '';
+  const outcomes = judgment?.outcomes && typeof judgment.outcomes === 'object' ? judgment.outcomes : {};
+  return outcomeFactText(success ? outcomes.success : outcomes.fail);
+}
+
+const SUCCESS_CLAIM = /(?<!沒有)(?<!未能)(?<!沒)(?<!未)(?<!不)成功|(?<!不)順利|如願|做到了|辦到了|達成了|得手了|到手了|終於答應|答應了(?:他|她|你|我|大家|眾人)?/u;
+const FAILURE_CLAIM = /沒有成功|未能成功|不成功|失敗|沒能做到|未能做到|做不到|沒做到|徒勞|無功而返/u;
+const STEP_DENIAL = /仍然不明|仍舊不明|依舊不明|來源不明|真相不明|沒有查明|沒能查明|未能查明|沒有做到|沒做到|沒能完成|未能完成|無法完成|找不到|毫無線索|沒有線索|毫無頭緒|沒有結果/u;
+
+function stripRollContradictions(narrative, result) {
+  const outcomes = result?.judgment?.outcomes && typeof result.judgment.outcomes === 'object' ? result.judgment.outcomes : {};
+  const successFact = outcomeFactText(outcomes.success);
+  const failFact = outcomeFactText(outcomes.fail);
+  return filterSentences(narrative, (sentence) => {
+    if ((successFact && factEchoed(sentence, successFact)) || (failFact && factEchoed(sentence, failFact))) return true;
+    if (result?.success === false && SUCCESS_CLAIM.test(sentence)) return true;
+    if (result?.success === true && FAILURE_CLAIM.test(sentence)) return true;
+    return false;
+  });
+}
+
+function stripStepDenials(narrative, enabled) {
+  if (!enabled) return narrative;
+  return filterSentences(narrative, (sentence) => STEP_DENIAL.test(sentence) || FAILURE_CLAIM.test(sentence));
+}
+
+function stepFact(stepInfo) {
+  const done = text(stepInfo?.done, 140);
+  return stepInfo?.canPass && done ? `指定行動已經完成：${done}。` : '';
+}
+
+function serverActionNarrative(turn, char, result, stepInfo) {
+  const name = text(char?.name, 20) || text(turn?.by, 20) || '角色';
+  const action = cutChars(text(turn?.text, 80) || '行動', 80);
+  const attack = attackLead(result?.rolls);
+  const resultText = attack
+    || stepFact(stepInfo)
+    || result?.outcomeFact
+    || failLead({ rolls: result?.rolls, success: result?.success, stakes: result?.judgment?.stakes, lastStand: result?.lastStand })
+    || (result?.success === true ? `${name}這次行動達到了目的。` : result?.success === false ? `${name}這次行動沒有達到目的。` : `${name}完成了這次行動。`);
+  return R.cleanPunctuation(`${name}試著${action}。${resultText}現場的人物與痕跡沒有憑空改寫，局面停在眾人能看見、也能回應的地方，下一步仍由玩家決定。`);
+}
+
+function serverWorldNarrative(turn, verdict) {
+  const command = cutChars(text(turn?.text, 80) || '世界指令', 80);
+  const resultText = verdict?.result === 'reject'
+    ? `世界沒有照「${command}」改寫，幻象像水汽一樣散開。`
+    : `世界回應了「${command}」，${text(verdict?.reason, 60) || '異象照著指令出現'}`;
+  return R.cleanPunctuation(`${resultText}在場的人停下動作，親眼看見這個結果留下清楚的變化；沒有人替旅人決定下一步，故事停在可以回應的地方。`);
 }
 
 function removeNumericDamageSentences(narrative) {
@@ -1177,7 +1259,9 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const memo = cleanMemo(memoSource, stripQuestCauseInventions(thread, turn.narrative));
     if (memo) thread.state.log.push({ by: text(turn.by, 16) || '旅人', text: memo, at: now() });
     thread.state.log = thread.state.log.slice(-40);
-    thread.state.next = completeNext(thread, raw?.next, true);
+    const known = questKnownFacts(thread);
+    const next = Array.isArray(raw?.next) && known.length ? raw.next.filter((item) => !inventsCause(item, known)) : raw?.next;
+    thread.state.next = completeNext(thread, next, true);
   }
 
   function rollCritical(roll) {
@@ -1433,9 +1517,6 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     if (!updates || typeof updates !== 'object') return [];
     const state = thread.state;
     const knownQuestFacts = questKnownFacts(thread);
-    if (knownQuestFacts.length && Array.isArray(state.hooks)) {
-      state.hooks = state.hooks.filter((hook) => !inventsCause(hook?.text, knownQuestFacts));
-    }
     const introduced = [];
     const location = modelText(updates.location, 100);
     const time = modelText(updates.time, 100);
@@ -1452,6 +1533,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
         const thing = toTW(cutChars(thingRaw, 12));
         const status = toTW(cutChars(stateRaw, 24));
         if (!thing || !status) continue;
+        if (knownQuestFacts.length && (inventsCause(thing, knownQuestFacts) || inventsCause(status, knownQuestFacts))) continue;
         const old = state.scene.findIndex((x) => keyOfThing(x?.thing) === keyOfThing(thing));
         if (old >= 0) state.scene.splice(old, 1);
         state.scene.push({ thing, state: status });
@@ -1477,17 +1559,18 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
           const hiddenNow = questHiddenNow(thread, [name]);
           const isHidden = hiddenNow.some((h) => sameNpcName(h, name) || sameNpcName(h, toTW(name)));
           const who = toTW(cutChars(parts.who || modelText(raw.who), 12));
-          if (who && !npc.who && !isHidden && !hiddenNow.some((h) => who.includes(h))) {
+          const whoInvented = knownQuestFacts.length && inventsCause(who, knownQuestFacts);
+          if (who && !whoInvented && !npc.who && !isHidden && !hiddenNow.some((h) => who.includes(h))) {
             npc.who = who;
             if (added) introduced.push({ name: npc.name, who });
           }
           const note = modelText(raw.note, 140);
           if (note) {
             const noteTW = toTW(note);
-            if (!isHidden && !hiddenNow.some((h) => noteTW.includes(h))) npc.note = noteTW;
+            if (!isHidden && !hiddenNow.some((h) => noteTW.includes(h)) && !(knownQuestFacts.length && inventsCause(noteTW, knownQuestFacts))) npc.note = noteTW;
           }
           const place = modelText(raw.place, 15);
-          if (place) npc.place = toTW(cutChars(place, 15));
+          if (place && !(knownQuestFacts.length && inventsCause(place, knownQuestFacts))) npc.place = toTW(cutChars(place, 15));
         }
       }
       mergeNpcList(thread);
@@ -1560,18 +1643,19 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       }
     }
     const failed = rollSuccess === false;
-    const rawAddItem = failed ? '' : modelText(self.addItem, 20);
+    const ignoreItemsMoney = options.ignoreItemsMoney === true;
+    const rawAddItem = failed || ignoreItemsMoney ? '' : modelText(self.addItem, 20);
     const blockedSpent = Array.isArray(options.spentItems) ? options.spentItems : [];
     const addItem = rawAddItem && !blockedSpent.some((name) => itemNamesOverlap(name, rawAddItem)) ? rawAddItem : '';
-    const removeItem = modelText(self.removeItem, 20);
+    const removeItem = ignoreItemsMoney ? '' : modelText(self.removeItem, 20);
     let inferredUses = [];
-    if (!removeItem) {
-      const sentences = splitSentences(options.narrative || '');
+    if (!removeItem && !ignoreItemsMoney) {
+      const clauses = splitSentences(options.narrative || '').flatMap((sentence) => sentence.split(/[，,、；;：:]/u));
       inferredUses = char.items.filter((item) => {
         const name = String(item?.name || '');
-        if (!name || item.fx || !CONSUMABLE_NAME.test(name)) return false;
+        if (!name || item.fx) return false;
         if (!itemMentionedIn(options.playerText, name)) return false;
-        return sentences.some((sentence) => !CONSUMABLE_NEGATION.test(sentence) && itemMentionedIn(sentence, name) && CONSUMABLE_USE.test(sentence));
+        return clauses.some((clause) => !CONSUMABLE_NEGATION.test(clause) && itemMentionedIn(clause, name) && ITEM_SPEND_EVENT.test(clause));
       }).map((item) => item.name);
     }
     if (addItem) {
@@ -1580,7 +1664,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     }
     if (removeItem) applyItem(char.items, removeItem, -1);
     for (const inferredUse of inferredUses) applyItem(char.items, inferredUse, -1);
-    if (self.gold !== undefined) {
+    if (self.gold !== undefined && !ignoreItemsMoney) {
       const goldDelta = clamp(self.gold, -25, 25, 0);
       const mayGain = goldDelta < 0 || (!failed && options.moneyMentioned === true);
       if (mayGain) char.gold = Math.max(0, int(char.gold, 0) + goldDelta);
@@ -1791,7 +1875,9 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       };
     }
     const enemies = push ? [] : (Array.isArray(judgment.enemies) ? judgment.enemies.filter((x) => x && typeof x === 'object') : []);
-    const cleanEnemies = enemies.map((enemy) => isPlaceholderText(enemy.name) ? { ...enemy, name: '' } : enemy);
+    const cleanEnemies = enemies
+      .map((enemy) => isPlaceholderText(enemy.name) ? { ...enemy, name: '' } : enemy)
+      .filter((enemy) => text(enemy.name));
     const hadCombat = !!thread.state.combat;
     const partyHadLive = livePcs(thread).length > 0;
     if (cleanEnemies.length && !thread.state.combat) startCombatFor(thread, char, cleanEnemies, turn, notices);
@@ -1905,7 +1991,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const defeatedFoes = [...new Set(involvedFoes.filter((foe) => int(foe.hp, 0) <= 0).map((foe) => foe.name).filter(Boolean))];
     const downedCharacters = (thread.characters || []).filter((c) => c.status === 'down').map((c) => c.name).filter(Boolean);
     const teamDefeated = (hadCombat || startedCombat) && partyHadLive && livePcs(thread).length === 0;
-    return { rolls, success, judgment: { ...judgment, kind }, combat: clone(thread.state.combat), combatTouched: hadCombat || startedCombat || !!thread.state.combat, defeatedFoes, downedCharacters, pushFailed, pushDamage, lastStand: lastStandResult, teamDefeated };
+    const outcomeFact = rolls.some((roll) => roll?.kind === 'attack') ? '' : chosenOutcomeFact(judgment, success);
+    return { rolls, success, judgment: { ...judgment, kind }, combat: clone(thread.state.combat), combatTouched: hadCombat || startedCombat || !!thread.state.combat, defeatedFoes, downedCharacters, pushFailed, pushDamage, lastStand: lastStandResult, teamDefeated, outcomeFact };
   }
 
   function normalizeNarrativeResult(raw) {
@@ -2075,6 +2162,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     let narrativeText = fixUnclosedQuotes(normalized.narrative, [...(thread.characters || []).map((c) => c.name), ...(thread.state?.npcs || []).map((npc) => npc.name)]);
     narrativeText = removeRepeatedSentences(thread, narrativeText);
     narrativeText = stripQuestCauseInventions(thread, narrativeText);
+    if (nlen(narrativeText) < 80) narrativeText = serverWorldNarrative(turn, verdict);
     const introduced = verdict.result !== 'reject' ? applyWorldUpdates(thread, normalized.updates, { next: out.data?.next }) : [];
     if (verdict.result !== 'reject') narrativeText = introduceNewNpcs(narrativeText, introduced);
     turn.narrative = R.cleanPunctuation(narrativeText);
@@ -2109,19 +2197,22 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const narrativeOut = await gm.narrateAction({
       world: worldFor(thread), thread, character: char,
       input: { type: 'action', text: turn.text },
-      results: { rolls: result.rolls, success: result.success, reason: judgmentOut.data.reason || '', stakes: result.judgment.stakes || '', combat: result.combat, defeatedFoes: result.defeatedFoes, downedCharacters: result.downedCharacters, pushFailed: result.pushFailed, pushDamage: result.pushDamage, lastStand: result.lastStand, clueHint: failureStreakClue(thread, char, result), availableClue: result.success === false ? '' : nextQuestClue(thread), stepDone: stepInfo?.canPass ? stepInfo.done : '' },
+      results: { rolls: result.rolls, success: result.success, reason: judgmentOut.data.reason || '', stakes: result.judgment.stakes || '', outcomeFact: result.outcomeFact, combat: result.combat, defeatedFoes: result.defeatedFoes, downedCharacters: result.downedCharacters, pushFailed: result.pushFailed, pushDamage: result.pushDamage, lastStand: result.lastStand, clueHint: failureStreakClue(thread, char, result), availableClue: result.success === false ? '' : nextQuestClue(thread), stepDone: stepInfo?.canPass ? stepInfo.done : '' },
     }, timing);
     assertTurnActive(thread, turn);
     turn.engine = narrativeOut.engine;
     const normalized = normalizeNarrativeResult(narrativeOut.data);
     let narrativeText = fixUnclosedQuotes(normalized.narrative, [...(thread.characters || []).map((c) => c.name), ...(thread.state?.npcs || []).map((npc) => npc.name)]);
-    narrativeText = pruneAttackContradictions(removeRepeatedSentences(thread, narrativeText), result.rolls.filter((roll) => roll?.kind === 'attack'));
-    const lead = attackLead(result.rolls);
-    if (lead) narrativeText = removeNumericDamageSentences(narrativeText);
+    narrativeText = removeRepeatedSentences(thread, narrativeText);
+    narrativeText = pruneAttackContradictions(narrativeText, result.rolls.filter((roll) => roll?.kind === 'attack'));
+    narrativeText = stripRollContradictions(narrativeText, result);
+    narrativeText = stripStepDenials(narrativeText, stepInfo?.canPass);
+    narrativeText = stripQuestCauseInventions(thread, narrativeText);
+    const lead = attackLead(result.rolls) || stepFact(stepInfo) || result.outcomeFact;
     if (lead) narrativeText = lead + narrativeText;
     const missed = lead ? '' : failLead({ rolls: result.rolls, success: result.success, stakes: result.judgment.stakes, lastStand: result.lastStand });
     if (missed && !narrativeText.includes(missed)) narrativeText = missed + narrativeText;
-    narrativeText = stripQuestCauseInventions(thread, narrativeText);
+    if (nlen(narrativeText) < 80) narrativeText = serverActionNarrative(turn, char, result, stepInfo);
     const causeRoll = result.rolls.find((roll) => roll.actor === char.name && roll.kind !== 'san' && !roll.sideEffect);
     const hpCause = result.judgment.stakes || `${causeRoll?.label || '判定'}失敗`;
     const proofNarrative = narrativeText;
@@ -2130,6 +2221,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     turn.narrative = R.cleanPunctuation(narrativeText);
     applySelfUpdates(thread, turn, char, normalized.updates, result.success, {
       ignoreHp: lastStand || result.combatTouched || result.rolls.some((roll) => roll?.kind === 'attack'),
+      ignoreItemsMoney: result.rolls.some((roll) => roll?.kind === 'attack'),
       hpCause,
       moneyMentioned: mentionsMoney([narrativeText, turn.text], worldFor(thread).currency),
       narrative: narrativeText,

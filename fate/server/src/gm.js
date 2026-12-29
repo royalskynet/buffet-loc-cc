@@ -150,12 +150,12 @@ export function validateQuestData(data) {
 
 const CAUSE_SPECULATION = /[?？]|會不會|是不是|是否|莫非|難道|也許|或許|可能|說不定|搞不好|像是|彷彿|好似|猜測|猜想|懷疑/;
 const CAUSE_PATTERNS = [
-  ['tamper', /人為|動手腳|做手腳|被人[^，。；、]{0,8}(?:剪|割|切|弄|破壞|調包|動)|(?:剪|割|切|弄)(?:斷|掉|的|過)|破壞|調包|竄改/],
-  ['intentional', /故意|存心|蓄意/],
-  ['helper', /在幫|幫[^，。；、]{0,10}(?:開路|遮掩|掩護|逃走|做事)|內應|接應|協助|配合/],
+  ['tamper', /(?:人為|被人(?:故意|存心|蓄意)?|有人(?:故意|存心|蓄意)?)[^，。；、]{0,12}(?:剪|割|切|弄|破壞|調包|動手腳|做手腳|竄改)|(?:故意|存心|蓄意)[^，。；、]{0,12}(?:剪|割|切|弄|破壞|調包|竄改)/],
+  ['intentional', /(?:有人|犯人|兇手|凶手)[^，。；、]{0,10}(?:故意|存心|蓄意)|(?:故意|存心|蓄意)[^，。；、]{0,10}(?:傷害|殺害|破壞|讓|使|引|製造)/],
+  ['helper', /有人(?:在)?幫[^，。；、]{0,12}(?:開路|遮掩|掩護|逃走|做事)|內應|接應/],
   ['mastermind', /幕後|主使|內鬼|黑手|元兇|元凶|罪魁/],
   ['murderer', /兇手|凶手|犯人|殺人者/],
-  ['humanAct', /有人(?:在)?(?:幫|故意|動手腳|做手腳|剪|割|切|破壞|殺|害|放|藏|引|安排|設下|製造|操縱|控制)/],
+  ['humanAct', /有人(?:在)?(?:剪|割|切|破壞|殺|害|放火|放毒|藏|引|安排|設下|製造|操縱|控制)/],
 ];
 const CAUSE_NEGATION = /沒有|沒人|無人|並非|不是|並無|不曾|並不/;
 
@@ -179,9 +179,12 @@ function causeSentences(value) {
   return String(value || '').match(/[^。！？!?]+[。！？!?]?/g) || [];
 }
 
-// 只擋「斷言」；疑問、猜測與已知真相裡本來就有的人為原因不算捏造。
+// 只擋「明確指控有人故意或人為造成」的斷言；疑問、猜測、日常協助，
+// 以及已知真相裡本來就有的人為原因不算捏造。沒有委託事實可比對時不做這道檢查。
 export function inventsCause(narrative, known) {
-  const knownKinds = new Set((Array.isArray(known) ? known : [known]).flatMap(causeKindsInSentence));
+  const knownList = (Array.isArray(known) ? known : [known]).filter((x) => typeof x === 'string' && x.trim());
+  if (!knownList.length) return false;
+  const knownKinds = new Set(knownList.flatMap(causeKindsInSentence));
   return causeSentences(narrative).some((sentence) => {
     const kinds = causeKindsInSentence(sentence);
     return kinds.some((kind) => !knownKinds.has(kind));
@@ -189,7 +192,9 @@ export function inventsCause(narrative, known) {
 }
 
 export function stripInventedCauses(narrative, known) {
-  return causeSentences(narrative).filter((sentence) => !inventsCause(sentence, known)).join('');
+  const knownList = (Array.isArray(known) ? known : [known]).filter((x) => typeof x === 'string' && x.trim());
+  if (!knownList.length) return String(narrative || '');
+  return causeSentences(narrative).filter((sentence) => !inventsCause(sentence, knownList)).join('');
 }
 
 function questKnownFacts(thread) {
@@ -496,7 +501,7 @@ function outputContract(kind) {
     return '輸出 JSON：{"baseClass":"英文職業或職業名","attrOrder":["str"],"attrs":{"str":15},"skills":["skill_key"]或{"skill_key":30},"gear":["物品"],"features":["特性"],"weapon":{"name":"武器","bonus":2,"damage":"1d8+2"}}。只給建議，伺服器會校正。';
   }
   if (kind === 'judge') {
-    return '輸出 JSON：{"kind":"free|check|attack|cast|save","strike":true或false,"risky":true或false,"skill":"技能key","dc":5到25,"level":"regular|hard|extreme","attr":"屬性key","adv":"none|adv|dis","target":"目標","reason":"一句判定理由","stakes":"失敗會怎樣，30字內","horror":"none|minor|major","enemies":[{"name":"敵人","hp":4到40,"ac":8到18,"dex":20到90,"attack":{"name":"攻擊","bonus":0到7,"damage":"2d4+2"}}]}。只有結果不確定而且失敗會有後果才擲骰，否則用 free。risky 說明失敗會不會有代價：救人、追逐、潛入、談判換取東西、擋下威脅、搶時間都是 true，例如「談條件：放我們過河，我就幫你」「舉火把擋住霧影」；純問話、查看、走動、閒聊是 false。risky 是 true 時 kind 不可填 free。難度表：5 很容易、10 容易、15 中等、20 困難、25 極難。stakes 寫失敗後最具體的直接後果；coc 中角色這次親眼面對恐怖就要填 horror：屍體或血腥場面填 minor，怪物、活屍、不該存在的巨大生物填 major；日常調查與談話填 none。horror 和要不要擲骰無關，kind 是 free 也要填。strike 是「玩家這次有沒有親自動手傷害在場的敵人」：真的出手才是 true；威脅、假裝、觀察、閃躲、阻止別人、發問、破壞物件都是 false。沒有敵人時 enemies 給空陣列。戰鬥中動手傷敵就用 attack，不可用潛行或觀察代替；單純問話或查看、沒有風險時用 free。skill 要對應玩家親手做的動作：打針、包紮、救治用醫療類，不用聆聽或偵查。';
+    return '輸出 JSON：{"kind":"free|check|attack|cast|save","strike":true或false,"risky":true或false,"skill":"技能key","dc":5到25,"level":"regular|hard|extreme","attr":"屬性key","adv":"none|adv|dis","target":"目標","reason":"一句判定理由","stakes":"失敗會怎樣，30字內","outcomes":{"success":"判定成功時已發生的一句具體事實","fail":"判定失敗時已發生的一句具體事實"},"horror":"none|minor|major","enemies":[{"name":"敵人","hp":4到40,"ac":8到18,"dex":20到90,"attack":{"name":"攻擊","bonus":0到7,"damage":"2d4+2"}}]}。只有結果不確定而且失敗會有後果才擲骰，否則用 free。risky 說明失敗會不會有代價：救人、追逐、潛入、談判換取東西、擋下威脅、搶時間都是 true，例如「談條件：放我們過河，我就幫你」「舉火把擋住霧影」；純問話、查看、走動、閒聊是 false。risky 是 true 時 kind 不可填 free。難度表：5 很容易、10 容易、15 中等、20 困難、25 極難。stakes 寫失敗後最具體的直接後果；outcomes.success 與 outcomes.fail 各寫一句已發生的具體事實，寫世界或對方實際怎麼了，不寫「成功／失敗」、不寫條件句或猜測；coc 中角色這次親眼面對恐怖就要填 horror：屍體或血腥場面填 minor，怪物、活屍、不該存在的巨大生物填 major；日常調查與談話填 none。horror 和要不要擲骰無關，kind 是 free 也要填。strike 是「玩家這次有沒有親自動手傷害在場的敵人」：真的出手才是 true；威脅、假裝、觀察、閃躲、阻止別人、發問、破壞物件都是 false。沒有敵人時 enemies 給空陣列。戰鬥中動手傷敵就用 attack，不可用潛行或觀察代替；單純問話或查看、沒有風險時用 free。skill 要對應玩家親手做的動作：打針、包紮、救治用醫療類，不用聆聽或偵查。';
   }
   if (kind === 'world') {
     return '輸出 JSON：{"verdict":"accept|partial|twist|reject","reason":"對玩家說的一句話，30字內，不提規則或系統","narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"quest":{"stageDone":true或false,"proof":"stageDone 為 true 時，照抄故事裡證明做到完成條件的那一句","raise":true或false,"declined":true或false},"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註","place":"他現在在哪裡，15字內","who":"他公開的身分，12字內"}],"scene":[{"thing":"物品或地點的名字","state":"現在的狀態"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}]}}。updates 不得包含角色數值、物品或角色陣營。';
@@ -540,12 +545,14 @@ export function failLead(results) {
 // 把骰子結果寫成一句句不可違反的事實，免費模型才不會把失敗寫成成功。
 export function factLines(results, state) {
   const rolls = Array.isArray(results) ? results : results?.rolls || [];
-  const lines = rolls.map((x) => {
+  const lines = [];
+  if (!Array.isArray(results) && typeof results?.outcomeFact === 'string' && results.outcomeFact.trim()) lines.push(results.outcomeFact.trim());
+  lines.push(...rolls.map((x) => {
     if (x.kind === 'san') return `${x.actor}的理智檢定：${x.success ? '成功' : '失敗'}${x.loss ? `，失去 ${x.loss} 點 SAN` : '，沒有失去 SAN'}。`;
     if (x.sideEffect === 'sanity-int') return `${x.actor}的智力檢定：${x.success ? '成功，陷入臨時瘋狂' : '失敗，沒有陷入臨時瘋狂'}。`;
     if (x.kind === 'attack') return `${x.actor}攻擊${x.target || '對手'}：${x.success ? `命中，造成 ${x.damage || 0} 點傷害` : '沒有命中，目標毫髮無傷'}。`;
     return `${x.actor}的「${x.label}」判定：${x.success ? '成功，他達到了目的' : '失敗，他沒有達到目的，對方沒有答應、沒有透露、東西沒有到手'}。`;
-  });
+  }));
   if (results?.lastStand) {
     lines.push(results.lastStand.success
       ? `${results.lastStand.actor}行動開始時正倒在地上，這次撐過來了，只剩 1 HP。`
@@ -635,7 +642,9 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
       for (const name of spentMentioned(thread, character, input)) {
         extras.push(`「${name}」已經用完，撿不回也不能再用；他這次沒有用到它，要改用別的辦法。`);
       }
-      const lead = failLead(results);
+      const outcomeFact = typeof results?.outcomeFact === 'string' ? results.outcomeFact.trim() : '';
+      if (outcomeFact) extras.push(`故事的第一句已經寫好：「${outcomeFact}」這已經發生，不可推翻，不要重述成敗。narrative 從下一句開始寫，不要重複這句，也不要說明判定成功或失敗。`);
+      const lead = outcomeFact ? '' : failLead(results);
       if (lead) extras.push(`故事的第一句已經寫好：「${lead}」narrative 從下一句開始寫，不要重複這句。接著寫他怎麼失手、這個後果如何真的發生；他原本想做到的事這回合沒有做到，結尾也不可寫成做到了。`);
       if (isQuestionText(input?.text)) extras.push('玩家提問：被問的對象要用對白正面回應；判定成功或 free 要給出具體答案，判定失敗則說明為何答不了並留一條線索。');
       if (results?.clueHint) extras.push(`這次仍然失敗，但現場必須另外出現這條線索：${results.clueHint}。把它寫成玩家可看見、聽見或問到的具體事實，不要直接說破真相。`);
@@ -649,7 +658,6 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
         ...(thread?.characters || []).flatMap((c) => [c?.name, c?.job, c?.race, c?.background, ...(c?.items || []).map((item) => item?.name || item)]),
         ...(thread?.state?.npcs || []).map((npc) => npc?.name),
       ].filter(Boolean);
-      const attackRolls = (results?.rolls || []).filter((roll) => roll?.kind === 'attack');
       const recent = (thread?.turns || [])
         .filter((turn) => turn.status === 'done' && typeof turn.narrative === 'string')
         .slice(-3)
@@ -660,7 +668,6 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
         if (isRepeatedNarrative(thread, narrative)) problems.push('上一次的答案照抄了前面回合的故事');
         if (ignoresAction(input?.text, narrative, recent)) problems.push('故事沒有寫到玩家這次的行動');
         if (strayEnglish(narrative, allowed)) problems.push('故事夾雜玩家沒用過的英文或程式字眼');
-        if (typeof contradictsAttack === 'function' && contradictsAttack(narrative, attackRolls)) problems.push('故事把攻擊結果寫反');
         if (inventsCause(narrative, questKnownFacts(thread))) problems.push('故事捏造了線索不支持的人為原因');
         return problems;
       };
@@ -675,12 +682,6 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
       const adopt = (draft) => {
         const data = { ...(draft.out?.data || {}) };
         if (inventsCause(data.narrative, questKnownFacts(thread))) data.narrative = stripInventedCauses(data.narrative, questKnownFacts(thread));
-        if (typeof contradictsAttack === 'function' && contradictsAttack(draft.narrative, attackRolls)) {
-          delete data.updates;
-          delete data.quest;
-          delete data.memo;
-          delete data.next;
-        }
         return { ...(draft.out || {}), data };
       };
       const first = inspect(await ask());
