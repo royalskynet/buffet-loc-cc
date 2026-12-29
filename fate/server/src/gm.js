@@ -372,6 +372,7 @@ const SYSTEM_BASE = `你是命運接龍的遊戲主持人（GM）。你負責寫
   accept＝照著發生；partial＝發生一部分或附帶代價；twist＝發生了，但以意外的方式實現。天氣、地形、怪事、新角色、新線索都屬於這三種，不可因為「改寫現實」而拒絕。
   只有直接替角色升級、加數值、塞神器或金錢、殺死玩家角色、宣布故事結束，才用 reject，並在故事中寫成幻象破滅；不可描述任何角色因此受傷、死亡、得到或失去物品。
 - 伺服器已完成的判定是既成事實，敘事不得推翻骰子結果。
+- 「已確認事實」是伺服器核准、已經發生的事實；「NPC說法」與「玩家猜測」都還沒有證實，只能寫成有人這樣說或玩家心裡的懷疑，不可寫成已經發生的事實。
 - 判定失敗時要寫出失敗原因，讓局面往前走，並留下一個還能用的辦法；不得給出玩家原本要的結果。
 - 敘事順序固定：描述現場→寫出這次行動的結果→停在需要玩家回應的局面；不替玩家決定下一步。
 - 通往委託的關鍵線索不因失敗而消失；失敗時改成付出代價才拿到，或換一條線索。
@@ -503,6 +504,16 @@ function spentMentioned(thread, character, input) {
     .slice(0, 4);
 }
 
+function factPayload(state) {
+  const facts = Array.isArray(state?.facts) ? state.facts : [];
+  const pick = (kind) => facts.filter((x) => x?.kind === kind).map((x) => qtext(x?.text)).filter(Boolean);
+  return {
+    已確認事實: pick('confirmed'),
+    NPC說法: pick('claim'),
+    玩家猜測: pick('guess'),
+  };
+}
+
 function contextPayload({ world, thread, character, input, results }) {
   return {
     世界: {
@@ -518,6 +529,7 @@ function contextPayload({ world, thread, character, input, results }) {
     當前角色: character ? characterSummary(character) : null,
     既成判定結果: results || null,
     技能表: (world.skills || []).map((x) => `${x.key}（${x.name}）`),
+    ...factPayload(thread.state),
     ...(spentMentioned(thread, character, input).length ? { 已用完的物品: spentMentioned(thread, character, input) } : {}),
     ...(questContext(thread) ? { 委託: questContext(thread) } : {}),
   };
@@ -674,7 +686,6 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
       const lead = outcomeFact ? '' : failLead(results);
       if (lead) extras.push(`故事的第一句已經寫好：「${lead}」narrative 從下一句開始寫，不要重複這句。接著寫他怎麼失手、這個後果如何真的發生；他原本想做到的事這回合沒有做到，結尾也不可寫成做到了。`);
       if (isQuestionText(input?.text)) extras.push('玩家提問：被問的對象要用對白正面回應；判定成功或 free 要給出具體答案，判定失敗則說明為何答不了並留一條線索。');
-      if (results?.clueHint) extras.push(`這次仍然失敗，但現場必須另外出現這條線索：${results.clueHint}。把它寫成玩家可看見、聽見或問到的具體事實，不要直接說破真相。`);
       if (results?.availableClue) extras.push(`這次可以發現的線索：${results.availableClue}。玩家在查看、詢問或調查時，把它寫成可看見、聽見或問到的具體事實；其他原因、兇手、動機一律寫成還看不出來。`);
       if (results?.stepDone) extras.push(`指定行動已經成功，故事必須把「${results.stepDone}」寫成已經發生，不可寫成還沒做到。`);
       const stageInstruction = questStageInstruction(thread);

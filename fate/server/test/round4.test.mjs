@@ -206,15 +206,60 @@ test('故事裡沒關的引號會補在角色名前', async () => {
   assert.ok(narrative.includes('船。」'));
 });
 
-test('連敗第三次會把未出現線索交給敘事模型', async () => {
+test('每回合都把未出現線索交給敘事模型，兩回合沒揭露就由伺服器補上', async () => {
   const f = await start();
   f.set({ kind: 'check', dc: 25 });
   await f.act('查井');
   await f.act('再查井');
-  const n = f.calls.length;
   assert.equal(f.calls.some((body) => body.includes('必須另外出現')), false);
+  const d = () => JSON.parse(f.sql('SELECT data FROM threads')[0].data);
+  const known = () => (d().state.quest.known || []).map((k) => k.text);
+  // 連續兩個完成行動都沒揭露新線索，伺服器在故事補上第一條線索並記成已知
+  assert.ok(known().includes(GEN.stages[0].clues[0]), JSON.stringify(known()));
+  assert.ok((await last(f)).narrative.includes(GEN.stages[0].clues[0]));
+  const n = f.calls.length;
   await f.act('又查井');
-  assert.ok(f.calls.slice(n).some((body) => body.includes('必須另外出現') && body.includes(GEN.stages[0].clues[0])));
+  // 每回合把下一條還沒揭露的線索交給模型，同一條不重複
+  assert.ok(f.calls.slice(n).some((body) => body.includes('這次可以發現的線索') && body.includes(GEN.stages[0].clues[1])));
+  assert.equal(known().filter((k) => k === GEN.stages[0].clues[0]).length, 1);
+});
+
+test('世界回合的故事揭露線索時立即記成已知事實', async () => {
+  const f = await start();
+  const clue = GEN.stages[0].clues[1];
+  f.set({ verdict: 'accept', narrative: `${clue}。${pad}` });
+  const response = await f.api('POST', `${f.path}/turns`, { type: 'world', text: '檢查井壁' }, f.p.code);
+  assert.equal(response.status, 200);
+  await f.game.idle();
+  const data = JSON.parse(f.sql('SELECT data FROM threads')[0].data);
+  assert.ok(data.state.quest.known.some((known) => known.stage === 0 && known.text === clue));
+  assert.ok(data.state.facts.some((fact) => fact.kind === 'confirmed' && fact.text === `發現線索：${clue}`));
+});
+
+test('場景狀態只在完整敘述出現在對話時才記成說法', async () => {
+  const f = await start();
+  f.set({
+    kind: 'free',
+    narrative: `阿土說：「木門開著。」風鈴開著，眾人都看得見。${pad}`,
+    updates: { scene: [{ thing: '風鈴', state: '開著' }] },
+  });
+  await f.act('查看風鈴');
+  const data = JSON.parse(f.sql('SELECT data FROM threads')[0].data);
+  assert.ok(data.state.scene.some((item) => item.thing === '風鈴' && item.state === '開著'));
+  assert.equal(data.state.facts.some((fact) => fact.kind === 'claim' && fact.text === '「風鈴」開著'), false);
+});
+
+test('只在對話裡揭露的場景說法推定 NPC 說話者', async () => {
+  const f = await start();
+  f.set({
+    kind: 'free',
+    narrative: `阿土壓低聲音說：「風鈴一定被人動了手腳。」${pad}`,
+    updates: { scene: [{ thing: '風鈴', state: '被人動了手腳' }] },
+  });
+  await f.act('問阿土風鈴怎麼了');
+  const data = JSON.parse(f.sql('SELECT data FROM threads')[0].data);
+  const fact = data.state.facts.find((item) => item.kind === 'claim' && item.text.includes('動了手腳'));
+  assert.equal(fact?.by, '阿土');
 });
 
 test('真相退掉長句無標點，收尾與回顧補齊句號', async () => {
