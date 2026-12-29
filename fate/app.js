@@ -29,7 +29,8 @@ const state = {
   sending: false,
   charSubmitting: false,
   restoreCode: '',
-  notice: ''
+  notice: '',
+  composerCollapsed: false
 };
 
 let pollTimer = 0;
@@ -37,6 +38,8 @@ let skipTimer = 0;
 let polling = false;
 let composing = 0;
 let renderDeferred = false;
+let composerSpacingObserver = null;
+let turnInputBlur = null;
 
 async function api(path, options = {}) {
   const headers = { 'content-type': 'application/json' };
@@ -202,6 +205,25 @@ function syncSkipButtons() {
   if (buttons.length && !skipTimer) skipTimer = setInterval(syncSkipButtons, 1000);
 }
 
+function syncThreadSpacing() {
+  const shell = app.querySelector('.thread-shell');
+  if (composerSpacingObserver) {
+    composerSpacingObserver.disconnect();
+    composerSpacingObserver = null;
+  }
+  if (!shell) return;
+  const composerEl = app.querySelector('.composer');
+  const apply = () => {
+    const h = composerEl ? Math.ceil(composerEl.getBoundingClientRect().height) : 0;
+    shell.style.paddingBottom = `${Math.max(80, h + 14)}px`;
+  };
+  apply();
+  if (composerEl && typeof ResizeObserver === 'function') {
+    composerSpacingObserver = new ResizeObserver(apply);
+    composerSpacingObserver.observe(composerEl);
+  }
+}
+
 function render() {
   if (composing > 0) {
     renderDeferred = true;
@@ -213,6 +235,7 @@ function render() {
   const oldScroll = window.scrollY;
   const content = state.route.name === 'thread' ? threadPage() : boardPage();
   app.innerHTML = content + helpOverlay() + characterModal();
+  syncThreadSpacing();
   restoreInputFocus(focused);
   syncSkipButtons();
   if (state.route.name === 'thread') {
@@ -322,6 +345,7 @@ function threadPage() {
         <button type="button" data-action="back">返回</button>
         <h1 class="brand">命運接龍</h1>
         <span class="spacer"></span>
+        <button type="button" data-action="help" data-testid="help">怎麼玩</button>
         <button type="button" data-action="share" data-testid="invite">邀請朋友</button>
       </header>
       ${state.notice ? `<div class="notice-strip">${esc(state.notice)}</div>` : ''}
@@ -408,23 +432,36 @@ function renderRoll(r) {
   const sentence = coc
     ? `擲出 ${num(r.used)}；要 ${num(r.dc)} 以下才成功。`
     : `擲出 ${num(r.used)}，加上 ${bonus}，總和 ${total}；要 ${num(r.dc)} 以上才成功。`;
-  const adv = r.adv === 'adv' ? '優勢' : r.adv === 'dis' ? '劣勢' : '';
+  const adv = r.adv === 'adv' ? '優勢：擲兩次取較好的' : r.adv === 'dis' ? '劣勢：擲兩次取較差的' : '';
   const crit = r.crit === 'hit' ? '・暴擊' : r.crit === 'miss' ? '・大失敗' : '';
+  const isPlayer = (state.view?.characters || []).some((c) => c.name === r.actor);
+  let good = !!r.success;
+  let resultText = r.success ? '成功' : '失敗';
+  if (r.kind === 'attack') {
+    if (isPlayer) {
+      resultText = r.success ? '打中了' : '沒打中';
+      good = !!r.success;
+    } else {
+      resultText = r.success ? '你們被打中' : '躲過了';
+      good = !r.success;
+    }
+  }
+  const big = coc ? num(r.used) : total;
   return `
     <section class="roll" data-testid="roll">
       <div class="roll-main">
-        <div class="roll-big">${num(r.used)}</div>
+        <div class="roll-big ${good ? 'roll-good' : 'roll-bad'}">${big}</div>
         <div>
           <div class="roll-label">${esc(r.actor)}：${esc(r.label)}${r.pushed ? '<span class="push-badge">推骰</span>' : ''}${adv ? `（${adv}）` : ''}${crit}</div>
           <div class="roll-plain">${esc(sentence)}</div>
           ${r.reason ? `<div>${esc(r.reason)}</div>` : ''}
           ${r.damage ? `<div>傷害 ${num(r.damage)}</div>` : ''}
-          ${r.inspired ? `<div>靈感重擲已使用</div>` : ''}
+          ${r.inspired ? `<div>用掉 1 點靈感，已重擲</div>` : ''}
         </div>
       </div>
       <div class="roll-dice">${dice}</div>
       <ul class="roll-parts">${parts}</ul>
-      <div class="roll-total"><span class="${r.success ? 'result-success' : 'result-fail'}">${r.success ? '成功' : '失敗'}</span></div>
+      <div class="roll-total"><span class="${good ? 'result-success' : 'result-fail'}">${resultText}</span></div>
     </section>`;
 }
 
@@ -432,7 +469,7 @@ function dock() {
   return `
     <nav class="dock" aria-label="角色與世界面板">
       <button type="button" data-action="open-character" data-testid="open-character">角色</button>
-      <button type="button" data-action="open-align" data-testid="open-align">九宮</button>
+      <button type="button" data-action="open-align" data-testid="open-align">陣營</button>
       <button type="button" data-action="open-world">世界</button>
       <button type="button" data-action="open-shop">商店</button>
     </nav>`;
@@ -442,7 +479,7 @@ function pcName(t) {
   return state.view?.characters?.find((c) => c.id === t.characterId)?.name || '';
 }
 
-function helpers(v, ch) {
+function helpers(v, ch, collapsed = false) {
   const out = [];
   const c = v?.state?.combat;
   if (c) {
@@ -450,7 +487,7 @@ function helpers(v, ch) {
     const foes = (c.foes || []).filter((f) => f.hp > 0).map((f) => `${esc(f.name)} ${num(f.hp)}/${num(f.maxHp)}`).join('、');
     const mine = ch ? `<span class="my-hp${num(ch.maxHp) > 0 && num(ch.hp) <= num(ch.maxHp) / 3 ? ' low' : ''}" data-testid="my-hp">你 ${num(ch.hp)}/${num(ch.maxHp)}</span>` : '';
     out.push(`<div class="fight-line"><strong>第 ${num(c.round)} 輪，輪到${esc(now?.name || '下一位')}</strong>${mine}<span>${foes}</span></div>`);
-    if (now?.side === 'pc') {
+    if (!collapsed && now?.side === 'pc') {
       if (now.id === ch?.id) {
         out.push('<button type="button" data-action="quick" data-op="skip">讓出這回合</button>');
       } else {
@@ -459,16 +496,17 @@ function helpers(v, ch) {
       }
     }
   }
-  if (ch?.status === 'alive') {
+  if (!collapsed && ch?.status === 'alive') {
     (v?.characters || []).filter((x) => x.status === 'down' && x.id !== ch.id).forEach((x) => out.push(`<button type="button" data-action="quick" data-op="aid" data-target="${esc(x.id)}">救援 ${esc(x.name)}</button>`));
     if (state.mode === 'action' && v?.push) out.push(`<button type="button" class="push-button" data-action="push" data-testid="push" ${state.sending ? 'disabled' : ''}>推骰：換個做法再試〈${esc(v.push.skill)}〉，再失敗會受傷</button>`);
-    if (state.mode === 'action' && num(ch.inspiration) > 0) out.push(`<label class="inspire"><input type="checkbox" data-inspire ${state.inspire ? 'checked' : ''}> 失敗時用靈感重擲（剩 ${num(ch.inspiration)}）</label>`);
+    if (state.mode === 'action' && num(ch.inspiration) > 0) out.push(`<label class="inspire"><input type="checkbox" data-inspire ${state.inspire ? 'checked' : ''}> 失敗時自動重擲一次（靈感剩 ${num(ch.inspiration)}）</label>`);
   }
   return out.length ? `<div class="helpers">${out.join('')}</div>` : '';
 }
 
 function composer(v) {
   const ch = mineChar();
+  const collapsed = !!state.composerCollapsed;
   const actionNeedsChar = state.mode === 'action' && !ch;
   const down = ch && ch.status === 'down';
   const draft = state.drafts[state.mode] || '';
@@ -490,13 +528,18 @@ function composer(v) {
   }
   const canAct = state.mode === 'action' && ch && ch.status === 'alive' && !actionNeedsChar && !down;
   const suggestions = canAct ? (v.state?.next || []).filter(Boolean).slice(0, 3).map((text, i) => `<button type="button" data-action="suggest" data-index="${i}" data-testid="suggest">${esc(text)}</button>`).join('') : '';
+  const inputRow = (placeholder) => `<div class="input-row"><textarea data-testid="turn-input" maxlength="300" placeholder="${esc(placeholder)}" aria-label="回合輸入">${esc(draft)}</textarea><button type="button" data-action="send" data-testid="send" ${state.sending ? 'disabled' : ''}>送出</button></div>`;
   let body = '';
   if (actionNeedsChar) {
-    body = `<div class="create-entry"><p>你還沒有角色。創角後才能送出行動；世界指令與圍觀不受影響。</p><button type="button" data-action="create-character" data-testid="create-character">創角</button></div>`;
+    const createCopy = collapsed ? '' : '<p>你還沒有角色。加入後才能送出行動；世界指令與圍觀不受影響。</p>';
+    body = `<div class="create-entry">${createCopy}<button type="button" data-action="create-character" data-testid="create-character">加入這一團</button></div>`;
   } else if (down && state.mode === 'action') {
-    body = `<div class="create-entry"><p>${esc(ch.name)} 倒下了，現在只能進行死亡豁免。</p><button type="button" data-action="quick" data-op="death">死亡豁免</button></div>`;
+    const deathButton = '<button type="button" data-action="quick" data-op="death">擲骰撐住</button>';
+    const lastStandInput = v.lastStand === true ? inputRow('倒在地上，你還想做什麼？例如：求他放過我') : '';
+    const downCopy = collapsed ? '' : `<p>${esc(ch.name)}倒下了。擲骰撐住：3 次成功就活下來，3 次失敗就會死。</p>`;
+    body = `<div class="create-entry down-entry">${downCopy}${lastStandInput}${deathButton}</div>`;
   } else {
-    body = `<div class="input-row"><textarea data-testid="turn-input" maxlength="300" placeholder="${state.mode === 'action' ? '寫下角色下一步……' : '向世界提出一個改變……'}" aria-label="回合輸入">${esc(draft)}</textarea><button type="button" data-action="send" data-testid="send" ${state.sending ? 'disabled' : ''}>送出</button></div>`;
+    body = inputRow(state.mode === 'action' ? '寫下角色下一步……' : '向世界提出一個改變……');
   }
   const inCombat = !!v.state?.combat;
   const modeTabs = `<div class="mode-tabs">
@@ -504,14 +547,17 @@ function composer(v) {
     <button type="button" class="mode-tab${state.mode === 'world' ? ' active' : ''}" data-action="mode-world" data-testid="mode-world">世界指令</button>
   </div>`;
   const controls = inCombat ? `<div class="combat-controls">${dock()}${modeTabs}</div>` : `${dock()}${modeTabs}`;
+  const helperHtml = helpers(v, ch, collapsed);
+  const toggle = `<button type="button" class="composer-toggle" data-action="toggle-composer" data-testid="composer-toggle" aria-expanded="${collapsed ? 'false' : 'true'}">${collapsed ? '展開' : '收合'}</button>`;
   return `
-    <footer class="composer${inCombat ? ' combat-mode' : ''}">
+    <footer class="composer${inCombat ? ' combat-mode' : ''}${collapsed ? ' collapsed' : ''}">
       <div class="composer-inner">
-        ${controls}
-        ${helpers(v, ch) || `<div class="mode-help">${explanation}</div>`}
-        ${goal}
+        ${toggle}
+        ${collapsed ? '' : controls}
+        ${helperHtml || (collapsed ? '' : `<div class="mode-help">${explanation}</div>`)}
+        ${collapsed ? '' : goal}
         ${state.error ? `<div class="error-box" data-testid="error">${esc(state.error)}</div>` : ''}
-        ${suggestions ? `<div class="suggest-row">${suggestions}</div>` : ''}
+        ${collapsed || !suggestions ? '' : `<div class="suggest-row">${suggestions}</div>`}
         ${body}
       </div>
     </footer>`;
@@ -617,16 +663,16 @@ function worldPanel() {
   const s = state.view?.state || {};
   const npcs = (s.npcs || []).map((n) => `<div class="stat-line"><span>${esc(n.name)}</span><strong>${num(n.attitude)}</strong></div><p>${esc(n.note)}</p>`).join('');
   const factions = (s.factions || []).map((f) => `<div class="stat-line"><span>${esc(f.name)}</span><strong>${num(f.score) >= 0 ? '+' : ''}${num(f.score)}</strong></div>`).join('');
-  const hooks = (s.hooks || []).map((h) => `<div class="stat-line"><span>${esc(h.text)}</span><strong>${h.done ? '已了' : '未了'}</strong></div>`).join('');
+  const hooks = (s.hooks || []).map((h) => `<div class="stat-line"><span>${esc(h.text)}</span><strong class="hook-state">${h.done ? '已了' : '未了'}</strong></div>`).join('');
   const logItems = [...(s.log || [])].reverse().map((x) => `<div class="log-item"><div class="stat-line"><strong>${esc(x.by || '旅人')}</strong><small>${esc(fmtTime(x.at))}</small></div><p>${esc(x.text)}</p></div>`).join('');
   return `
+    ${managePanel()}
     <section class="paper-box"><div class="stat-line"><span>地點</span><strong>${esc(s.location)}</strong></div><div class="stat-line"><span>時間</span><strong>${esc(s.time)}</strong></div></section>
     ${combatPanel()}
     <section class="paper-box"><h3>前情</h3>${logItems || '<p class="empty-note">還沒有前情。</p>'}</section>
     <section class="paper-box"><h3>人物</h3>${npcs || '<p class="empty-note">尚未出現重要人物。</p>'}</section>
     <section class="paper-box"><h3>陣營勢力</h3>${factions || '<p class="empty-note">尚無勢力消長。</p>'}</section>
-    <section class="paper-box"><h3>線索</h3>${hooks || '<p class="empty-note">桌上還沒有伏筆。</p>'}</section>
-    ${managePanel()}`;
+    <section class="paper-box"><h3>線索</h3>${hooks || '<p class="empty-note">桌上還沒有伏筆。</p>'}</section>`;
 }
 
 function shopPanel() {
@@ -648,6 +694,13 @@ function helpOverlay() {
         <p>填角色名、職業，再用一句話寫背景。職業與背景只要一句話即可；總能力點數固定，系統會依規則配好，而且創角一次定案，送出後不能反覆重捏。</p>
         <h2>兩種輸入</h2>
         <p>「角色行動」是你的角色實際做一件事，可能擲骰、扣血、拿經驗或進入戰鬥。「世界指令」是向 AI 主持人提議世界怎麼變，可能被接受、部分接受、意外成真或拒絕，不會直接改你的角色數值。</p>
+        <h2>看懂骰子</h2>
+        <p>總和是骰面加上能力加值後的最後數字，用它和難度比高低。</p>
+        <p>熟練代表角色受過這件事的訓練，所以這類骰子會多加一點。</p>
+        <p>優勢是同一件事擲兩次，挑比較好的那次用；劣勢則挑比較差的。</p>
+        <p>靈感像一次保命符，失敗時可以自動再擲一次。</p>
+        <p>推骰是失敗後換個做法硬再試，成功機會多一次，但再失敗會付出代價。</p>
+        <p>陣營是角色行事偏向守序或混亂、善良或邪惡的位置，會隨選擇慢慢移動。</p>
         <h2>陣營</h2>
         <p>角色放在守序到混亂、善良到邪惡的九宮格裡。行為會讓陣營慢慢移動，九宮格下面會留下每次變化的理由。</p>
         <h2>節流</h2>
@@ -786,7 +839,7 @@ async function sendTurn(textOverride = null, typeOverride = null, push = false) 
   try {
     const body = { type, text: text.slice(0, 300) };
     if (push) body.push = true;
-    else if (type === 'action' && state.inspire) body.inspire = true;
+    else if (type === 'action' && state.inspire && mineChar()?.status !== 'down') body.inspire = true;
     const data = await api(`/api/threads/${encodeURIComponent(state.view.id)}/turns`, {
       method: 'POST',
       body
@@ -961,6 +1014,25 @@ function handleAction(el, ev) {
   }
   else if (a === 'close-character') { state.creating = false; state.error = ''; render(); }
   else if (a === 'submit-character') return submitCharacter();
+  else if (a === 'toggle-composer') {
+    const input = app.querySelector('[data-testid="turn-input"]');
+    const active = input && document.activeElement === input;
+    const recent = turnInputBlur && Date.now() - turnInputBlur.at < 1200;
+    const selection = active
+      ? { start: input.selectionStart, end: input.selectionEnd }
+      : recent ? { start: turnInputBlur.start, end: turnInputBlur.end } : null;
+    const refocus = !!input && !!(active || recent);
+    state.composerCollapsed = !state.composerCollapsed;
+    render();
+    if (refocus) requestAnimationFrame(() => {
+      const next = app.querySelector('[data-testid="turn-input"]');
+      if (!next) return;
+      next.focus({ preventScroll: true });
+      if (selection && typeof next.setSelectionRange === 'function') {
+        next.setSelectionRange(Math.min(selection.start, next.value.length), Math.min(selection.end, next.value.length));
+      }
+    });
+  }
   else if (a === 'send') return sendTurn();
   else if (a === 'push') return sendTurn(null, 'action', true);
   else if (a === 'suggest') {
@@ -1013,6 +1085,13 @@ app.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Enter') return;
   const el = ev.target.closest('[data-action="open-thread"]');
   if (el) location.hash = `#/t/${encodeURIComponent(el.dataset.id)}`;
+});
+
+app.addEventListener('focusout', (ev) => {
+  const t = ev.target;
+  if ((t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) && t.dataset.testid === 'turn-input') {
+    turnInputBlur = { at: Date.now(), start: t.selectionStart, end: t.selectionEnd };
+  }
 });
 
 app.addEventListener('input', (ev) => {
