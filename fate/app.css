@@ -306,6 +306,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .play-composer .composer-inner { padding: 5px 10px calc(6px + env(safe-area-inset-bottom)); }
 .composer-controls { display: grid; grid-template-columns: auto minmax(0, 1.35fr) minmax(0, 1fr); gap: 4px; align-items: stretch; margin-bottom: 2px; }
 .composer-controls .dock { gap: 3px; margin: 0; }
+.dock .nb { display: inline-block; white-space: nowrap; }
 .composer-controls .mode-tabs { gap: 3px; }
 .play-composer .dock button, .play-composer .mode-tab { min-height: 36px; padding: 2px 3px; border-radius: 6px; font-size: 12px; line-height: 1.12; white-space: normal; overflow-wrap: anywhere; }
 .play-composer .helpers { gap: 4px; margin: 2px 0; font-size: 12px; line-height: 1.25; }

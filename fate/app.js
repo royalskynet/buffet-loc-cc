@@ -478,7 +478,7 @@ function dock() {
     <nav class="dock" aria-label="角色與世界面板">
       <button type="button" data-action="open-character" data-testid="open-character">角色</button>
       <button type="button" data-action="open-align" data-testid="open-align">陣營</button>
-      <button type="button" data-action="open-world">${state.view?.mine?.owner && state.view?.status !== 'ended' && !state.view?.state?.combat ? '世界／結團' : '世界'}</button>
+      <button type="button" data-action="open-world">${state.view?.mine?.owner && state.view?.status !== 'ended' && !state.view?.state?.combat ? '<span class="nb">世界／</span><wbr><span class="nb">結團</span>' : '世界'}</button>
       <button type="button" data-action="open-shop">商店</button>
     </nav>`;
 }
