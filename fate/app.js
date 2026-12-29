@@ -89,6 +89,7 @@ async function loadBoard() {
 async function loadThread(id) {
   const data = await api(`/api/threads/${encodeURIComponent(id)}`);
   state.view = data.thread;
+  rememberRolls(data.thread);
 }
 
 function currentWorld() {
@@ -136,7 +137,10 @@ async function pollThread() {
   try {
     const data = await api(`/api/threads/${encodeURIComponent(state.view.id)}?rev=${encodeURIComponent(state.view.rev ?? 0)}`);
     if (!data.unchanged && data.thread) {
+      const keys = detectNewRollKeys(data.thread);
       state.view = data.thread;
+      rememberRolls(data.thread);
+      if (keys.length) state.newRollKeys = [...new Set([...(state.newRollKeys || []), ...keys])];
       render();
     } else if (data.unchanged && state.view) {
       state.view.watching = data.watching ?? state.view.watching;
@@ -240,7 +244,14 @@ function render() {
   const focused = captureInputFocus();
   const wasNearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 80;
   const oldScroll = window.scrollY;
-  const content = state.creating ? '' : (state.route.name === 'thread' ? threadPage() : boardPage());
+  activeRollPlayKeys = new Set(state.newRollKeys || []);
+  state.newRollKeys = [];
+  let content = '';
+  try {
+    content = state.creating ? '' : (state.route.name === 'thread' ? threadPage() : boardPage());
+  } finally {
+    activeRollPlayKeys = null;
+  }
   app.innerHTML = content + helpOverlay() + characterModal();
   syncThreadSpacing();
   restoreInputFocus(focused);
@@ -274,6 +285,50 @@ const xIco = (name) => `<svg class="x-ico" viewBox="0 0 24 24" aria-hidden="true
 function artForWorld(key) {
   return ['dnd', 'cyber', 'coc', 'custom'].includes(key) ? key : 'custom';
 }
+
+const DIE_COLORS = {
+  red: ['#8c1f19', '#a82b21', '#6b1510', '#e88a76'],
+  green: ['#275332', '#2f6b3b', '#204728', '#a7dcae'],
+  gold: ['#a97a24', '#dcab4c', '#7d5613', '#fff0c4'],
+  dark: ['#2b0f0c', '#4b1813', '#170705', '#c25a49']
+};
+const D20 = (n, tone = 'red', cls = '') => {
+  const c = DIE_COLORS[tone] || DIE_COLORS.red;
+  const label = cls.includes('spare') ? `骰面 ${n}，未採用` : `骰面 ${n}`;
+  return `<svg class="x-die ${cls}" viewBox="0 0 120 120" role="img" aria-label="${label}"><g data-tone="${tone}" stroke="${c[3]}" stroke-width="1.6" stroke-linejoin="round"><path fill="${c[0]}" d="M60 4l49 28v56l-49 28-49-28V32z"/><path fill="${c[2]}" d="M11 88l49 28 49-28-20-6H31zM11 32v56l20-6L60 26 60 4zM109 32v56l-20-6L60 26 60 4z"/><path fill="${c[0]}" d="M60 4L11 32l49-6 49 6z"/><path fill="${c[1]}" d="M60 26l31 56H29z"/></g><text x="60" y="${String(n).length > 1 ? 74 : 75}" font-size="${String(n).length > 1 ? 30 : 34}">${n}</text></svg>`;
+};
+const D10 = (n, tone = 'red', cls = '') => {
+  const c = DIE_COLORS[tone] || DIE_COLORS.red;
+  const label = cls.includes('spare') ? `骰面 ${n}，未採用` : `骰面 ${n}`;
+  return `<svg class="x-die d10 ${cls}" viewBox="0 0 120 120" role="img" aria-label="${label}"><g data-tone="${tone}" stroke="${c[3]}" stroke-width="1.6" stroke-linejoin="round"><path fill="${c[2]}" d="M60 5l52 50-6 16-46 44L14 71 8 55z"/><path fill="${c[0]}" d="M60 5l52 50-24 17zM60 5L8 55l24 17z"/><path fill="${c[1]}" d="M60 5l28 67-28 18-28-18z"/></g><text x="60" y="68" font-size="33">${n}</text></svg>`;
+};
+
+function rollSnapshot(v) {
+  const snap = new Map();
+  (v?.turns || []).forEach((t) => {
+    snap.set(t.id, (t.rolls || []).map((r) => JSON.stringify(r || {})));
+  });
+  return snap;
+}
+
+function rememberRolls(v) {
+  state.rollSnapshotId = v?.id || '';
+  state.rollSnapshot = rollSnapshot(v);
+}
+
+function detectNewRollKeys(next) {
+  if (!next?.id || state.rollSnapshotId !== next.id) return [];
+  const keys = [];
+  (next.turns || []).forEach((t) => {
+    const before = state.rollSnapshot?.get(t.id) || [];
+    (t.rolls || []).forEach((r, i) => {
+      if (r && r.used !== undefined && JSON.stringify(r || {}) !== before[i]) keys.push(`${t.id}:${i}`);
+    });
+  });
+  return keys;
+}
+
+let activeRollPlayKeys = null;
 
 function boardPage() {
   if (state.showCreate) return createPanel();
@@ -417,19 +472,16 @@ function joinCard(v) {
 function questCard(v) {
   const q = v.quest;
   if (!q) return '';
-  const status = { open: '進行中', declined: '你們沒接下', done: '已完成' }[q.status] || '進行中';
+  const key = q.status === 'done' ? 'done' : q.status === 'declined' ? 'declined' : 'open';
+  const status = { open: '進行中', declined: '你們沒接下', done: '已完成' }[key];
+  const stampClass = { open: '', declined: 'off', done: 'good' }[key];
   const currency = currentWorld()?.currency || '金幣';
-  return `
-    <section class="quest-card" data-testid="quest-card">
-      <div class="quest-title"><h2>委託</h2><span class="quest-status">${esc(status)}</span></div>
-      <dl class="quest-list">
-        <div class="quest-row"><dt>委託人</dt><dd>${esc(q.giver)}</dd></div>
-        <div class="quest-row"><dt>要做的事</dt><dd>${esc(q.goal)}</dd></div>
-        <div class="quest-row"><dt>期限</dt><dd>${esc(q.deadline)}</dd></div>
-        <div class="quest-row"><dt>報酬</dt><dd>每人 ${num(q.reward)} ${esc(currency)}</dd></div>
-        <div class="quest-row"><dt>不管的話</dt><dd>${esc(q.consequence)}</dd></div>
-      </dl>
-    </section>`;
+  const whoNote = key === 'open' ? '委託人・來求你們幫忙' : '委託人';
+  return `<article class="quest-card x-paper x-quest ${key}" data-testid="quest-card">
+    <div class="x-quest-art"><img src="./art/quest.webp" alt="提燈的村民站在旅店門口求助"><b class="x-stamp ${stampClass}">${esc(status)}</b><p class="x-quest-who">${esc(q.giver)}<small>${whoNote}</small></p></div>
+    <dl class="x-ask"><dt>要做的事</dt><dd>${esc(q.goal)}</dd></dl>
+    <dl class="x-terms"><div><dt>期限</dt><dd>${esc(q.deadline)}</dd></div><div><dt>報酬</dt><dd>每人 ${num(q.reward)} ${esc(currency)}</dd></div><div class="else"><dt>不管的話</dt><dd>${esc(q.consequence)}</dd></div></dl>
+  </article>`;
 }
 
 function renderTurn(t) {
@@ -446,7 +498,7 @@ function renderTurn(t) {
   const status = waiting && (t.status === 'judging' || t.status === 'narrating') ? waiting : t.status === 'judging' ? '<div class="status-line">判定中，骰子正在桌上轉……</div>' : t.status === 'narrating' ? '<div class="status-line">結果已定，說書人正在落筆……</div>' : '';
   const failure = t.status === 'failed' ? `<div class="failed-note">這回合沒有跑完，數值沒有改變。</div><button type="button" data-action="resend" data-type="${esc(t.type)}" data-text="${esc(t.text)}" data-step="${t.step ? 'true' : 'false'}">再送一次</button>` : '';
   const narrative = t.narrative ? `<div class="narrative">${esc(t.narrative)}</div>` : '';
-  const rolls = (t.rolls || []).map(renderRoll).join('');
+  const rolls = (t.rolls || []).map((r, i) => renderRoll(r, t, i)).join('');
   const verdict = t.verdict ? `<div><span class="verdict-badge verdict-${esc(t.verdict.result)}" data-testid="verdict">${esc(verdictText(t.verdict.result))}</span><div class="verdict-reason">${esc(t.verdict.reason)}</div></div>` : '';
   const notices = (t.notices || []).map((n) => `<div class="notice${n.kind === 'align' ? ' notice-align' : ''}"${n.kind === 'align' ? ' data-testid="notice-align"' : ''}>${esc(String(n.text ?? '').replace(/(\d+)\s*點靈感/g, '$1 次重擲機會'))}</div>`).join('');
   return `
@@ -456,46 +508,93 @@ function renderTurn(t) {
     </article>`;
 }
 
-function renderRoll(r) {
+function renderRoll(r, turn = null, index = 0) {
   const coc = r.die === 'd100';
-  const dice = (r.dice || []).map((d) => `<span class="die${d === r.used && (r.dice || []).filter((x) => x === d).length === 1 ? '' : d === r.used ? '' : ' unused'}">${num(d)}</span>`).join('');
-  const parts = (r.parts || []).map((p) => `<li>${esc(String(p.name ?? '').replace(/配點/g, '技能加值'))} ${num(p.value) >= 0 ? '+' : ''}${num(p.value)}</li>`).join('');
-  const bonus = `${num(r.bonus) >= 0 ? '+' : ''}${num(r.bonus)}`;
-  const total = num(r.total, num(r.used) + num(r.bonus));
-  const sentence = coc
-    ? `擲出 ${num(r.used)}；要 ${num(r.dc)} 以下才成功。`
-    : `擲出 ${num(r.used)}，加上 ${bonus}，總和 ${total}；要 ${num(r.dc)} 以上才成功。`;
-  const adv = r.adv === 'adv' ? '優勢：擲兩次取較好的' : r.adv === 'dis' ? '劣勢：擲兩次取較差的' : '';
-  const crit = r.crit === 'hit' ? '・暴擊' : r.crit === 'miss' ? '・大失敗' : '';
+  const used = num(r.used);
+  const bonus = num(r.bonus);
+  const total = num(r.total, used + bonus);
+  const hasDc = r.dc !== undefined && r.dc !== null && r.dc !== '';
+  const dc = num(r.dc);
+  const attack = r.kind === 'attack';
   const isPlayer = (state.view?.characters || []).some((c) => c.name === r.actor);
-  let good = !!r.success;
+  const critHit = coc ? used === 1 : r.crit === 'hit';
+  const critMiss = coc ? (used === 100 || (hasDc && dc < 50 && used >= 96)) : r.crit === 'miss';
+  let goodForPlayers = !!r.success;
   let resultText = r.success ? '成功' : '失敗';
-  if (r.kind === 'attack') {
+  if (attack) {
     if (isPlayer) {
       resultText = r.success ? '打中了' : '沒打中';
-      good = !!r.success;
+      goodForPlayers = !!r.success;
     } else {
       resultText = r.success ? '你們被打中' : '躲過了';
-      good = !r.success;
+      goodForPlayers = !r.success;
     }
+  } else {
+    resultText = critHit ? '大成功' : critMiss ? '大失敗' : r.success ? '成功' : '失敗';
   }
-  const big = coc ? num(r.used) : total;
-  return `
-    <section class="roll" data-testid="roll">
-      <div class="roll-main">
-        <div class="roll-big ${good ? 'roll-good' : 'roll-bad'}">${big}</div>
-        <div>
-          <div class="roll-label">${esc(r.actor)}：${esc(r.label)}${r.pushed ? '<span class="push-badge">推骰</span>' : ''}${adv ? `（${adv}）` : ''}${crit}</div>
-          <div class="roll-plain">${esc(sentence)}</div>
-          ${r.reason ? `<div>${esc(r.reason)}</div>` : ''}
-          ${r.damage ? `<div>傷害 ${num(r.damage)}</div>` : ''}
-          ${r.inspired ? `<div>用掉 1 次重擲機會，已重擲</div>` : ''}
-        </div>
-      </div>
-      <div class="roll-dice">${dice}</div>
-      <ul class="roll-parts">${parts}</ul>
-      <div class="roll-total"><span class="${good ? 'result-success' : 'result-fail'}">${resultText}</span></div>
-    </section>`;
+  const tone = attack
+    ? goodForPlayers ? 'green' : 'red'
+    : critHit ? 'gold' : critMiss ? 'dark' : goodForPlayers ? 'green' : 'red';
+  let dice = '';
+  if (coc) {
+    const tens = Math.floor((used % 100) / 10);
+    dice = D10(`${tens}0`, tone) + D10(used % 10, tone);
+  } else {
+    const values = (r.dice || []).length ? r.dice : [used];
+    let usedIndex = values.findIndex((d) => num(d) === used);
+    if (usedIndex < 0) usedIndex = 0;
+    dice = values.map((d, i) => D20(num(d), tone, i === usedIndex ? '' : 'spare')).join('');
+  }
+  const signedBonus = `${bonus >= 0 ? '+' : ''}${bonus}`;
+  const two = (n) => coc ? String(n).padStart(2, '0') : n;
+  let eq = '';
+  if (coc) {
+    eq = `<div class="tot"><small>擲出</small><b>${two(used)}</b></div>${hasDc ? `<em>${used <= dc ? '≤' : '＞'}</em><div class="goal"><small>門檻</small><b>${dc}</b></div>` : ''}`;
+  } else {
+    eq = `<div><small>擲出</small><b>${used}</b></div><em>＋</em><div><small>加值</small><b>${signedBonus}</b></div><em>＝</em><div class="tot"><small>總和</small><b>${total}</b></div>${hasDc ? `<em>${total >= dc ? '≥' : '＜'}</em><div class="goal"><small>門檻</small><b>${dc}</b></div>` : ''}`;
+  }
+  let track = '';
+  let ends = '';
+  if (hasDc) {
+    const max = coc ? 100 : Math.max(20 + bonus, dc + 2);
+    const at = (v) => `${Math.max(0, Math.min(100, (num(v) - 1) / Math.max(1, max - 1) * 100)).toFixed(1)}%`;
+    track = `<div class="x-track" style="--from:0%"><i class="ok" style="${coc ? `left:0;width:${at(dc)}` : `left:${at(dc)};right:0`}"></i><i class="gate" data-t="門檻 ${dc}" style="left:${at(dc)}"></i><i class="pin" style="left:${at(coc ? used : total)}"></i></div>`;
+    ends = `<div class="x-ends"><span>${coc ? '1 最好' : '低'}</span><span>${coc ? '100 最差' : '高'}</span></div>`;
+  }
+  const sentence = hasDc
+    ? coc
+      ? `擲出 ${two(used)}；門檻是 ${dc}，越低越好。`
+      : `擲出 ${used}，加上 ${signedBonus}，總和 ${total}；門檻是 ${dc}。`
+    : coc
+      ? `擲出 ${two(used)}。`
+      : `擲出 ${used}，加上 ${signedBonus}，總和 ${total}。`;
+  const adv = r.adv === 'adv' ? '優勢：擲兩次取較好的' : r.adv === 'dis' ? '劣勢：擲兩次取較差的' : '';
+  const parts = (r.parts || []).map((part) => {
+    const value = num(part.value);
+    const sign = coc ? '' : value >= 0 ? '+' : '';
+    return `${String(part.name ?? '').replace(/配點/g, '技能加值')} ${sign}${value}`;
+  }).filter((x) => x.trim()).join(coc ? ' ＋ ' : '、');
+  const extra = attack ? '' : critHit
+    ? (coc ? '擲出 1，一定成功。' : '自然 20，一定成功。')
+    : critMiss
+      ? (coc ? '擲出 96 以上，一定失敗。' : '自然 1，一定失敗。')
+      : '';
+  const lines = [sentence];
+  if (r.reason) lines.push(String(r.reason));
+  if (r.damage) lines.push(`傷害 ${num(r.damage)}`);
+  if (r.inspired) lines.push('用掉 1 次重擲機會，已重擲');
+  const small = [extra, parts ? `${coc ? '門檻' : '加值'}：${parts}` : '', adv].filter(Boolean);
+  const play = turn && activeRollPlayKeys?.has(`${turn.id}:${index}`) ? ' play' : '';
+  const label = `${resultText}${r.pushed ? '，推骰' : ''}`;
+  const head = [r.actor, r.label].filter((x) => x !== undefined && x !== null && String(x) !== '').map((x) => esc(x)).join('・');
+  return `<section class="roll x-roll ${goodForPlayers ? 'win' : 'lose'} ${!attack && critHit ? 'crit' : ''} ${!attack && critMiss ? 'fumble' : ''}${play}" data-testid="roll" aria-label="擲骰結果：${esc(label)}">
+    ${!attack && critMiss ? '<svg class="x-crack" viewBox="0 0 360 320" preserveAspectRatio="none" aria-hidden="true"><path pathLength="100" d="M112 214l-40 22 6 26-50 18-28 40"/><path pathLength="100" d="M246 150l34-34 16 14 34-46 30-10"/><path pathLength="100" d="M248 226l36 18-4 22 44 22 36 6"/></svg>' : ''}
+    <div class="x-roll-head"><strong>${head || '擲骰'}${r.pushed ? ' <span class="push-badge">推骰</span>' : ''}</strong><span>${coc ? '百分骰，越低越好' : 'd20，越高越好'}${adv ? `・${esc(adv)}` : ''}</span></div>
+    <div class="x-dice">${dice}<b class="x-verdict">${esc(resultText)}</b></div>
+    <div class="x-sum">${eq}</div>
+    ${track}
+    ${ends}
+    <p class="x-roll-why">${lines.map((x) => esc(x)).join('<br>')}${small.length ? `<small>${small.map((x) => esc(x)).join('<br>')}</small>` : ''}</p></section>`;
 }
 
 function dock() {
@@ -600,15 +699,24 @@ function composer(v) {
 function epiloguePanel(v) {
   const e = v.epilogue;
   const lines = (e?.lines || []).map((line) => `<p>${esc(line)}</p>`).join('');
+  const meta = `${v.worldName || currentWorld()?.name || '文字冒險'}・${num(v.turns?.length ?? v.turns)} 回合・${num(v.players)} 位玩家`;
   return `
     <footer class="composer epilogue-composer">
       <div class="composer-inner">
         ${dock()}
-        <section class="epilogue" data-testid="epilogue">
-          <h2>${esc(e?.title || '故事落幕')}</h2>
-          ${lines || '<p>這團已經結束，故事留在這頁。</p>'}
+        <section class="epilogue x-end" data-testid="epilogue">
+          <b class="seal fin" aria-label="完">完</b>
+          <div class="x-end-in">
+            <p class="x-end-kicker">${esc(meta)}</p>
+            <h1>${esc(e?.title || v.title || '故事落幕')}</h1>
+            <div class="x-end-lines">${lines || '<p>這團已經結束，故事留在這頁。</p>'}</div>
+            <div class="x-end-sign"><span class="seal">命</span><span>命運接龍・buffet.loc.cc/fate</span></div>
+          </div>
         </section>
-        <button type="button" data-action="back">回招募板</button>
+        <div class="x-end-act epilogue-actions">
+          <button type="button" class="x-btn primary" data-action="share">邀請朋友來看</button>
+          <button type="button" class="x-btn quiet" data-action="back">回招募板</button>
+        </div>
       </div>
     </footer>`;
 }
@@ -823,11 +931,13 @@ async function route() {
       const id = decodeURIComponent(m[1]);
       state.route = { name: 'thread', id };
       state.view = null;
+      rememberRolls(null);
       render();
       await loadThread(id);
     } else {
       state.route = { name: 'board', id: null };
       state.view = null;
+      rememberRolls(null);
       await loadBoard();
     }
   } catch (e) {
@@ -854,6 +964,7 @@ async function createThread() {
   try {
     const data = await api('/api/threads', { method: 'POST', body });
     state.view = data.thread;
+    rememberRolls(data.thread);
     location.hash = `#/t/${encodeURIComponent(data.thread.id)}`;
     if (!location.hash.includes(data.thread.id)) render();
   } catch (e) {
@@ -882,6 +993,7 @@ async function submitCharacter() {
   try {
     const data = await api(`/api/threads/${encodeURIComponent(state.view.id)}/characters`, { method: 'POST', body });
     state.view = data.thread;
+    rememberRolls(data.thread);
     state.creating = false;
   } catch (e) {
     state.error = e.message;
@@ -915,6 +1027,7 @@ async function sendTurn(textOverride = null, typeOverride = null, push = false, 
       body
     });
     state.view = data.thread;
+    rememberRolls(data.thread);
     if (!textOverride) state.drafts[type] = '';
     if (!push) state.inspire = false;
   } catch (e) {
@@ -935,6 +1048,7 @@ async function manage(op) {
     const data = await api(`/api/threads/${encodeURIComponent(state.view.id)}/manage`, { method: 'POST', body: { op } });
     if (data.deleted) { state.panel = ''; location.hash = ''; return; }
     state.view = data.thread;
+    rememberRolls(data.thread);
   } catch (e) {
     state.error = e.message;
   }
@@ -960,6 +1074,7 @@ async function quick(op, item = '', target = '') {
   try {
     const data = await api(`/api/threads/${encodeURIComponent(state.view.id)}/quick`, { method: 'POST', body });
     state.view = data.thread;
+    rememberRolls(data.thread);
   } catch (e) {
     state.error = e.message;
   }

@@ -352,3 +352,13 @@
 /* 示意稿用：等同「減少動態」 */
 .calm .x-roll.play *, .calm .x-roll.play::before { animation: none !important; }
 .calm .x-roll.play { animation: x-num .15s linear both !important; }
+
+/* 嵌入在回合頁的結局海報：不沿用全頁 Demo 的桌機定位，避免超出中欄。 */
+.epilogue.x-end { border: 0; border-radius: 0; color: var(--text-dark-bg); }
+.composer.epilogue-composer .composer-inner { padding: 0 0 20px; }
+.composer.epilogue-composer .dock { padding: 8px 12px 0; }
+@media (min-width: 1100px) {
+  .epilogue.x-end .x-end-in { width: min(560px, 62%); margin-right: 24px; margin-left: auto; }
+  .epilogue.x-end .fin { right: 32px; left: auto; }
+  .epilogue-actions.x-end-act { padding: 20px 24px 0; }
+}
