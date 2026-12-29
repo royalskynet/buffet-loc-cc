@@ -135,6 +135,14 @@ export function pickSkill(world, value, said) {
   return (skills.find((x) => ['investigation', 'perception'].includes(x.key)) || skills[0])?.key;
 }
 
+function skillForJudgment(world, value, said) {
+  const picked = pickSkill(world, value, said);
+  if (world?.system !== 'coc' || !/注射|打針|針劑|包紮|縫合|止血/.test(String(said || ''))) return picked;
+  if (!['listen', 'investigation', 'spot'].includes(keyOf(world.skills, picked))) return picked;
+  const medical = (world.skills || []).find((x) => x.key === 'medicine' || /醫/.test(x.name));
+  return medical?.key || picked;
+}
+
 const QUICK_NAMES = { death: '死亡豁免', aid: '救援', short: '短休', long: '長休', buy: '購買', sell: '賣出', use: '使用物品' };
 
 const PLACEHOLDER_VALUES = new Set([
@@ -216,9 +224,140 @@ function mentionsMoney(values, currency) {
   return (Array.isArray(values) ? values : [values]).some((value) => terms.some((term) => String(value || '').includes(term)));
 }
 
+function mentionsReward(value, currency) {
+  const terms = [...new Set(['報酬', '酬勞', '賞金', '價錢', '價碼', '談價', '加價', '加錢', '多給', '錢', currency].filter(Boolean))];
+  const source = String(value || '');
+  return terms.some((term) => source.includes(term));
+}
+
+function itemMentionedIn(value, name) {
+  const source = toTW(String(value || ''));
+  const item = toTW(String(name || ''));
+  if (!source || !item) return false;
+  if (source.includes(item)) return true;
+  const chars = Array.from(item);
+  return chars.slice(1).some((_, i) => source.includes(chars.slice(i, i + 2).join('')));
+}
+
+function itemNamesOverlap(a, b) {
+  const x = String(a || '');
+  const y = String(b || '');
+  return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
+}
+
+const CONSUMABLE_NAME = /針劑|嗎啡|藥|繃帶|紗布|火把|火柴|香菸|子彈|炸藥|酒|油|乾糧|口糧/;
+const CONSUMABLE_USE = /全數|整管|整瓶|注射|喝下|喝光|吞下|用完|用盡|耗盡|倒光|灑光|全灑|燒完|打碎|摔碎/;
+const CONSUMABLE_NEGATION = /沒有|還沒|差點|險些/;
+
+function npcNameParts(value) {
+  const raw = String(value || '').trim();
+  const match = raw.match(/[，,、（(：:]/);
+  if (!match) return { name: raw, who: '' };
+  return {
+    name: raw.slice(0, match.index).trim(),
+    who: raw.slice(match.index + 1).trim().replace(/[）)]+$/u, '').trim(),
+  };
+}
+
+function punctuatedTruth(lines) {
+  return (Array.isArray(lines) ? lines : []).map((line) => {
+    const clean = String(line || '').trim().replace(/[，、；：,.;:]+$/u, '');
+    return clean ? clean + (/[。！？!?]$/u.test(clean) ? '' : '。') : '';
+  }).filter(Boolean).join('');
+}
+
+function proofMatches(proof, narrative) {
+  const compact = (value) => Array.from(toTW(String(value || '')).replace(/[\p{P}\s]/gu, '')).join('');
+  const quoted = compact(proof);
+  return quoted.length >= 6 && compact(narrative).includes(quoted);
+}
+
+function fixUnclosedQuotes(value, names = []) {
+  const wanted = (Array.isArray(names) ? names : []).map((x) => String(x || '')).filter(Boolean);
+  const fixParagraph = (paragraph) => {
+    let out = '';
+    let depth = 0;
+    for (const ch of String(paragraph || '')) {
+      if (ch === '「') {
+        depth += 1;
+        out += ch;
+      } else if (ch === '」') {
+        if (depth > 0) {
+          depth -= 1;
+          out += ch;
+        }
+      } else out += ch;
+    }
+    for (;;) {
+      const openStack = [];
+      let openDepth = 0;
+      for (let i = 0; i < out.length; i++) {
+        if (out[i] === '「') {
+          openStack.push(i);
+          openDepth += 1;
+        } else if (out[i] === '」' && openDepth > 0) {
+          openStack.pop();
+          openDepth -= 1;
+        }
+      }
+      if (!openStack.length) return out;
+      const openAt = openStack[0];
+      let insertAt = -1;
+      for (let i = openAt + 1; i < out.length; i++) {
+        if (!'。！？!?'.includes(out[i])) continue;
+        let end = out.length;
+        for (let j = i + 1; j < out.length; j++) {
+          if ('。！？!?'.includes(out[j])) {
+            end = j;
+            break;
+          }
+        }
+        const nextSentence = out.slice(i + 1, end);
+        if (nextSentence.includes('這回合') || wanted.some((name) => nextSentence.includes(name))) {
+          insertAt = i + 1;
+          break;
+        }
+      }
+      if (insertAt < 0) insertAt = out.length;
+      out = out.slice(0, insertAt) + '」' + out.slice(insertAt);
+    }
+  };
+  return String(value || '').split('\n').map(fixParagraph).join('\n');
+}
+
 function splitSentences(value) {
   const s = String(value || '').replace(/\s+/g, ' ').trim();
-  return (s.match(/[^。！？!?]+[。！？!?]?/g) || []).map((x) => x.trim()).filter(Boolean);
+  const out = [];
+  let start = 0;
+  let corner = 0;
+  let book = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '「') corner += 1;
+    else if (ch === '」') {
+      corner = Math.max(0, corner - 1);
+      if (corner === 0 && book === 0 && '。！？!?'.includes(s[i - 1] || '')) {
+        const part = s.slice(start, i + 1).trim();
+        if (part) out.push(part);
+        start = i + 1;
+      }
+    } else if (ch === '『') book += 1;
+    else if (ch === '』') {
+      book = Math.max(0, book - 1);
+      if (corner === 0 && book === 0 && '。！？!?'.includes(s[i - 1] || '')) {
+        const part = s.slice(start, i + 1).trim();
+        if (part) out.push(part);
+        start = i + 1;
+      }
+    } else if ('。！？!?'.includes(ch) && corner === 0 && book === 0) {
+      const part = s.slice(start, i + 1).trim();
+      if (part) out.push(part);
+      start = i + 1;
+    }
+  }
+  const rest = s.slice(start).trim();
+  if (rest) out.push(rest);
+  return out;
 }
 
 // 沒有法術位上限的角色不會施法，AI 判成施法時改走一般判定，不讓他必定失敗。
@@ -227,35 +366,121 @@ export function judgedKindFor(judgment, char) {
   return kind === 'cast' && int(char?.slots?.max, 0) <= 0 ? 'check' : kind;
 }
 
-function sentenceKey(value) {
-  return String(value || '').trim();
+function repeatChars(value) {
+  return Array.from(String(value || '').replace(/[^\p{L}\p{N}]/gu, ''));
+}
+
+function repeatGrams(value) {
+  const chars = repeatChars(value);
+  return new Set(chars.slice(2).map((_, i) => chars.slice(i, i + 3).join('')));
+}
+
+function repeatCompact(value) {
+  return repeatChars(value).join('');
+}
+
+function quotedLines(value) {
+  const out = [];
+  for (const match of String(value || '').matchAll(/「([^」]+)」/g)) {
+    const inner = String(match[1] || '').trim();
+    if (Array.from(inner.replace(/\s/g, '')).length >= 8) out.push(inner);
+  }
+  return out;
 }
 
 function removeRepeatedSentences(thread, narrative) {
-  const seen = new Set();
+  const priorSentences = [];
+  const priorText = [];
   for (const turn of (thread.turns || []).filter((t) => t.status === 'done' && t.narrative).slice(-6)) {
+    priorText.push(repeatCompact(turn.narrative));
     for (const sentence of splitSentences(turn.narrative)) {
-      if (Array.from(sentence.replace(/\s/g, '')).length >= 10) seen.add(sentenceKey(sentence));
+      if (Array.from(sentence.replace(/\s/g, '')).length >= 10) priorSentences.push(repeatGrams(sentence));
     }
   }
+  const repeated = (sentence) => {
+    if (quotedLines(sentence).some((quote) => {
+      const compact = repeatCompact(quote);
+      return compact && priorText.some((textValue) => textValue.includes(compact));
+    })) return true;
+    if (Array.from(sentence.replace(/\s/g, '')).length < 10) return false;
+    const now = repeatGrams(sentence);
+    if (!now.size) return false;
+    for (const before of priorSentences) {
+      let same = 0;
+      for (const gram of now) if (before.has(gram)) same += 1;
+      if (same / now.size >= 0.7) return true;
+    }
+    return false;
+  };
   const sentences = splitSentences(narrative);
-  const kept = sentences.filter((sentence) => Array.from(sentence.replace(/\s/g, '')).length < 10 || !seen.has(sentenceKey(sentence)));
+  const kept = sentences.filter((sentence) => !repeated(sentence));
   if (kept.length === sentences.length) return narrative;
   const joined = kept.join('');
   return nlen(joined) >= 80 ? joined : narrative;
 }
 
-function pruneAttackContradictions(narrative, attackRolls) {
-  if (!attackRolls.length) return narrative;
-  const allHit = attackRolls.every((roll) => roll.success === true);
-  const allMiss = attackRolls.every((roll) => roll.success !== true);
-  if (!allHit && !allMiss) return narrative;
-  const missWritten = /未能觸及|沒有任何反應|沒有命中|未命中|沒打中|落空|撲空|毫髮無傷|毫髮未傷|擦過空氣|避開|閃開/;
-  const woundWritten = /刺進|刺入|砍中|劈中|擊中|命中|打中|鮮血|血流|受傷|傷口|打傷|重創|撕裂|骨折|踉蹌|倒下|倒地/;
-  const bad = allHit ? missWritten : woundWritten;
+const ATTACK_MISS_WRITTEN = /未能觸及|沒有任何反應|沒有命中|未命中|沒打中|落空|撲空|毫髮無傷|毫髮未傷|擦過空氣|只劃過|只擦過|只擦破|只劃破|側身一閃|偏頭避|避開|閃開/;
+const ATTACK_WOUND_WRITTEN = /刺進|刺入|砍中|劈中|擊中|命中|打中|鮮血|血流|受傷|傷口|打傷|重創|撕裂|骨折|踉蹌|倒下|倒地/;
+
+function attackRollList(attackRolls) {
+  return (Array.isArray(attackRolls) ? attackRolls : []).filter((roll) => roll?.kind === 'attack');
+}
+
+function mixedAttackContradictionIndexes(narrative, attackRolls) {
   const sentences = splitSentences(narrative);
-  const kept = sentences.filter((sentence) => !bad.test(sentence));
-  if (kept.length === sentences.length) return narrative;
+  const joined = sentences.join('');
+  const starts = [];
+  let at = 0;
+  for (const sentence of sentences) {
+    starts.push(at);
+    at += sentence.length;
+  }
+  const hitTargets = new Set(attackRolls.filter((roll) => roll.success === true).map((roll) => String(roll.target || '')).filter(Boolean));
+  const missTargets = new Set(attackRolls.filter((roll) => roll.success !== true).map((roll) => String(roll.target || '')).filter(Boolean));
+  const names = [...new Set(attackRolls.flatMap((roll) => [roll.actor, roll.target]).map((x) => String(x || '')).filter(Boolean))]
+    .sort((a, b) => b.length - a.length);
+  const bad = [];
+  sentences.forEach((sentence, index) => {
+    const missAtInSentence = sentence.search(ATTACK_MISS_WRITTEN);
+    if (missAtInSentence < 0) return;
+    const missAt = starts[index] + missAtInSentence;
+    let person = '';
+    let personAt = -1;
+    for (const name of names) {
+      const found = joined.lastIndexOf(name, Math.max(0, missAt - 1));
+      if (found > personAt) {
+        person = name;
+        personAt = found;
+      }
+    }
+    if (person && hitTargets.has(person) && !missTargets.has(person)) bad.push(index);
+  });
+  return bad;
+}
+
+export function contradictsAttack(narrative, attackRolls) {
+  const rolls = attackRollList(attackRolls);
+  if (!rolls.length) return false;
+  const allHit = rolls.every((roll) => roll.success === true);
+  const allMiss = rolls.every((roll) => roll.success !== true);
+  if (allHit) return ATTACK_MISS_WRITTEN.test(String(narrative || ''));
+  if (allMiss) return ATTACK_WOUND_WRITTEN.test(String(narrative || ''));
+  return mixedAttackContradictionIndexes(narrative, rolls).length > 0;
+}
+
+function pruneAttackContradictions(narrative, attackRolls) {
+  const rolls = attackRollList(attackRolls);
+  if (!rolls.length) return narrative;
+  const allHit = rolls.every((roll) => roll.success === true);
+  const allMiss = rolls.every((roll) => roll.success !== true);
+  const sentences = splitSentences(narrative);
+  let badIndexes;
+  if (allHit) badIndexes = sentences.map((sentence, i) => ATTACK_MISS_WRITTEN.test(sentence) ? i : -1).filter((i) => i >= 0);
+  else if (allMiss) badIndexes = sentences.map((sentence, i) => ATTACK_WOUND_WRITTEN.test(sentence) ? i : -1).filter((i) => i >= 0);
+  else badIndexes = mixedAttackContradictionIndexes(narrative, rolls);
+  if (!badIndexes.length) return narrative;
+  const bad = new Set(badIndexes);
+  const kept = sentences.filter((_, i) => !bad.has(i));
   const joined = kept.join('');
   return nlen(joined) >= 80 ? joined : narrative;
 }
@@ -299,7 +524,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   if (typeof now !== 'function') throw new Error('createGame needs now');
   if (typeof sourceRng !== 'function') throw new Error('createGame needs rng');
 
-  const gm = makeGM({ fetch, now });
+  const gm = makeGM({ fetch, now, contradictsAttack });
   const cache = new Map();
   const queues = new Map();
   const watchers = new Map();
@@ -574,10 +799,14 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       done: questString(stage.done, 140),
       clues: (Array.isArray(stage.clues) ? stage.clues : []).map((x) => questString(x, 120)).filter(Boolean).slice(0, 5),
     }));
-    const npcs = raw.npcs.map((npc) => ({
-      name: questString(npc.name, 30),
-      note: questString(npc.note, 140),
-    })).filter((npc) => npc.name).slice(0, 6);
+    const npcs = raw.npcs.map((npc) => {
+      const parts = npcNameParts(questString(npc.name, 30));
+      return {
+        name: questString(parts.name, 30),
+        who: questString(parts.who, 12),
+        note: questString(npc.note, 140),
+      };
+    }).filter((npc) => npc.name).slice(0, 6);
     const starts = (Array.isArray(raw.starts) ? raw.starts : [])
       .map((x) => questString(x, 24))
       .filter((x) => x && !mentionsHidden(x))
@@ -596,6 +825,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
         endings: questString(raw.endings, 180),
         reward: thread.world === 'cyber' ? 120 : thread.world === 'coc' ? 40 : 60,
         stage: 0,
+        stageActs: 0,
         status: 'open',
         raised: false,
       },
@@ -607,7 +837,33 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   }
 
   function sameNpcName(a, b) {
-    return String(a || '').replace(/[\s·‧・•]/g, '') === String(b || '').replace(/[\s·‧・•]/g, '');
+    const clean = (value) => npcNameParts(value).name.replace(/[\s·‧・•]/g, '');
+    return clean(a) === clean(b);
+  }
+
+  function mergeNpcList(thread) {
+    const state = thread.state;
+    if (!Array.isArray(state?.npcs)) return;
+    const hiddenNow = questHiddenNow(thread);
+    const merged = [];
+    for (const raw of state.npcs) {
+      if (!raw || typeof raw !== 'object') continue;
+      const parts = npcNameParts(raw.name);
+      const npc = { ...raw, name: parts.name || raw.name };
+      const suffixWho = cutChars(parts.who, 12);
+      const hidden = hiddenNow.some((name) => sameNpcName(name, npc.name) || (suffixWho && suffixWho.includes(name)));
+      if (!npc.who && suffixWho && !hidden) npc.who = suffixWho;
+      const prior = merged.find((x) => sameNpcName(x.name, npc.name));
+      if (!prior) {
+        merged.push(npc);
+        continue;
+      }
+      for (const key of ['note', 'place', 'who']) {
+        if (!prior[key] && npc[key]) prior[key] = npc[key];
+      }
+      if ((prior.attitude === undefined || prior.attitude === null) && npc.attitude !== undefined) prior.attitude = npc.attitude;
+    }
+    state.npcs = merged.slice(0, 12);
   }
 
   function applyPreparedQuest(thread, prepared) {
@@ -616,19 +872,22 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     for (const incoming of prepared.npcs) {
       let npc = state.npcs.find((x) => sameNpcName(x.name, incoming.name));
       if (!npc && state.npcs.length < 12) {
-        npc = { name: incoming.name, attitude: 0, note: '' };
+        npc = { name: npcNameParts(incoming.name).name || incoming.name, attitude: 0, note: '' };
         state.npcs.push(npc);
       }
       if (npc && incoming.note) npc.note = incoming.note;
+      if (npc && incoming.who && !npc.who && !prepared.hidden.some((name) => sameNpcName(name, npc.name) || incoming.who.includes(name))) npc.who = incoming.who;
     }
-    if (!state.npcs.some((x) => sameNpcName(x.name, prepared.quest.giver)) && state.npcs.length < 12) {
-      state.npcs.push({ name: prepared.quest.giver, attitude: 0, note: '' });
+    const giverName = npcNameParts(prepared.quest.giver).name || prepared.quest.giver;
+    if (!state.npcs.some((x) => sameNpcName(x.name, giverName)) && state.npcs.length < 12) {
+      state.npcs.push({ name: giverName, attitude: 0, note: '' });
     }
     for (const npc of state.npcs) {
       if (!npc.note) continue;
       const isHidden = prepared.hidden.some((name) => sameNpcName(name, npc.name));
       if (isHidden || prepared.hidden.some((name) => npc.note.includes(name))) npc.note = '';
     }
+    mergeNpcList(thread);
     if (!text(state.location) && prepared.location) state.location = prepared.location;
     if (prepared.starts.length) {
       const hiddenHit = (value) => prepared.hidden.some((name) => value.includes(name));
@@ -703,9 +962,26 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   }
 
   function cleanMemo(value, narrative) {
+    const cleanSource = (source) => {
+      const compact = toTW(String(source || '').replace(/\s+/g, ' ').trim());
+      const clauses = compact.match(/[^，。！？；、,.!?;：:]+[，。！？；、,.!?;：:]?/g) || [];
+      let kept = clauses.filter((clause) => !/[A-Za-z]{3,}/.test(clause) && !/目標條件|完成條件|條件已達成/.test(clause)).join('').trim();
+      kept = kept.replace(/[，、；：,;:]+$/u, '。');
+      return kept;
+    };
     const raw = typeof value === 'string' && value.trim() ? value.trim() : '';
-    const source = raw && !isPlaceholderText(raw) ? raw : firstSentence(narrative);
-    return cutChars(R.cleanPunctuation(toTW(source.replace(/\s+/g, ' ').trim())), 40);
+    let source = raw && !isPlaceholderText(raw) ? cleanSource(raw) : '';
+    if (!source) source = cleanSource(firstSentence(narrative));
+    source = R.cleanPunctuation(source);
+    const chars = Array.from(source);
+    if (chars.length <= 40) return source;
+    const within = chars.slice(0, 40);
+    let lastPunctuation = -1;
+    within.forEach((ch, i) => {
+      if (/[，。！？；、,.!?;：:]/u.test(ch)) lastPunctuation = i;
+    });
+    if (lastPunctuation > 0) return within.slice(0, lastPunctuation).join('') + '。';
+    return within.slice(0, 39).join('') + '…';
   }
 
   function recordRoundMemory(thread, turn, raw) {
@@ -786,7 +1062,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
         quest.status === 'done'
           ? `委託「${quest.goal}」完成了。`
           : `委託「${quest.goal}」沒有完成${quest.consequence ? `：${quest.consequence}` : '。'}`,
-        `真相：${(Array.isArray(quest.truth) ? quest.truth : []).join('')}`,
+        `真相：${punctuatedTruth(quest.truth)}`,
       );
     }
     return { title: `${thread.title}：結局回顧`, lines: lines.map((line) => R.cleanPunctuation(line)) };
@@ -878,6 +1154,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const publicState = clone(thread.state || {});
     delete publicState.quest;
     delete publicState.scene;
+    delete publicState.spent;
     if (Array.isArray(publicState.npcs)) {
       publicState.npcs = publicState.npcs.map((npc) => {
         const clean = { ...npc };
@@ -932,6 +1209,26 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     for (let i = items.length - 1; i >= 0; i--) if (int(items[i].qty, 0) <= 0) items.splice(i, 1);
   }
 
+  function rememberSpent(thread, name) {
+    const clean = text(name, 20);
+    if (!clean) return;
+    if (!Array.isArray(thread.state.spent)) thread.state.spent = [];
+    if (!thread.state.spent.includes(clean)) thread.state.spent.push(clean);
+    while (thread.state.spent.length > 16) thread.state.spent.shift();
+  }
+
+  function forgetSpent(thread, name) {
+    if (!Array.isArray(thread.state?.spent)) return;
+    thread.state.spent = thread.state.spent.filter((spent) => spent !== name);
+  }
+
+  function spentMentionedFor(thread, char, textValue) {
+    const owned = new Set((char?.items || []).map((item) => String(item?.name || item || '')));
+    return (Array.isArray(thread.state?.spent) ? thread.state.spent : [])
+      .filter((name) => name && !owned.has(name) && itemMentionedIn(textValue, name))
+      .slice(0, 4);
+  }
+
   function questHiddenNow(thread, extraNames = []) {
     const quest = thread.state?.quest;
     if (!quest || !Array.isArray(quest.truth) || !quest.truth.length) return [];
@@ -971,10 +1268,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     if (Array.isArray(updates.npcs)) {
       for (const raw of updates.npcs) {
         if (!raw || typeof raw !== 'object') continue;
-        const name = toTW(modelText(raw.name, 30));
+        const rawName = toTW(modelText(raw.name, 30));
+        const parts = npcNameParts(rawName);
+        const name = parts.name;
         if (!name) continue;
-        const same = (x) => String(x).replace(/[\s·‧・•]/g, '');
-        let npc = state.npcs.find((x) => same(x.name) === same(name));
+        let npc = state.npcs.find((x) => sameNpcName(x.name, name));
         let added = false;
         if (!npc && state.npcs.length < 12) {
           npc = { name, attitude: 0, note: '' };
@@ -985,12 +1283,10 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
           npc.attitude = clamp(raw.attitude, -3, 3, npc.attitude || 0);
           const hiddenNow = questHiddenNow(thread, [name]);
           const isHidden = hiddenNow.some((h) => sameNpcName(h, name) || sameNpcName(h, toTW(name)));
-          if (added) {
-            const who = toTW(cutChars(modelText(raw.who), 12));
-            if (who && !isHidden && !hiddenNow.some((h) => who.includes(h))) {
-              npc.who = who;
-              introduced.push({ name: npc.name, who });
-            }
+          const who = toTW(cutChars(parts.who || modelText(raw.who), 12));
+          if (who && !npc.who && !isHidden && !hiddenNow.some((h) => who.includes(h))) {
+            npc.who = who;
+            if (added) introduced.push({ name: npc.name, who });
           }
           const note = modelText(raw.note, 140);
           if (note) {
@@ -1001,7 +1297,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
           if (place) npc.place = toTW(cutChars(place, 15));
         }
       }
-      state.npcs = state.npcs.slice(0, 12);
+      mergeNpcList(thread);
     }
     if (Array.isArray(updates.hooksDone)) {
       for (const raw of updates.hooksDone) {
@@ -1051,8 +1347,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   }
 
   function applySelfUpdates(thread, turn, char, updates, rollSuccess, options = {}) {
-    const self = updates?.self;
-    if (!self || typeof self !== 'object' || !char) return;
+    if (!char) return;
+    const self = updates?.self && typeof updates.self === 'object' ? updates.self : {};
     char.items = Array.isArray(char.items) ? char.items : [];
     char.conditions = Array.isArray(char.conditions) ? char.conditions : [];
     const beforeItems = new Map(char.items.map((item) => [item.name, int(item.qty, 0)]));
@@ -1070,10 +1366,26 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       }
     }
     const failed = rollSuccess === false;
-    const addItem = failed ? '' : modelText(self.addItem, 20);
+    const rawAddItem = failed ? '' : modelText(self.addItem, 20);
+    const blockedSpent = Array.isArray(options.spentItems) ? options.spentItems : [];
+    const addItem = rawAddItem && !blockedSpent.some((name) => itemNamesOverlap(name, rawAddItem)) ? rawAddItem : '';
     const removeItem = modelText(self.removeItem, 20);
-    if (addItem) applyItem(char.items, addItem, 1);
+    let inferredUses = [];
+    if (!removeItem) {
+      const sentences = splitSentences(options.narrative || '');
+      inferredUses = char.items.filter((item) => {
+        const name = String(item?.name || '');
+        if (!name || item.fx || !CONSUMABLE_NAME.test(name)) return false;
+        if (!itemMentionedIn(options.playerText, name)) return false;
+        return sentences.some((sentence) => !CONSUMABLE_NEGATION.test(sentence) && itemMentionedIn(sentence, name) && CONSUMABLE_USE.test(sentence));
+      }).map((item) => item.name);
+    }
+    if (addItem) {
+      applyItem(char.items, addItem, 1);
+      forgetSpent(thread, addItem);
+    }
     if (removeItem) applyItem(char.items, removeItem, -1);
+    for (const inferredUse of inferredUses) applyItem(char.items, inferredUse, -1);
     if (self.gold !== undefined) {
       const goldDelta = clamp(self.gold, -25, 25, 0);
       const mayGain = goldDelta < 0 || (!failed && options.moneyMentioned === true);
@@ -1101,6 +1413,9 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     }
 
     const afterItems = new Map(char.items.map((item) => [item.name, int(item.qty, 0)]));
+    for (const [name, beforeQty] of beforeItems) {
+      if (beforeQty > 0 && int(afterItems.get(name), 0) <= 0) rememberSpent(thread, name);
+    }
     const itemNames = [...new Set([...beforeItems.keys(), ...afterItems.keys()])];
     for (const name of itemNames) {
       const delta = int(afterItems.get(name), 0) - int(beforeItems.get(name), 0);
@@ -1330,7 +1645,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
 
     if (!push && success !== false && (kind === 'check' || kind === 'cast')) {
       const roll = R.check(world, char, {
-        skill: pickSkill(world, judgment.skill, turn?.text),
+        skill: skillForJudgment(world, judgment.skill, turn?.text),
         dc: judgment.dc,
         level: judgment.level,
         adv: judgment.adv,
@@ -1405,9 +1720,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     };
   }
 
-  function applyQuestOutcome(thread, turn, rawQuest, { action, rolls }) {
+  function applyQuestOutcome(thread, turn, rawQuest, { action, rolls, proofNarrative = '' }) {
     const quest = thread.state?.quest;
-    if (!quest || !rawQuest || typeof rawQuest !== 'object' || quest.status === 'done') return;
+    if (!quest || quest.status === 'done') return;
+    if (action && quest.status === 'open') quest.stageActs = int(quest.stageActs, 0) + 1;
+    if (!rawQuest || typeof rawQuest !== 'object') return;
     if (typeof rawQuest.declined === 'boolean') {
       const nextStatus = rawQuest.declined ? 'declined' : 'open';
       if (quest.status !== nextStatus) {
@@ -1417,16 +1734,19 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     }
     const actor = thread.characters.find((c) => c.id === turn.characterId);
     const ownRolls = (Array.isArray(rolls) ? rolls : []).filter((roll) => (!actor || roll.actor === actor.name) && roll.kind !== 'san' && !roll.sideEffect);
-    if (rawQuest.raise === true && !quest.raised && ownRolls.some((roll) => roll.success === true)) {
+    if (rawQuest.raise === true && !quest.raised && ownRolls.some((roll) => roll.success === true) && mentionsReward(turn.text, worldFor(thread).currency)) {
       quest.reward = Math.floor(int(quest.reward, 0) * 1.5);
       quest.raised = true;
       addNotice(turn, 'gain', `委託報酬提高為 ${quest.reward} ${worldFor(thread).currency}。`);
     }
     if (!action || rawQuest.stageDone !== true || quest.status !== 'open') return;
     if (ownRolls.some((roll) => roll.success === false)) return;
+    if (int(quest.stageActs, 0) < 2) return;
+    if (!proofMatches(rawQuest.proof, proofNarrative || turn.narrative)) return;
     const index = Math.min(Math.max(int(quest.stage, 0), 0), quest.stages.length - 1);
     const finalStage = index >= quest.stages.length - 1;
     if (finalStage && liveFoes(thread.state.combat).length) return;
+    quest.stageActs = 0;
     if (!finalStage) {
       quest.stage = index + 1;
       addNotice(turn, 'event', `委託推進：現在要${quest.stages[quest.stage].goal}。`);
@@ -1454,9 +1774,25 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     }
     const quest = thread.state?.quest;
     const truth = Array.isArray(quest?.truth) ? quest.truth.filter((x) => text(x)) : [];
-    if (truth.length) narrative += `\n事情的真相：${truth.join('')}`;
+    if (truth.length) narrative += `\n事情的真相：${punctuatedTruth(truth)}`;
     turn.narrative = R.cleanPunctuation(narrative);
     turn.status = 'done';
+  }
+
+  function failureStreakClue(thread, char, result) {
+    const quest = thread.state?.quest;
+    if (!char || result?.success !== false || !quest || quest.status !== 'open' || !Array.isArray(quest.stages)) return '';
+    const own = (thread.turns || [])
+      .filter((turn) => turn.type === 'action' && turn.status === 'done' && turn.characterId === char.id)
+      .slice(-2);
+    if (own.length < 2) return '';
+    const hasFailure = (turn) => (turn.rolls || []).some((roll) => roll?.actor === char.name && roll.success === false && roll.kind !== 'san' && !roll.sideEffect);
+    if (!own.every(hasFailure)) return '';
+    const index = Math.min(Math.max(int(quest.stage, 0), 0), quest.stages.length - 1);
+    const clues = (quest.stages[index]?.clues || []).map((x) => text(x, 120)).filter(Boolean);
+    if (!clues.length) return '';
+    const recent = (thread.turns || []).filter((turn) => turn.status === 'done' && turn.narrative).slice(-6).map((turn) => turn.narrative).join('\n');
+    return clues.find((clue) => !recent.includes(clue)) || clues[0];
   }
 
   async function processWorldTurn(thread, turn, player) {
@@ -1466,7 +1802,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const verdict = normalizeVerdict(out.data);
     const normalized = normalizeNarrativeResult(out.data);
     turn.verdict = verdict;
-    let narrativeText = removeRepeatedSentences(thread, normalized.narrative);
+    let narrativeText = fixUnclosedQuotes(normalized.narrative, [...(thread.characters || []).map((c) => c.name), ...(thread.state?.npcs || []).map((npc) => npc.name)]);
+    narrativeText = removeRepeatedSentences(thread, narrativeText);
     const introduced = verdict.result !== 'reject' ? applyWorldUpdates(thread, normalized.updates, { next: out.data?.next }) : [];
     if (verdict.result !== 'reject') narrativeText = introduceNewNpcs(narrativeText, introduced);
     turn.narrative = R.cleanPunctuation(narrativeText);
@@ -1477,6 +1814,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
 
   async function processActionTurn(thread, turn, player, input) {
     const char = thread.characters.find((c) => c.id === turn.characterId);
+    const spentBefore = spentMentionedFor(thread, char, turn.text);
     const lastStand = lastStandFor(thread, char);
     if (!char || (char.status !== 'alive' && !lastStand)) throw new Error('character unavailable');
     if (!lastStand) combatGate(thread, char); // 排隊期間先攻可能已輪到隊友
@@ -1497,11 +1835,12 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const narrativeOut = await gm.narrateAction({
       world: worldFor(thread), thread, character: char,
       input: { type: 'action', text: turn.text },
-      results: { rolls: result.rolls, success: result.success, reason: judgmentOut.data.reason || '', stakes: result.judgment.stakes || '', combat: result.combat, defeatedFoes: result.defeatedFoes, downedCharacters: result.downedCharacters, pushFailed: result.pushFailed, pushDamage: result.pushDamage, lastStand: result.lastStand },
+      results: { rolls: result.rolls, success: result.success, reason: judgmentOut.data.reason || '', stakes: result.judgment.stakes || '', combat: result.combat, defeatedFoes: result.defeatedFoes, downedCharacters: result.downedCharacters, pushFailed: result.pushFailed, pushDamage: result.pushDamage, lastStand: result.lastStand, clueHint: failureStreakClue(thread, char, result) },
     });
     turn.engine = narrativeOut.engine;
     const normalized = normalizeNarrativeResult(narrativeOut.data);
-    let narrativeText = pruneAttackContradictions(removeRepeatedSentences(thread, normalized.narrative), result.rolls.filter((roll) => roll?.kind === 'attack'));
+    let narrativeText = fixUnclosedQuotes(normalized.narrative, [...(thread.characters || []).map((c) => c.name), ...(thread.state?.npcs || []).map((npc) => npc.name)]);
+    narrativeText = pruneAttackContradictions(removeRepeatedSentences(thread, narrativeText), result.rolls.filter((roll) => roll?.kind === 'attack'));
     const lead = attackLead(result.rolls);
     if (lead) narrativeText = removeNumericDamageSentences(narrativeText);
     if (lead) narrativeText = lead + narrativeText;
@@ -1509,6 +1848,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     if (missed && !narrativeText.includes(missed)) narrativeText = missed + narrativeText;
     const causeRoll = result.rolls.find((roll) => roll.actor === char.name && roll.kind !== 'san' && !roll.sideEffect);
     const hpCause = result.judgment.stakes || `${causeRoll?.label || '判定'}失敗`;
+    const proofNarrative = narrativeText;
     const introduced = applyWorldUpdates(thread, normalized.updates, { next: narrativeOut.data?.next });
     narrativeText = introduceNewNpcs(narrativeText, introduced);
     turn.narrative = R.cleanPunctuation(narrativeText);
@@ -1516,8 +1856,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       ignoreHp: lastStand || result.combatTouched || result.rolls.some((roll) => roll?.kind === 'attack'),
       hpCause,
       moneyMentioned: mentionsMoney([narrativeText, turn.text], worldFor(thread).currency),
+      narrative: narrativeText,
+      playerText: turn.text,
+      spentItems: spentBefore,
     });
-    applyQuestOutcome(thread, turn, normalized.quest, { action: true, rolls: result.rolls });
+    applyQuestOutcome(thread, turn, normalized.quest, { action: true, rolls: result.rolls, proofNarrative });
     turn.status = 'done';
     recordRoundMemory(thread, turn, narrativeOut.data);
   }
@@ -1859,6 +2202,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       if (int(char.gold, 0) < int(item.price, 0)) throwErr('no_gold', '身上的錢不夠。', 409);
       char.gold -= int(item.price, 0);
       applyItem(char.items, item.name, 1, item.fx);
+      forgetSpent(thread, item.name);
       applyBoughtEffect(char, item);
       narrative = `${char.name}買下了${item.name}。`;
       notices.push({ kind: 'gain', text: `${char.name}付出 ${item.price} ${world.currency}。` });
@@ -1888,7 +2232,10 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       else if (fx === 'calm' && char.san !== null) char.san = Math.min(int(char.maxSan, 0), int(char.san, 0) + rollDie(4));
       else if (fx === 'slot' && char.slots?.max > 0) char.slots.now = Math.min(char.slots.max, int(char.slots.now, 0) + 1);
       else if (fx === 'hit' || fx === 'ac') throwErr('bad_item', '這件物品的強化已經生效，不需要使用。', 409);
-      if (['heal', 'cure', 'calm', 'slot'].includes(fx)) applyItem(char.items, owned.name, -1);
+      if (['heal', 'cure', 'calm', 'slot'].includes(fx)) {
+        applyItem(char.items, owned.name, -1);
+        if (!char.items.some((item) => item.name === owned.name && int(item.qty, 0) > 0)) rememberSpent(thread, owned.name);
+      }
       narrative = `${char.name}使用了${owned.name}。`;
 
       const changes = [];

@@ -19,7 +19,7 @@ test('不認得的技能不會漏出代號', () => {
   assert.equal(pickSkill(WORLDS.dnd, 'none', '放輕腳步偷偷爬上塔頂'), 'stealth');
 });
 test('委託期限不可用已經響過的鐘聲', () => {
-  const ok = { truth: ['真'.repeat(50), '相'.repeat(50)], problem: '昨夜鐘敲十三下後，客人全不見了。'.repeat(5), giver: '艾菈', goal: '找回客人', deadline: '天亮前', consequence: '客人回不來', endings: '成敗各有結果', stages: [1, 2].map((n) => ({ goal: `段${n}`, done: '完成', clues: ['甲', '乙', '丙'] })), npcs: [{ name: '甲某' }, { name: '乙某' }], starts: ['問艾菈', '看壁爐'] };
+  const ok = { truth: [`${'真'.repeat(40)}，${'實'.repeat(9)}。`, `${'相'.repeat(40)}，${'情'.repeat(9)}。`], problem: '昨夜鐘敲十三下後，客人全不見了。'.repeat(5), giver: '艾菈', goal: '找回客人', deadline: '天亮前', consequence: '客人回不來', endings: '成敗各有結果', stages: [1, 2].map((n) => ({ goal: `段${n}`, done: '完成', clues: ['甲', '乙', '丙'] })), npcs: [{ name: '甲某' }, { name: '乙某' }], starts: ['問艾菈', '看壁爐'] };
   assert.notEqual(validateQuestData(ok), 'deadline');
   for (const deadline of ['第十四下鐘聲', '第十四下鐘聲響起前', '鐘聲停止之前', '第十四下響起前']) assert.equal(validateQuestData({ ...ok, deadline }), 'deadline', deadline);
   for (const deadline of ['三十分鐘內', '兩個鐘頭前後', '渡船開走前']) assert.notEqual(validateQuestData({ ...ok, deadline }), 'deadline', deadline);

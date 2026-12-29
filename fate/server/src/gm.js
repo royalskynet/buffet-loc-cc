@@ -107,7 +107,7 @@ export function hiddenQuestNames(data) {
   const giver = qtext(data?.giver);
   const names = [];
   for (const npc of Array.isArray(data?.npcs) ? data.npcs : []) {
-    const name = qtext(npc?.name);
+    const name = qtext(npc?.name).split(/[，,、（(：:]/)[0].trim();
     if (name && !names.includes(name)) names.push(name);
   }
   return names.filter((name) => truth.includes(name) && !problem.includes(name) && !giver.includes(name));
@@ -116,6 +116,7 @@ export function hiddenQuestNames(data) {
 export function validateQuestData(data) {
   const truth = Array.isArray(data?.truth) ? data.truth.map(qtext).filter(Boolean) : [];
   if (truth.length < 2 || truth.join('').replace(/\s/g, '').length < 80) return 'truth';
+  if (truth.some((line) => line.split(/\p{P}/u).some((part) => Array.from(part.replace(/\s/g, '')).length >= 45))) return 'truth';
   if (qlen(data?.problem) < 50) return 'problem';
   for (const key of ['giver', 'goal', 'deadline', 'consequence', 'endings']) if (!qtext(data?.[key])) return key;
   // 開場的鐘聲早就響過，拿它當期限會前後矛盾。
@@ -273,7 +274,7 @@ const SYSTEM_BASE = `你是命運接龍的遊戲主持人（GM）。你負責寫
 const QUEST_SYSTEM = `你是跑團的劇本設計師，只用台灣繁體中文，只輸出一個 JSON 物件。
 依玩家給的世界設定，設計一份短篇委託：有人帶著具體的困擾來求助。先想好真相，再倒推線索。
 類型依指定：陰謀調查＝有人在幕後；戰鬥＝要正面擋下威脅，沒有幕後；解謎＝機關或謎題，謎底要寫明確；沒有陰謀＝看似可疑，其實是意外或誤會。
-規則：人事物都要出自這個世界，不可套用別的世界；真相必須解釋既有開場裡的怪事；每條線索都是玩家看得到或問得到的具體事實，而且指向真相；真相要能解釋求助裡的每個怪事；不可留下答案不明的地方。
+規則：人事物都要出自這個世界，不可套用別的世界；真相必須解釋既有開場裡的怪事；每條線索都是玩家看得到或問得到的具體事實，而且指向真相；truth 要依序講清楚誰、做了什麼、為什麼，並解釋每一件怪事；problem 裡是誰出事要說清楚；starts 只能提開場或求助裡出現過的人事物；truth 裡的關鍵人物都要列進 npcs；不可留下答案不明的地方。
 輸出前逐項核對，有矛盾就改掉：problem、goal、deadline、consequence 說的是同一件事；已經發生的事不可再當期限（鐘已經響過，就不可寫「鐘響之前」）；problem 要照先後說清楚「發生什麼事→所以有什麼危險→求你們做什麼」，不可混進和求助無關的怪事；goal 做到了，consequence 就不會發生。
 "goal"、"consequence"、"starts"、npc 的 "note"、第一段的 "goal" 都不得洩漏幕後是誰或謎底。
 欄位：
@@ -290,6 +291,31 @@ const QUEST_SYSTEM = `你是跑團的劇本設計師，只用台灣繁體中文�
 "endings" 一句話：成功與失敗各會怎樣。`;
 
 const QUEST_RULES = `委託規則：線索必須指向真相，不另編幕後黑手或改寫真相；不直接說破，讓玩家自己查到；每回合的故事與 next 至少一項和目前這段有關；玩家卡住就給一條還沒出現過的線索；玩家可以拒絕委託，被拒絕後讓後果慢慢發生。`;
+
+// 玩家行動的中文相鄰雙字組至少要有一些進故事，否則模型多半自顧自寫。
+export function ignoresAction(text, narrative) {
+  const grams = [];
+  let run = [];
+  const flush = () => {
+    for (let i = 0; i + 1 < run.length; i++) grams.push(run[i] + run[i + 1]);
+    run = [];
+  };
+  for (const ch of Array.from(String(text || ''))) {
+    if (/[\u3400-\u9fff]/u.test(ch)) run.push(ch);
+    else flush();
+  }
+  flush();
+  if (grams.length < 8) return false;
+  const story = toTW(String(narrative || ''));
+  return !grams.some((gram) => story.includes(gram));
+}
+
+// 連續小寫英文多半是程式欄位或模型殘字；玩家與世界本來用過的字不算。
+export function strayEnglish(narrative, allowed = []) {
+  const words = String(narrative || '').match(/[a-z]{3,}/g) || [];
+  const ok = (Array.isArray(allowed) ? allowed : [allowed]).map((x) => String(x || ''));
+  return words.some((word) => !ok.some((source) => source.includes(word)));
+}
 
 // 整段照抄最近某一回合：去掉標點後，超過六成的相鄰三字組合都出現在那一回合。
 export function isRepeatedNarrative(thread, narrative) {
@@ -350,6 +376,22 @@ function questStageInstruction(thread) {
 逐條核對：這回合的故事已經做到完成條件，stageDone 必須填 true；還沒做到就填 false，也不可寫成已經做到。`;
 }
 
+function itemNameMentioned(textValue, name) {
+  const source = toTW(String(textValue || ''));
+  const item = toTW(String(name || ''));
+  if (!source || !item) return false;
+  if (source.includes(item)) return true;
+  const chars = Array.from(item);
+  return chars.slice(1).some((_, i) => source.includes(chars.slice(i, i + 2).join('')));
+}
+
+function spentMentioned(thread, character, input) {
+  const owned = new Set((character?.items || []).map((item) => String(item?.name || item || '')));
+  return (Array.isArray(thread?.state?.spent) ? thread.state.spent : [])
+    .filter((name) => name && !owned.has(name) && itemNameMentioned(input?.text, name))
+    .slice(0, 4);
+}
+
 function contextPayload({ world, thread, character, input, results }) {
   return {
     世界: {
@@ -365,6 +407,7 @@ function contextPayload({ world, thread, character, input, results }) {
     當前角色: character ? characterSummary(character) : null,
     既成判定結果: results || null,
     技能表: (world.skills || []).map((x) => `${x.key}（${x.name}）`),
+    ...(spentMentioned(thread, character, input).length ? { 已用完的物品: spentMentioned(thread, character, input) } : {}),
     ...(questContext(thread) ? { 委託: questContext(thread) } : {}),
   };
 }
@@ -374,15 +417,15 @@ function outputContract(kind) {
     return '輸出 JSON：{"baseClass":"英文職業或職業名","attrOrder":["str"],"attrs":{"str":15},"skills":["skill_key"]或{"skill_key":30},"gear":["物品"],"features":["特性"],"weapon":{"name":"武器","bonus":2,"damage":"1d8+2"}}。只給建議，伺服器會校正。';
   }
   if (kind === 'judge') {
-    return '輸出 JSON：{"kind":"free|check|attack|cast|save","strike":true或false,"risky":true或false,"skill":"技能key","dc":5到25,"level":"regular|hard|extreme","attr":"屬性key","adv":"none|adv|dis","target":"目標","reason":"一句判定理由","stakes":"失敗會怎樣，30字內","horror":"none|minor|major","enemies":[{"name":"敵人","hp":4到40,"ac":8到18,"dex":20到90,"attack":{"name":"攻擊","bonus":0到7,"damage":"2d4+2"}}]}。只有結果不確定而且失敗會有後果才擲骰，否則用 free。risky 說明失敗會不會有代價：救人、追逐、潛入、談判換取東西、擋下威脅、搶時間都是 true，例如「談條件：放我們過河，我就幫你」「舉火把擋住霧影」；純問話、查看、走動、閒聊是 false。risky 是 true 時 kind 不可填 free。難度表：5 很容易、10 容易、15 中等、20 困難、25 極難。stakes 寫失敗後最具體的直接後果；coc 中角色這次親眼面對恐怖就要填 horror：屍體或血腥場面填 minor，怪物、活屍、不該存在的巨大生物填 major；日常調查與談話填 none。horror 和要不要擲骰無關，kind 是 free 也要填。strike 是「玩家這次有沒有親自動手傷害在場的敵人」：真的出手才是 true；威脅、假裝、觀察、閃躲、阻止別人、發問、破壞物件都是 false。沒有敵人時 enemies 給空陣列。戰鬥中動手傷敵就用 attack，不可用潛行或觀察代替；單純問話或查看、沒有風險時用 free。';
+    return '輸出 JSON：{"kind":"free|check|attack|cast|save","strike":true或false,"risky":true或false,"skill":"技能key","dc":5到25,"level":"regular|hard|extreme","attr":"屬性key","adv":"none|adv|dis","target":"目標","reason":"一句判定理由","stakes":"失敗會怎樣，30字內","horror":"none|minor|major","enemies":[{"name":"敵人","hp":4到40,"ac":8到18,"dex":20到90,"attack":{"name":"攻擊","bonus":0到7,"damage":"2d4+2"}}]}。只有結果不確定而且失敗會有後果才擲骰，否則用 free。risky 說明失敗會不會有代價：救人、追逐、潛入、談判換取東西、擋下威脅、搶時間都是 true，例如「談條件：放我們過河，我就幫你」「舉火把擋住霧影」；純問話、查看、走動、閒聊是 false。risky 是 true 時 kind 不可填 free。難度表：5 很容易、10 容易、15 中等、20 困難、25 極難。stakes 寫失敗後最具體的直接後果；coc 中角色這次親眼面對恐怖就要填 horror：屍體或血腥場面填 minor，怪物、活屍、不該存在的巨大生物填 major；日常調查與談話填 none。horror 和要不要擲骰無關，kind 是 free 也要填。strike 是「玩家這次有沒有親自動手傷害在場的敵人」：真的出手才是 true；威脅、假裝、觀察、閃躲、阻止別人、發問、破壞物件都是 false。沒有敵人時 enemies 給空陣列。戰鬥中動手傷敵就用 attack，不可用潛行或觀察代替；單純問話或查看、沒有風險時用 free。skill 要對應玩家親手做的動作：打針、包紮、救治用醫療類，不用聆聽或偵查。';
   }
   if (kind === 'world') {
-    return '輸出 JSON：{"verdict":"accept|partial|twist|reject","reason":"對玩家說的一句話，30字內，不提規則或系統","narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"quest":{"stageDone":true或false,"raise":true或false,"declined":true或false},"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註","place":"他現在在哪裡，15字內","who":"他公開的身分，12字內"}],"scene":[{"thing":"物品或地點的名字","state":"現在的狀態"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}]}}。updates 不得包含角色數值、物品或角色陣營。';
+    return '輸出 JSON：{"verdict":"accept|partial|twist|reject","reason":"對玩家說的一句話，30字內，不提規則或系統","narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"quest":{"stageDone":true或false,"proof":"stageDone 為 true 時，照抄故事裡證明做到完成條件的那一句","raise":true或false,"declined":true或false},"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註","place":"他現在在哪裡，15字內","who":"他公開的身分，12字內"}],"scene":[{"thing":"物品或地點的名字","state":"現在的狀態"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}]}}。updates 不得包含角色數值、物品或角色陣營。';
   }
   if (kind === 'ending') {
     return '輸出 JSON：{"narrative":"200到500字收尾故事"}。只寫故事收場，不要下一步、更新或額外欄位。';
   }
-  return '輸出 JSON：{"narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"quest":{"stageDone":true或false,"raise":true或false,"declined":true或false},"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註","place":"他現在在哪裡，15字內","who":"他公開的身分，12字內"}],"scene":[{"thing":"物品或地點的名字","state":"現在的狀態"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}],"self":{"hp":-8到0,"removeItem":"物品名","gold":-25到25,"conditionsAdd":["狀態"],"conditionsRemove":["狀態"],"inspiration":1,"align":{"law":-1到1,"moral":-1到1,"reason":"原因"}}}}。self 只能影響當前角色，且必須符合既成判定；得到東西時可加 "addItem":"20字內的具體物品"，沒有得到東西就省略該欄。';
+  return '輸出 JSON：{"narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"quest":{"stageDone":true或false,"proof":"stageDone 為 true 時，照抄故事裡證明做到完成條件的那一句","raise":true或false,"declined":true或false},"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註","place":"他現在在哪裡，15字內","who":"他公開的身分，12字內"}],"scene":[{"thing":"物品或地點的名字","state":"現在的狀態"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}],"self":{"hp":-8到0,"removeItem":"物品名","gold":-25到25,"conditionsAdd":["狀態"],"conditionsRemove":["狀態"],"inspiration":1,"align":{"law":-1到1,"moral":-1到1,"reason":"原因"}}}}。self 只能影響當前角色，且必須符合既成判定；得到東西時可加 "addItem":"20字內的具體物品"，沒有得到東西就省略該欄。';
 }
 
 function prompt(kind, payload, extra = '') {
@@ -401,7 +444,8 @@ export function failLead(results) {
   if (results?.success !== false || results?.lastStand) return '';
   const roll = (results.rolls || []).find((x) => x.success === false && ['check', 'save'].includes(x.kind) && !x.sideEffect);
   if (!roll) return '';
-  const cost = String(results.stakes || '').trim()
+  const rawStakes = String(results.stakes || '').trim();
+  const cost = /成功/.test(rawStakes) ? '' : rawStakes
     .replace(/^(?:若|如果|一旦)?(?:判定)?失敗(?:了|時|的話)?(?:則|就|會)?[，,：:]?/, '')
     .split(/或(?!許)|[。；;]/)[0].replace(/^(?:可能)?會?/, '').replace(/[，、\s]+$/, '');
   const real = cost.length >= 4 && !/^(?:無|沒有|none)/i.test(cost);
@@ -423,7 +467,7 @@ export function factLines(results, state) {
       : `${results.lastStand.actor}行動開始時正倒在地上，這次沒有撐過來。`);
   }
   if (results?.pushFailed) lines.push('這次是推骰失敗，必須寫出比原本失敗更嚴重的後果。');
-  if (results?.success === false && results?.stakes) lines.push(`判定失敗的直接後果是：${results.stakes}。`);
+  if (results?.success === false && results?.stakes && !/成功/.test(String(results.stakes))) lines.push(`判定失敗的直接後果是：${results.stakes}。`);
   const fallen = new Set();
   for (const f of state?.combat?.foes || []) {
     lines.push(f.hp > 0 ? `${f.name}還活著，仍在戰鬥，不可寫成倒下或死亡。` : `${f.name}已被打倒。`);
@@ -458,7 +502,7 @@ function endingOutcome(quest) {
   return `委託沒有完成：「${quest.goal}」沒有達成。${quest.consequence ? `後果已經發生：${quest.consequence}。` : ''}只寫失敗的結局，不可寫成問題解決了。`;
 }
 
-export function makeGM({ fetch, now }) {
+export function makeGM({ fetch, now, contradictsAttack } = {}) {
   const pool = makeFreePoolAdapter({ fetch, now });
   const call = async (kind, payload, validate, extra) => {
     const p = prompt(kind, payload, extra);
@@ -501,27 +545,40 @@ export function makeGM({ fetch, now }) {
       const facts = factLines(results, thread.state);
       const extras = [];
       if (facts.length) extras.push(`以下是已發生的事實，故事必須完全符合：\n${facts.map((x) => `- ${x}`).join('\n')}`);
+      for (const name of spentMentioned(thread, character, input)) {
+        extras.push(`「${name}」已經用完，撿不回也不能再用；他這次沒有用到它，要改用別的辦法。`);
+      }
       const lead = failLead(results);
       if (lead) extras.push(`故事的第一句已經寫好：「${lead}」narrative 從下一句開始寫，不要重複這句。接著寫他怎麼失手、這個後果如何真的發生；他原本想做到的事這回合沒有做到，結尾也不可寫成做到了。`);
       if (isQuestionText(input?.text)) extras.push('玩家提問：被問的對象要用對白正面回應；判定成功或 free 要給出具體答案，判定失敗則說明為何答不了並留一條線索。');
+      if (results?.clueHint) extras.push(`這次仍然失敗，但現場必須另外出現這條線索：${results.clueHint}。把它寫成玩家可看見、聽見或問到的具體事實，不要直接說破真相。`);
       const stageInstruction = questStageInstruction(thread);
       if (stageInstruction) extras.push(stageInstruction);
-      let copied = false;
-      let repeats = 0;
+      const allowed = [
+        input?.text,
+        world?.name, world?.tone, world?.pitch, world?.opening, thread?.custom?.name, thread?.custom?.tone, thread?.custom?.lore, thread?.custom?.opening,
+        ...(thread?.characters || []).flatMap((c) => [c?.name, c?.job, c?.race, c?.background, ...(c?.items || []).map((item) => item?.name || item)]),
+        ...(thread?.state?.npcs || []).map((npc) => npc?.name),
+      ].filter(Boolean);
+      const attackRolls = (results?.rolls || []).filter((roll) => roll?.kind === 'attack');
+      const problemsFor = (narrative) => {
+        const problems = [];
+        if (isRepeatedNarrative(thread, narrative)) problems.push('上一次的答案照抄了前面回合的故事');
+        if (ignoresAction(input?.text, narrative)) problems.push('故事沒有寫到玩家這次的行動');
+        if (strayEnglish(narrative, allowed)) problems.push('故事夾雜玩家沒用過的英文或程式字眼');
+        if (typeof contradictsAttack === 'function' && contradictsAttack(narrative, attackRolls)) problems.push('故事把攻擊結果寫反');
+        return problems;
+      };
       const ask = () => call('narrative', contextPayload({ world, thread, character, input, results }), (x) => {
         if (typeof x.narrative !== 'string' || !x.narrative.trim()) return 'missing narrative';
-        // 重問那次不再退件：寧可收下，也不讓整回合作廢。
-        if (!copied && isRepeatedNarrative(thread, x.narrative)) { repeats += 1; return 'repeated narrative'; }
         return null;
       }, extras.join('\n'));
-      try {
-        return await ask();
-      } catch (e) {
-        if (!repeats) throw e;
-        copied = true;
-        extras.push('上一次的答案照抄了前面回合的故事，已退回。這次只寫「玩家輸入」這個行動之後發生的新事，不要重述前面的場景。');
-        return ask();
-      }
+      const first = await ask();
+      const firstText = toTW(String(first?.data?.narrative || ''));
+      const problems = problemsFor(firstText);
+      if (!problems.length) return first;
+      extras.push(`${problems.join('；')}，已退回。這次只寫「玩家輸入」這個行動之後發生的新事，故事要寫到玩家實際做的事，並完全符合骰子結果；不要重述前面的場景，也不要夾英文或程式字眼。`);
+      return ask();
     },
     async writeEnding({ world, thread }) {
       const quest = thread.state?.quest || null;
@@ -541,7 +598,7 @@ export function makeGM({ fetch, now }) {
         if (typeof x.narrative !== 'string' || !x.narrative.trim()) return 'missing narrative';
         return endingProblem(toTW(x.narrative.trim()), quest);
       }, `這是結團收尾：帶入委託真相、結局走向、委託是否完成、前情與角色狀態；交代眾人與世界後來怎麼了，不開新懸念。
-這次沒有下一回合，不適用「停在需要玩家回應的局面」：從事情結束之後寫起，最後一句要收場。用角色名字稱呼角色，不用「你」。只用資料裡有的人物與事件，不寫任何數值或規則用語。
+這次沒有下一回合，不適用「停在需要玩家回應的局面」：從事情結束之後寫起，最後一句要收場。用角色名字稱呼角色，不用「你」。只用資料裡有的人物與事件，不可寫成真相無人知道，不可新增沒發生過的事件，不寫任何數值或規則用語。
 ${endingOutcome(quest)}`);
     },
     async worldTurn({ world, thread, input }) {
