@@ -642,6 +642,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   const runningTurns = new Set();
   const cache = new Map();
   const queues = new Map();
+  const queueEntries = new Map();
   const watchers = new Map();
   // 快速操作會錄下骰值；回合失敗還原後照原骰值重做，結果才會和玩家看到的一致。
   let recording = null;
@@ -841,6 +842,15 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     return (thread.characters || []).find((c) => c.playerId === playerId && c.status !== 'dead' && c.status !== 'insane') || null;
   }
 
+  function deathPendingFor(thread, playerId) {
+    return (thread.turns || []).some((turn) => {
+      if (turn.type !== 'action' || turn.playerId !== playerId) return false;
+      if (turn.status !== 'judging' && turn.status !== 'narrating') return false;
+      const char = (thread.characters || []).find((c) => c.id === turn.characterId);
+      return turn.input?.lastStand === true || char?.status === 'dead';
+    });
+  }
+
   function cleanNextItem(raw) {
     if (typeof raw !== 'string') return '';
     let cleaned = raw.replace(/\s+/g, ' ').trim();
@@ -913,8 +923,28 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     })).filter((entry) => entry.text).slice(-40);
   }
 
+  function ensureStateShape(state) {
+    const out = state && typeof state === 'object' && !Array.isArray(state) ? state : {};
+    for (const key of ['npcs', 'factions', 'hooks', 'log', 'next', 'scene', 'spent']) {
+      if (!Array.isArray(out[key])) out[key] = [];
+    }
+    if (typeof out.location !== 'string') out.location = '';
+    if (typeof out.time !== 'string') out.time = '';
+    if (!out.combat || typeof out.combat !== 'object' || Array.isArray(out.combat)) out.combat = null;
+    else {
+      if (!Array.isArray(out.combat.order)) out.combat.order = [];
+      if (!Array.isArray(out.combat.foes)) out.combat.foes = [];
+    }
+    if (!out.quest || typeof out.quest !== 'object' || Array.isArray(out.quest)) out.quest = null;
+    else {
+      if (!Array.isArray(out.quest.truth)) out.quest.truth = [];
+      if (!Array.isArray(out.quest.stages)) out.quest.stages = [];
+    }
+    return out;
+  }
+
   function ensureStoryState(thread) {
-    if (!thread.state || typeof thread.state !== 'object') thread.state = { location: '', time: '', npcs: [], factions: [], hooks: [], combat: null };
+    thread.state = ensureStateShape(thread.state);
     thread.state.log = cleanLog(thread.state.log);
     thread.state.next = completeNext(thread, thread.state.next, false);
     for (const char of thread.characters || []) {
@@ -1108,7 +1138,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   async function processQuestTurn(thread, turn, timing) {
     if (thread.state?.quest) throw new Error('quest already exists');
     const world = worldFor(thread);
-    const out = await gm.createQuest({ world, thread, kind: turn.questKind || drawQuestKind() });
+    const out = await gm.createQuest({ world, thread, kind: turn.questKind || drawQuestKind() }, timing);
     assertTurnActive(thread, turn);
     turn.engine = out.engine;
     const prepared = prepareQuest(thread, out.data, turn.questKind || QUEST_KINDS[0]);
@@ -2073,6 +2103,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const stepInfo = stepAdvanceInfo(thread, turn, result.rolls, input, { teamDefeated: result.teamDefeated });
     turn.rolls = result.rolls;
     turn.status = 'narrating';
+    assertTurnWithinDeadline(turn);
     persist(thread);
 
     const narrativeOut = await gm.narrateAction({
@@ -2125,7 +2156,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     if (undo?.turnId !== turn.id) return;
     delete thread.undo;
     thread.characters = undo.characters;
-    thread.state = undo.state;
+    thread.state = ensureStateShape(undo.state);
     thread.alignLog = undo.alignLog;
     for (const entry of undo.ops) {
       const char = thread.characters.find((c) => c.id === entry.characterId);
@@ -2168,12 +2199,22 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     persist(thread);
   }
 
+  function assertTurnWithinDeadline(turn) {
+    const startedAt = int(turn.startedAt, 0);
+    if (!startedAt || now() - startedAt < turnLimitMs) return;
+    const error = new Error('turn deadline exceeded');
+    error.turnTimeout = true;
+    throw error;
+  }
+
   function assertTurnActive(thread, turn) {
     const current = (thread.turns || []).find((x) => x.id === turn.id);
-    if (!deletedThreads.has(thread.id) && current && current.status !== 'done' && current.status !== 'failed') return;
-    const error = new Error('turn no longer active');
-    error.turnStopped = true;
-    throw error;
+    if (deletedThreads.has(thread.id) || !current || current.status === 'done' || current.status === 'failed') {
+      const error = new Error('turn no longer active');
+      error.turnStopped = true;
+      throw error;
+    }
+    assertTurnWithinDeadline(turn);
   }
 
   async function processTurn(threadId, turnId) {
@@ -2192,6 +2233,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       else if (turn.type === 'quest') await processQuestTurn(thread, turn, timing);
       else if (turn.type === 'ending') await processEndingTurn(thread, turn, timing);
       else await processActionTurn(thread, turn, player, input, timing);
+      assertTurnWithinDeadline(turn);
       delete thread.undo;
     } catch (e) {
       if (!e?.turnStopped) console.error('turn failed', turn.type, e?.message || e);
@@ -2207,16 +2249,40 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     persist(thread);
   }
 
+  function settleQueueEntry(entry) {
+    if (!entry || entry.settled) return;
+    entry.settled = true;
+    for (const resolve of entry.waiters) resolve();
+    entry.waiters.clear();
+  }
+
+  function waitForQueueEntry(entry) {
+    if (!entry || entry.settled) return Promise.resolve();
+    return new Promise((resolve) => entry.waiters.add(resolve));
+  }
+
+  function abandonQueueTurn(threadId, turnId) {
+    const entry = queueEntries.get(`${threadId}:${turnId}`);
+    if (!entry || entry.abandoned) return;
+    entry.abandoned = true;
+    settleQueueEntry(entry);
+    if (queues.get(threadId) === entry) queues.delete(threadId);
+  }
+
   function scheduleTurn(threadId, turnId) {
-    const previous = queues.get(threadId) || Promise.resolve();
-    const run = previous
-      .catch(() => {})
+    const previous = queues.get(threadId) || null;
+    const entry = { key: `${threadId}:${turnId}`, waiters: new Set(), settled: false, abandoned: false, promise: null };
+    queueEntries.set(entry.key, entry);
+    const run = waitForQueueEntry(previous)
       .then(() => new Promise((resolve) => setTimeout(resolve, 0)))
       .then(() => processTurn(threadId, turnId))
       .catch(() => {});
-    queues.set(threadId, run);
+    entry.promise = run;
+    queues.set(threadId, entry);
     run.finally(() => {
-      if (queues.get(threadId) === run) queues.delete(threadId);
+      settleQueueEntry(entry);
+      queueEntries.delete(entry.key);
+      if (queues.get(threadId) === entry) queues.delete(threadId);
     });
   }
 
@@ -2227,11 +2293,12 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       // 仍在記憶體佇列等待的回合還沒開始執行，不得用送出的時間誤判逾時。
       if (!runningTurns.has(`${thread.id}:${turn.id}`)) continue;
       const startedAt = int(turn.startedAt, 0);
-      if (startedAt && now() - startedAt > 300_000) {
+      if (startedAt && now() - startedAt >= turnLimitMs) {
         if (turn.type === 'quest') removeQuestTurn(thread, turn);
         else if (turn.type === 'ending') {
           if (!finishEndingFallback(thread, turn)) removeEndingTurn(thread, turn);
         } else failTurn(thread, turn);
+        abandonQueueTurn(thread.id, turn.id);
         changed = true;
       }
     }
@@ -2341,6 +2408,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   async function createCharacter(thread, body, player, iphash) {
     ensureWritable(thread);
     const lockKey = `${thread.id}:${player.id}`;
+    if (deathPendingFor(thread, player.id)) throwErr('death_pending', '角色的生死還沒有定案，等這回合結束再創新角色。', 409);
     if (activeCharacter(thread, player.id) || characterLocks.has(lockKey)) throwErr('has_character', '你已經有還在旅途中的角色。', 409);
     characterLocks.add(lockKey);
     try {
@@ -2724,7 +2792,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     },
     async idle() {
       for (;;) {
-        const pending = [...queues.values()];
+        const pending = [...queues.values()].filter((entry) => !entry.abandoned).map((entry) => entry.promise);
         if (!pending.length) return;
         await Promise.allSettled(pending);
       }

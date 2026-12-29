@@ -207,7 +207,7 @@ export function makeFreePoolAdapter({ fetch = globalThis.fetch, now = Date.now, 
     const hasCallBudget = callTotalMs !== null && callTotalMs !== undefined && Number.isFinite(Number(callTotalMs));
     const budgetMs = hasCallBudget ? Number(callTotalMs) : totalMs;
     const hasDeadline = deadlineAt !== null && deadlineAt !== undefined && Number.isFinite(Number(deadlineAt));
-    const deadline = hasDeadline ? Number(deadlineAt) : now() + budgetMs;
+    const deadline = hasDeadline ? Math.min(Number(deadlineAt), now() + budgetMs) : now() + budgetMs;
     const cancel = new AbortController();
     const failures = [];
     const messages = [

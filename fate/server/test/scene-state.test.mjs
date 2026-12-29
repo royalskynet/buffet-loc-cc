@@ -97,6 +97,23 @@ test('場景狀態會保存、轉繁體、同名取代、限量且只給模型',
   assert.equal((await f.last()).status, 'done');
 });
 
+test('舊團缺少狀態陣列時補空值，行動與 NPC 更新可完成', async () => {
+  const f = fixture();
+  await f.open();
+  await f.char();
+  f.edit((d) => {
+    for (const key of ['npcs', 'factions', 'hooks', 'log', 'next', 'scene', 'spent']) delete d.state[key];
+  });
+  f.set({ updates: { npcs: [{ name: '村民', attitude: 1 }] } });
+  const res = await f.turn('看看四周');
+  assert.equal(res.status, 200);
+  assert.equal((await f.last()).status, 'done');
+  const state = (await f.view()).state;
+  assert.ok(state.npcs.some((npc) => npc.name === '村民'));
+  assert.ok(Array.isArray(state.hooks));
+  assert.ok(Array.isArray(state.log));
+});
+
 test('新人物 who 只在第一次出現時補身分，world 也適用', async () => {
   const f = fixture();
   await f.open();

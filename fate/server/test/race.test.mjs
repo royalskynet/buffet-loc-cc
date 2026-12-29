@@ -6,7 +6,7 @@ import { createGame } from '../src/game.js';
 function setup() {
   const db = new DatabaseSync(':memory:');
   const sql = (q, ...p) => { const s = db.prepare(q); return s.columns().length ? s.all(...p) : (s.run(...p), []); };
-  const f = { t: 1_800_000_000_000, reply: {}, gate: null, fail: false, calls: 0 };
+  const f = { t: 1_800_000_000_000, reply: {}, gate: null, fail: false, calls: 0, sql };
   const fetch = async (_url, init) => {
     f.calls++;
     const reply = f.reply;
@@ -68,6 +68,51 @@ test('回合失敗不會抹掉期間加入的角色', async () => {
   const v = await f.view();
   assert.equal(v.turns.find((t) => t.text === '推門').status, 'failed');
   assert.ok(v.characters.some((c) => c.name === '白羽'));
+});
+
+test('生死未定的回合還原前，同玩家不能補創替身，其他玩家照常加入', async () => {
+  const f = setup(); await f.open();
+  const row = f.sql('SELECT id, data FROM threads')[0];
+  const data = JSON.parse(row.data);
+  Object.assign(data.characters[0], { status: 'down', hp: 0, death: { ok: 0, fail: 2 } });
+  f.sql('UPDATE threads SET data = ? WHERE id = ?', JSON.stringify(data), row.id);
+  f.boot();
+  f.rng = () => 0;
+  const go = gateNarration(f);
+  await toNarrating(f, f.a, '求救');
+  const mine = await f.char(f.a, '小明');
+  assert.equal(mine.status, 409);
+  assert.equal(mine.body.error.code, 'death_pending');
+  const b = await f.player('小美');
+  assert.equal((await f.char(b, '白羽')).status, 200);
+  f.fail = true;
+  go();
+  await f.game.idle();
+  const v = await f.view();
+  assert.equal(v.turns.find((t) => t.text === '求救').status, 'failed');
+  assert.equal(v.characters.some((c) => c.name === '小明'), false);
+  assert.ok(v.characters.some((c) => c.name === '白羽'));
+});
+
+test('看門狗到 150 秒截止就釋放排隊，不等卡住的模型回來', async () => {
+  const f = setup(); await f.open();
+  const b = await f.player('小美');
+  await f.char(b, '白羽');
+  const go = f.hold();
+  await f.act(f.a, '第一個人走走');
+  await tick();
+  f.gate = null; // 只卡住第一則敘事；後續排隊的模型可以正常完成。
+  await f.act(b, '第二個人走走');
+  f.t += 100_000;
+  const during = await f.view();
+  assert.equal(during.turns.find((t) => t.text === '第一個人走走').status, 'failed');
+  await f.game.idle();
+  const released = await f.view();
+  assert.equal(released.turns.find((t) => t.text === '第二個人走走').status, 'done');
+  go();
+  await f.game.idle();
+  const after = await f.view();
+  assert.equal(after.turns.find((t) => t.text === '第一個人走走').status, 'failed');
 });
 
 test('連送兩個行動不會搶走隊友的戰鬥回合', async () => {

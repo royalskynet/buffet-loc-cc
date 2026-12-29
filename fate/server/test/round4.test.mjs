@@ -114,6 +114,18 @@ test('任務要兩個行動且 proof 引用本回合故事才推進', async () =
   assert.ok(f.calls.some((body) => body.includes('proof')));
 });
 
+test('模型在 150 秒截止時回來，成功結果不寫回', async () => {
+  const f = await start();
+  const push = f.calls.push.bind(f.calls);
+  let n = 0;
+  f.calls.push = (...args) => {
+    if (++n === 2) f.tick(150_000);
+    return push(...args);
+  };
+  await f.act('看看四周');
+  assert.equal((await last(f)).status, 'failed');
+});
+
 test('加價要玩家這回合真的談報酬', async () => {
   const f = await start();
   f.set({ kind: 'check', dc: 5, quest: { raise: true } });
