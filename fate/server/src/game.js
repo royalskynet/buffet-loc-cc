@@ -132,17 +132,13 @@ function modelText(value, max = 0) {
   return text(raw, max);
 }
 
+// 備援：模型沒看出來時，只認字面上毫無疑問的攻擊。逐個短句看，拿不準就不算。
+const NOT_STRIKE = /[不別勿沒躲避閃擋等趁]|停止|住手|阻止|防止|防禦|防備|假裝|佯裝|裝作|威脅|觀察|打量|打聽|打開|看|聽|問|說服|勸|叫|拔出|模式|空檔|刺[探耳眼青激繡客鼻]|(砍|切|割)斷|(門|桌|椅|窗|牆|鎖|繩|箱|櫃|板|柱|石頭|玻璃|機器|控制[台檯]|道具)[^的]{0,2}$/;
+const STRIKE = /攻擊|襲擊|開槍|開火|射擊|射向|射殺|毆打|刺[下進向穿中他她牠它]|[刺砍劈斬捅揍砸踢踹][^，。]{0,8}[他她牠它]|(用|揮|舉|拿|掄)[^，。]{1,8}[刺砍劈斬捅揍砸打敲踢][^，。]{0,10}(他|她|牠|它|頭|臉|手|腳|腿|胸|背|肩|喉|膝)|[朝向對往][^，。]{1,10}(刺|砍|劈|斬|捅|揮拳|射)|揮[劍刀斧][砍劈斬刺向]|一[拳刀劍腳槍][^，。]{0,3}[揍打砍刺劈踢踹]/;
 export function isAttackText(value) {
-  const s = String(value || '').trim();
-  if (!s) return false;
-  if (/[?？]/.test(s)) return false;
-  if (/(刺探|打聽|打暗號|打量|打開|踢開|躲開|閃開|擋下|格擋|阻止|防止|不攻擊|別開槍|不要開槍|不准開槍|假裝|佯裝|裝作|說服|勸說|詢問|問)/.test(s)) return false;
-  if (/(砍|切|割)斷[^，。！？]{0,8}(繩|索|鏈|鎖|門|欄|網)/.test(s)) return false;
-  const attack = s.match(/(攻擊|襲擊|刺|砍|劈|斬|捅|開槍|開火|射擊|射向|射殺|揍|毆打|砸|敲|揮劍|揮刀|揮斧)/);
-  if (!attack) return false;
-  const after = s.slice(attack.index + attack[0].length, attack.index + attack[0].length + 20);
-  if (/(木桌|桌子|石桌|木椅|椅子|木門|大門|城門|門板|牆壁|牆面|窗戶|繩索|繩子|鎖鏈|鐵鏈|鏈條|木箱|箱子|櫃子|木桶|水桶|瓶子|罐子|柵欄|欄杆|石柱|柱子|石頭|路障|雕像|石像(?!鬼)|掩體|貨物|玻璃|控制檯|控制台|機器|家具|物件|道具|障礙物)/.test(after)) return false;
-  return true;
+  const s = String(value || '').trim().replace(/毫不|不留情|不停/g, '');
+  if (!s || /[?？]/.test(s)) return false;
+  return s.split(/[，。；！、,.;!\s]+/).some((part) => STRIKE.test(part) && !NOT_STRIKE.test(part));
 }
 
 export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt = '' }) {
@@ -754,7 +750,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const cleanEnemies = enemies.map((enemy) => isPlaceholderText(enemy.name) ? { ...enemy, name: '' } : enemy);
     if (cleanEnemies.length && !thread.state.combat) startCombatFor(thread, char, cleanEnemies, turn, notices);
 
-    const attackIntent = !!thread.state.combat && isAttackText(turn?.text);
+    const attackIntent = !!thread.state.combat && (judgment.strike === true || isAttackText(turn?.text));
     if (attackIntent && ['free', 'check', 'save'].includes(kind)) kind = 'attack';
 
     let success = null;

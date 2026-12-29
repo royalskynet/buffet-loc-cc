@@ -190,3 +190,22 @@ test('d100 結局回顧的成功方向是低於門檻', async () => {
   assert.ok(text.includes(`低於門檻 ${roll.dc - roll.used} 點`), text);
   assert.equal(text.includes('超過門檻'), false, text);
 });
+
+test('攻擊備援判斷：否定、名詞、閃避、物件都不算', () => {
+  for (const x of ['敲門', '敲了敲隔板', '聽見刺耳的聲音，摀住耳朵', '看他手臂上的刺青', '觀察他的攻擊模式', '等他攻擊時從側面溜走', '趁他開槍的空檔衝向出口', '避開他的攻擊', '我不想攻擊他', '停止攻擊並舉起雙手', '掏出手術刀威脅要刺他', '用身體擋住砍向隊友的刀', '拔出刺進肩膀的針', '舉盾防禦攻擊', '用刀割下布條包紮', '打他的電話', '用椅子砸窗戶']) assert.equal(isAttackText(x), false, x);
+  for (const x of ['用槍托敲他的頭', '我一刀刺進他義臂的接縫，讓他整條手臂報廢', '踢他的膝蓋', '用拳頭打他', '躲到桌子後面，朝他開槍', '用椅子砸他', '毫不猶豫砍他一刀', '打開保險，朝他開槍']) assert.equal(isAttackText(x), true, x);
+});
+
+test('字面抓不到時，以模型的 strike 為準；沒有戰鬥時不套用', async () => {
+  const f = fixture();
+  await f.open(); await f.char();
+  f.set({ kind: 'check', strike: true });
+  await f.turn('掐住傭兵的脖子不放');
+  assert.equal((await f.view()).turns.at(-1).rolls[0].kind, 'check');
+  f.set({ ...mercenary, kind: 'check', strike: true });
+  await f.turn('掐住傭兵的脖子不放');
+  const v = await f.view();
+  const mine = v.turns.at(-1).rolls.find((r) => r.actor === '鐵砧');
+  assert.equal(mine.kind, 'attack');
+  assert.equal(v.state.combat.foes[0].hp, 40 - mine.damage);
+});

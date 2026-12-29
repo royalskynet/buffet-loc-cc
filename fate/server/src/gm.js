@@ -266,7 +266,7 @@ function outputContract(kind) {
     return '輸出 JSON：{"baseClass":"英文職業或職業名","attrOrder":["str"],"attrs":{"str":15},"skills":["skill_key"]或{"skill_key":30},"gear":["物品"],"features":["特性"],"weapon":{"name":"武器","bonus":2,"damage":"1d8+2"}}。只給建議，伺服器會校正。';
   }
   if (kind === 'judge') {
-    return '輸出 JSON：{"kind":"free|check|attack|cast|save","skill":"技能key","dc":5到25,"level":"regular|hard|extreme","attr":"屬性key","adv":"none|adv|dis","target":"目標","reason":"一句判定理由","enemies":[{"name":"敵人","hp":4到40,"ac":8到18,"attack":{"name":"攻擊","bonus":0到7,"damage":"2d4+2"}}]}。沒有敵人時 enemies 給空陣列。戰鬥中動手傷敵就用 attack，不可用潛行或觀察代替；單純問話或查看、沒有風險時用 free。';
+    return '輸出 JSON：{"kind":"free|check|attack|cast|save","strike":true或false,"skill":"技能key","dc":5到25,"level":"regular|hard|extreme","attr":"屬性key","adv":"none|adv|dis","target":"目標","reason":"一句判定理由","enemies":[{"name":"敵人","hp":4到40,"ac":8到18,"attack":{"name":"攻擊","bonus":0到7,"damage":"2d4+2"}}]}。strike 是「玩家這次有沒有親自動手傷害在場的敵人」：真的出手才是 true；威脅、假裝、觀察、閃躲、阻止別人、發問、破壞物件都是 false。沒有敵人時 enemies 給空陣列。戰鬥中動手傷敵就用 attack，不可用潛行或觀察代替；單純問話或查看、沒有風險時用 free。';
   }
   if (kind === 'world') {
     return '輸出 JSON：{"verdict":"accept|partial|twist|reject","reason":"對玩家說的一句話，30字內，不提規則或系統","narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}]}}。updates 不得包含角色數值、物品或角色陣營。';
