@@ -434,7 +434,7 @@ function renderTurn(t) {
 function renderRoll(r) {
   const coc = r.die === 'd100';
   const dice = (r.dice || []).map((d) => `<span class="die${d === r.used && (r.dice || []).filter((x) => x === d).length === 1 ? '' : d === r.used ? '' : ' unused'}">${num(d)}</span>`).join('');
-  const parts = (r.parts || []).map((p) => `<li>${esc(p.name)} ${num(p.value) >= 0 ? '+' : ''}${num(p.value)}</li>`).join('');
+  const parts = (r.parts || []).map((p) => `<li>${esc(String(p.name ?? '').replace(/配點/g, '技能加值'))} ${num(p.value) >= 0 ? '+' : ''}${num(p.value)}</li>`).join('');
   const bonus = `${num(r.bonus) >= 0 ? '+' : ''}${num(r.bonus)}`;
   const total = num(r.total, num(r.used) + num(r.bonus));
   const sentence = coc
@@ -700,7 +700,9 @@ function helpOverlay() {
         <h2>兩種輸入</h2>
         <p>「角色行動」是你的角色實際做一件事，可能擲骰、扣血、拿經驗或進入戰鬥。「世界指令」是向 AI 主持人提議世界怎麼變，可能被接受、部分接受、意外成真或拒絕，不會直接改你的角色數值。</p>
         <h2>看懂骰子</h2>
-        <p>總和是骰面加上能力加值後的最後數字，用它和難度比高低。</p>
+        <p>一般世界（D&D 式）：擲一顆二十面骰，加上加值，總和達到難度就成功。數字越高越好。</p>
+        <p>克蘇魯世界（霧港來信）：擲百分骰，擲出的數字不超過技能值就成功。數字越低越好；只有戰鬥仍是越高越好。</p>
+        <p>白話說：SAN（理智值，遇到恐怖場面會下降）、1d4+1（擲一顆四面骰再加 1）、技能加值（角色受過訓練後加上的數字）。</p>
         <p>熟練代表角色受過這件事的訓練，所以這類骰子會多加一點。</p>
         <p>優勢是同一件事擲兩次，挑比較好的那次用；劣勢則挑比較差的。</p>
         <p>靈感就是重擲機會：失敗時可以自動再擲一次。</p>
@@ -721,7 +723,8 @@ function helpOverlay() {
 function characterModal() {
   if (!state.creating) return '';
   const w = currentWorld();
-  const races = (w?.races || []).map((r) => `<option value="${esc(r.name)}"${state.charForm.race === r.name ? ' selected' : ''}>${esc(r.name)}${r.trait ? `（${esc(r.trait)}）` : ''}</option>`).join('');
+  const races = (w?.races || []).map((r) => `<option value="${esc(r.name)}"${state.charForm.race === r.name ? ' selected' : ''}>${esc(r.name)}</option>`).join('');
+  const raceTrait = (w?.races || []).find((r) => r.name === state.charForm.race)?.trait || '';
   const archetypes = (w?.archetypes || []).map((a, i) => `<button type="button" class="archetype" data-action="archetype" data-index="${i}" data-testid="archetype"><strong>${esc(a.job)}</strong><small>${esc(a.background)}</small></button>`).join('');
   return `
     <div class="modal">
@@ -734,7 +737,7 @@ function characterModal() {
           <label>職業<input data-testid="char-job" data-char-field="job" value="${esc(state.charForm.job)}" maxlength="30" placeholder="例如：聖騎士"></label>
           <label>背景一句話<textarea data-testid="char-background" data-char-field="background" maxlength="120" placeholder="例如：失去教團後四處流浪">${esc(state.charForm.background)}</textarea></label>
           <div class="two-col">
-            <label>種族<select data-char-field="race"><option value="">由規則決定</option>${races}</select></label>
+            <label>種族<select data-char-field="race"><option value="">由規則決定</option>${races}</select>${raceTrait ? `<small class="race-trait" data-testid="race-trait">${esc(raceTrait)}</small>` : ''}</label>
             <label>守序／混亂<select data-char-field="law"><option value="1"${state.charForm.law === '1' ? ' selected' : ''}>守序</option><option value="0"${state.charForm.law === '0' ? ' selected' : ''}>中立</option><option value="-1"${state.charForm.law === '-1' ? ' selected' : ''}>混亂</option></select></label>
           </div>
           <label>善良／邪惡<select data-char-field="moral"><option value="1"${state.charForm.moral === '1' ? ' selected' : ''}>善良</option><option value="0"${state.charForm.moral === '0' ? ' selected' : ''}>中立</option><option value="-1"${state.charForm.moral === '-1' ? ' selected' : ''}>邪惡</option></select></label>
@@ -1005,8 +1008,6 @@ function handleAction(el, ev) {
     state.creating = true;
     state.panel = null;
     state.error = '';
-    const race = currentWorld()?.races?.[0]?.name || '';
-    if (!state.charForm.race) state.charForm.race = race;
     render();
   }
   else if (a === 'archetype') {
@@ -1115,7 +1116,10 @@ app.addEventListener('input', (ev) => {
 app.addEventListener('change', (ev) => {
   const t = ev.target;
   if (!(t instanceof HTMLSelectElement)) return;
-  if (t.dataset.charField) state.charForm[t.dataset.charField] = t.value;
+  if (t.dataset.charField) {
+    state.charForm[t.dataset.charField] = t.value;
+    if (t.dataset.charField === 'race') render();
+  }
 });
 
 window.addEventListener('hashchange', () => {
