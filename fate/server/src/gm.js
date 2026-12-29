@@ -118,6 +118,9 @@ export function validateQuestData(data) {
   if (truth.length < 2 || truth.join('').replace(/\s/g, '').length < 80) return 'truth';
   if (qlen(data?.problem) < 50) return 'problem';
   for (const key of ['giver', 'goal', 'deadline', 'consequence', 'endings']) if (!qtext(data?.[key])) return key;
+  // 開場的鐘聲早就響過，拿它當期限會前後矛盾。
+  if (/鐘聲|鐘響|第[^，。]{1,4}[下響]/.test(qtext(data.deadline))) return 'deadline';
+  if (['problem', 'goal'].some((key) => /(?:鐘聲?|第[^，。]{1,4}[下響])[^，。；]{0,8}前/.test(qtext(data[key]).replace(/鐘頭|分鐘|時鐘/g, '')))) return 'deadline';
   const stages = Array.isArray(data?.stages) ? data.stages : [];
   if (stages.length < 2 || stages.length > 3) return 'stages';
   for (const stage of stages) {
@@ -270,13 +273,14 @@ const QUEST_SYSTEM = `你是跑團的劇本設計師，只用台灣繁體中文�
 依玩家給的世界設定，設計一份短篇委託：有人帶著具體的困擾來求助。先想好真相，再倒推線索。
 類型依指定：陰謀調查＝有人在幕後；戰鬥＝要正面擋下威脅，沒有幕後；解謎＝機關或謎題，謎底要寫明確；沒有陰謀＝看似可疑，其實是意外或誤會。
 規則：人事物都要出自這個世界，不可套用別的世界；真相必須解釋既有開場裡的怪事；每條線索都是玩家看得到或問得到的具體事實，而且指向真相；真相要能解釋求助裡的每個怪事；不可留下答案不明的地方。
+輸出前逐項核對，有矛盾就改掉：problem、goal、deadline、consequence 說的是同一件事；已經發生的事不可再當期限（鐘已經響過，就不可寫「鐘響之前」）；problem 要照先後說清楚「發生什麼事→所以有什麼危險→求你們做什麼」，不可混進和求助無關的怪事；goal 做到了，consequence 就不會發生。
 "goal"、"consequence"、"starts"、npc 的 "note"、第一段的 "goal" 都不得洩漏幕後是誰或謎底。
 欄位：
 "truth" 三到四句的陣列：到底發生什麼事、誰做的或什麼造成的、為什麼。
 "giver" 求助者的名字與身分。
 "problem" 求助者親口說的話，60 到 120 字：發生什麼事、為什麼急、求你們做什麼。不要洩漏真相，不要提報酬。
 "goal" 要完成的事，20 字內。
-"deadline" 期限。
+"deadline" 期限：用時刻或還沒發生的事，例如「天亮前」「正午前」「渡船開走前」；不可用鐘聲或第幾下鐘響當期限。
 "consequence" 沒人處理會怎樣，40 字內。
 "location" 開場地點。
 "npcs" 三個物件的陣列，各有 "name"、"note"。
@@ -375,6 +379,18 @@ function isQuestionText(value) {
   return /[?？問]|打聽|詢問|探問/.test(String(value || ''));
 }
 
+// 判定失敗時由伺服器寫好第一句，模型接著寫；失敗才不會在故事裡消失。
+export function failLead(results) {
+  if (results?.success !== false || results?.lastStand) return '';
+  const roll = (results.rolls || []).find((x) => x.success === false && ['check', 'save'].includes(x.kind) && !x.sideEffect);
+  if (!roll) return '';
+  const cost = String(results.stakes || '').trim()
+    .replace(/^(?:若|如果|一旦)?(?:判定)?失敗(?:了|時|的話)?(?:則|就|會)?[，,：:]?/, '')
+    .split(/或(?!許)|[。；;]/)[0].replace(/^(?:可能)?會?/, '').replace(/[，、\s]+$/, '');
+  const real = cost.length >= 4 && !/^(?:無|沒有|none)/i.test(cost);
+  return `${roll.actor}的${roll.label}沒有成功${real ? `：${cost}` : ''}。`;
+}
+
 // 把骰子結果寫成一句句不可違反的事實，免費模型才不會把失敗寫成成功。
 export function factLines(results, state) {
   const rolls = Array.isArray(results) ? results : results?.rolls || [];
@@ -468,6 +484,8 @@ export function makeGM({ fetch, now }) {
       const facts = factLines(results, thread.state);
       const extras = [];
       if (facts.length) extras.push(`以下是已發生的事實，故事必須完全符合：\n${facts.map((x) => `- ${x}`).join('\n')}`);
+      const lead = failLead(results);
+      if (lead) extras.push(`故事的第一句已經寫好：「${lead}」narrative 從下一句開始寫，不要重複這句。接著寫他怎麼失手、這個後果如何真的發生；他原本想做到的事這回合沒有做到，結尾也不可寫成做到了。`);
       if (isQuestionText(input?.text)) extras.push('玩家提問：被問的對象要用對白正面回應；判定成功或 free 要給出具體答案，判定失敗則說明為何答不了並留一條線索。');
       const stageInstruction = questStageInstruction(thread);
       if (stageInstruction) extras.push(stageInstruction);

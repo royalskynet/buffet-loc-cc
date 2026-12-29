@@ -1,6 +1,6 @@
 import { WORLDS } from './worlds.js';
 import * as R from './rules.js';
-import { makeGM, hiddenQuestNames, validateQuestData } from './gm.js';
+import { makeGM, failLead, hiddenQuestNames, validateQuestData } from './gm.js';
 import { toTW } from '../vendor/opencc.mjs';
 
 const JSONH = { 'content-type': 'application/json; charset=utf-8' };
@@ -112,6 +112,27 @@ export function keyOf(list, value) {
   const hit = (list || []).find((x) => x.key.toLowerCase() === l || x.name === v)
     || (list || []).find((x) => v.includes(x.name) || l.split(/[^a-z_]+/).includes(x.key.toLowerCase()));
   return hit ? hit.key : v.slice(0, 40);
+}
+
+// 模型給的技能不在這個世界時，從玩家的話挑一個，不讓代號漏到畫面。
+export function pickSkill(world, value, said) {
+  const skills = world?.skills || [];
+  const key = keyOf(skills, value);
+  if (skills.some((x) => x.key === key)) return key;
+  const t = String(said || '');
+  const named = skills.find((x) => t.includes(x.name));
+  if (named) return named.key;
+  const wants = [
+    [/偷偷|悄悄|躲|潛|溜|放輕/, ['stealth']],
+    [/說服|談|求|勸|商量/, ['persuasion', 'negotiation', 'persuade']],
+    [/騙|假裝|謊/, ['deception', 'charm']],
+    [/爬|攀|划|跳|推|搬|擋|跑|追|游/, ['athletics', 'dodge']],
+  ];
+  for (const [re, keys] of wants) {
+    const hit = re.test(t) && skills.find((x) => keys.includes(x.key));
+    if (hit) return hit.key;
+  }
+  return (skills.find((x) => ['investigation', 'perception'].includes(x.key)) || skills[0])?.key;
 }
 
 const QUICK_NAMES = { death: '死亡豁免', aid: '救援', short: '短休', long: '長休', buy: '購買', sell: '賣出', use: '使用物品' };
@@ -1235,7 +1256,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
 
     if (!push && success !== false && (kind === 'check' || kind === 'cast')) {
       const roll = R.check(world, char, {
-        skill: keyOf(world.skills, judgment.skill) || world.skills?.[0]?.key,
+        skill: pickSkill(world, judgment.skill, turn?.text),
         dc: judgment.dc,
         level: judgment.level,
         adv: judgment.adv,
@@ -1405,6 +1426,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const lead = attackLead(result.rolls);
     if (lead) narrativeText = removeNumericDamageSentences(narrativeText);
     if (lead) narrativeText = lead + narrativeText;
+    const missed = lead ? '' : failLead({ rolls: result.rolls, success: result.success, stakes: result.judgment.stakes, lastStand: result.lastStand });
+    if (missed && !narrativeText.includes(missed)) narrativeText = missed + narrativeText;
     turn.narrative = R.cleanPunctuation(narrativeText);
     const causeRoll = result.rolls.find((roll) => roll.actor === char.name && roll.kind !== 'san' && !roll.sideEffect);
     const hpCause = result.judgment.stakes || `${causeRoll?.label || '判定'}失敗`;
