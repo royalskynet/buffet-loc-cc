@@ -139,7 +139,7 @@ const QUICK_NAMES = { death: '死亡豁免', aid: '救援', short: '短休', lon
 
 const PLACEHOLDER_VALUES = new Set([
   '一件20字內物品', '20字內物品', '物品名', '狀態', '敵人', '地點', '時間', '備註', '線索', '已完成線索',
-  'NPC', '陣營', '原因', '他現在在哪裡，15字內', '這回合改變了什麼，40字內一句',
+  'NPC', '陣營', '原因', '他現在在哪裡，15字內', '他公開的身分，12字內', '物品或地點的名字', '現在的狀態', '這回合改變了什麼，40字內一句',
   '動詞開頭的具體下一步，24字內', '再給第二個手段不同的下一步', '再給第三個扣住現場人或物的下一步',
 ]);
 
@@ -176,7 +176,30 @@ export function isThreatText(value) {
 export function isRiskyText(value) {
   const s = String(value || '');
   if (/[？?嗎呢]\s*$/.test(s) || /^(問|詢問|請教|打聽)/.test(s)) return false;
-  return /(?<![不沒別])(?:擋住|擋下|攔住|搶救|救出|救起|救回|去救|談條件|討價還價|說服|哄騙|欺騙|偷走|偷拿|潛入|溜進|溜過|闖進|闖過|撬開|追上|甩開|攀上|爬上|跳過)/.test(s);
+  return /(?<![不沒別])(?:擋住|擋下|攔住|搶救|救出|救起|救回|去救|談條件|討價還價|說服|哄騙|欺騙|偷走|偷拿|潛入|溜進|溜過|闖進|闖過|撬開|追上|甩開|攀上|爬上|跳過|衝進|逃離|逃出|突圍|拆掉|拆除|解除|撲滅|滅火|談判|交涉|搶下|搶走|搶回|引開)/.test(s);
+}
+
+export function horrorLevel(value) {
+  const s = String(value || '').trim();
+  if (!s || /[?？]/.test(s) || /[嗎呢]\s*$/.test(s) || /^(?:問|詢問|打聽)/.test(s)) return 'none';
+  const contactRe = /凝視|直視|檢查|掀開|靠近|面對|盯|望|瞪|看|翻/g;
+  const indirectRe = /聽說|聽|說起|說|講|問|詢問|打聽|提到|談起|告訴|描述|傳說|寫著|寫道/;
+  const majorRe = /怪物|活屍|觸手|邪神|巨大[^，。；、\s]{0,8}(?:眼睛|眼|影子|影|生物|東西)/g;
+  const minorRe = /屍體|屍骸|遺體|血泊|斷肢|骷髏/g;
+  const directlyContacted = (at) => {
+    const before = s.slice(0, at).split(/[。！？!?；;\n]/).pop() || '';
+    const contacts = [...before.matchAll(contactRe)];
+    if (!contacts.length) return false;
+    const contact = contacts.at(-1);
+    const gap = at - (contact.index + contact[0].length);
+    if (gap > 24) return false;
+    const leading = before.slice(Math.max(0, contact.index - 5), contact.index);
+    if (/(?:不|別|沒有|沒|未|勿|莫)(?:敢|要|去|再|曾)?$/.test(leading)) return false;
+    return !indirectRe.test(before.slice(contact.index + contact[0].length));
+  };
+  for (const match of s.matchAll(majorRe)) if (directlyContacted(match.index)) return 'major';
+  for (const match of s.matchAll(minorRe)) if (directlyContacted(match.index)) return 'minor';
+  return 'none';
 }
 
 function isUnarmedText(value, weaponName) {
@@ -757,10 +780,12 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     if (open.length) lines.push(`未了的伏筆：${open.join('、')}。`);
     const quest = thread.state?.quest;
     if (quest) {
-      lines.push(quest.status === 'done'
-        ? `委託「${quest.goal}」完成了。`
-        : `委託「${quest.goal}」沒有完成${quest.consequence ? `：${quest.consequence}` : '。'}`);
-      lines.push(`真相：${(Array.isArray(quest.truth) ? quest.truth : []).join('')}`);
+      lines.unshift(
+        quest.status === 'done'
+          ? `委託「${quest.goal}」完成了。`
+          : `委託「${quest.goal}」沒有完成${quest.consequence ? `：${quest.consequence}` : '。'}`,
+        `真相：${(Array.isArray(quest.truth) ? quest.truth : []).join('')}`,
+      );
     }
     return { title: `${thread.title}：結局回顧`, lines: lines.map((line) => R.cleanPunctuation(line)) };
   }
@@ -850,10 +875,12 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const mineChar = player ? activeCharacter(thread, player.id) : null;
     const publicState = clone(thread.state || {});
     delete publicState.quest;
+    delete publicState.scene;
     if (Array.isArray(publicState.npcs)) {
       publicState.npcs = publicState.npcs.map((npc) => {
         const clean = { ...npc };
         delete clean.place;
+        delete clean.who;
         return clean;
       });
     }
@@ -915,30 +942,57 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   }
 
   function applyWorldUpdates(thread, updates, options = {}) {
-    if (!updates || typeof updates !== 'object') return;
+    if (!updates || typeof updates !== 'object') return [];
     const state = thread.state;
+    const introduced = [];
     const location = modelText(updates.location, 100);
     const time = modelText(updates.time, 100);
     if (location) state.location = toTW(location);
     if (time) state.time = toTW(time);
+    if (Array.isArray(updates.scene)) {
+      if (!Array.isArray(state.scene)) state.scene = [];
+      const keyOfThing = (x) => String(x || '').replace(/\s/g, '');
+      for (const raw of updates.scene) {
+        if (!raw || typeof raw !== 'object') continue;
+        const thingRaw = modelText(raw.thing);
+        const stateRaw = modelText(raw.state);
+        if (!thingRaw || !stateRaw) continue;
+        const thing = toTW(cutChars(thingRaw, 12));
+        const status = toTW(cutChars(stateRaw, 24));
+        if (!thing || !status) continue;
+        const old = state.scene.findIndex((x) => keyOfThing(x?.thing) === keyOfThing(thing));
+        if (old >= 0) state.scene.splice(old, 1);
+        state.scene.push({ thing, state: status });
+      }
+      while (state.scene.length > 16) state.scene.shift();
+    }
     if (Array.isArray(updates.npcs)) {
       for (const raw of updates.npcs) {
         if (!raw || typeof raw !== 'object') continue;
-        const name = modelText(raw.name, 30);
+        const name = toTW(modelText(raw.name, 30));
         if (!name) continue;
         const same = (x) => String(x).replace(/[\s·‧・•]/g, '');
         let npc = state.npcs.find((x) => same(x.name) === same(name));
+        let added = false;
         if (!npc && state.npcs.length < 12) {
           npc = { name, attitude: 0, note: '' };
           state.npcs.push(npc);
+          added = true;
         }
         if (npc) {
           npc.attitude = clamp(raw.attitude, -3, 3, npc.attitude || 0);
+          const hiddenNow = questHiddenNow(thread, [name]);
+          const isHidden = hiddenNow.some((h) => sameNpcName(h, name) || sameNpcName(h, toTW(name)));
+          if (added) {
+            const who = toTW(cutChars(modelText(raw.who), 12));
+            if (who && !isHidden && !hiddenNow.some((h) => who.includes(h))) {
+              npc.who = who;
+              introduced.push({ name: npc.name, who });
+            }
+          }
           const note = modelText(raw.note, 140);
           if (note) {
             const noteTW = toTW(note);
-            const hiddenNow = questHiddenNow(thread, [name]);
-            const isHidden = hiddenNow.some((h) => sameNpcName(h, name) || sameNpcName(h, toTW(name)));
             if (!isHidden && !hiddenNow.some((h) => noteTW.includes(h))) npc.note = noteTW;
           }
           const place = modelText(raw.place, 15);
@@ -982,6 +1036,16 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
         faction.score = clamp(int(faction.score, 0) + clamp(raw.delta, -1, 1, 0), -3, 3, 0);
       }
     }
+    return introduced;
+  }
+
+  function introduceNewNpcs(narrative, introduced) {
+    let out = String(narrative || '');
+    for (const npc of Array.isArray(introduced) ? introduced : []) {
+      if (!npc?.name || !npc?.who || out.includes(npc.who) || !out.includes(npc.name)) continue;
+      out = out.replace(npc.name, `${npc.name}（${npc.who}）`);
+    }
+    return out;
   }
 
   function applySelfUpdates(thread, turn, char, updates, rollSuccess, options = {}) {
@@ -1196,7 +1260,9 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const judgedKind = judgedKindFor(judgment, char);
     let kind = push ? 'check' : judgedKind;
     if (!push && judgedKind === 'free' && (judgment.risky === true || isRiskyText(turn?.text))) kind = 'check';
-    judgment = { ...judgment, horror: judgment.horror === 'minor' || judgment.horror === 'major' ? judgment.horror : 'none' };
+    const modelHorror = judgment.horror === 'minor' || judgment.horror === 'major' ? judgment.horror : 'none';
+    const horror = modelHorror !== 'none' ? modelHorror : (!push && world.system === 'coc' ? horrorLevel(turn?.text) : 'none');
+    judgment = { ...judgment, horror };
     if (lastStand) {
       kind = 'check';
       judgment = { ...judgment, kind: 'check', strike: false, enemies: [], dc: clamp(judgment.dc, 5, 25, 10) };
@@ -1384,6 +1450,9 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       const last = Math.max(chars.lastIndexOf('。'), chars.lastIndexOf('！'), chars.lastIndexOf('？'));
       narrative = last >= 199 ? chars.slice(0, last + 1) : chars;
     }
+    const quest = thread.state?.quest;
+    const truth = Array.isArray(quest?.truth) ? quest.truth.filter((x) => text(x)) : [];
+    if (quest) narrative += `\n事情的真相：${truth.join('')}`;
     turn.narrative = R.cleanPunctuation(narrative);
     turn.status = 'done';
   }
@@ -1395,8 +1464,10 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const verdict = normalizeVerdict(out.data);
     const normalized = normalizeNarrativeResult(out.data);
     turn.verdict = verdict;
-    turn.narrative = R.cleanPunctuation(removeRepeatedSentences(thread, normalized.narrative));
-    if (verdict.result !== 'reject') applyWorldUpdates(thread, normalized.updates, { next: out.data?.next });
+    let narrativeText = removeRepeatedSentences(thread, normalized.narrative);
+    const introduced = verdict.result !== 'reject' ? applyWorldUpdates(thread, normalized.updates, { next: out.data?.next }) : [];
+    if (verdict.result !== 'reject') narrativeText = introduceNewNpcs(narrativeText, introduced);
+    turn.narrative = R.cleanPunctuation(narrativeText);
     if (verdict.result !== 'reject') applyQuestOutcome(thread, turn, normalized.quest, { action: false, rolls: [] });
     turn.status = 'done';
     recordRoundMemory(thread, turn, out.data);
@@ -1434,10 +1505,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     if (lead) narrativeText = lead + narrativeText;
     const missed = lead ? '' : failLead({ rolls: result.rolls, success: result.success, stakes: result.judgment.stakes, lastStand: result.lastStand });
     if (missed && !narrativeText.includes(missed)) narrativeText = missed + narrativeText;
-    turn.narrative = R.cleanPunctuation(narrativeText);
     const causeRoll = result.rolls.find((roll) => roll.actor === char.name && roll.kind !== 'san' && !roll.sideEffect);
     const hpCause = result.judgment.stakes || `${causeRoll?.label || '判定'}失敗`;
-    applyWorldUpdates(thread, normalized.updates, { next: narrativeOut.data?.next });
+    const introduced = applyWorldUpdates(thread, normalized.updates, { next: narrativeOut.data?.next });
+    narrativeText = introduceNewNpcs(narrativeText, introduced);
+    turn.narrative = R.cleanPunctuation(narrativeText);
     applySelfUpdates(thread, turn, char, normalized.updates, result.success, {
       ignoreHp: lastStand || result.combatTouched || result.rolls.some((roll) => roll?.kind === 'attack'),
       hpCause,

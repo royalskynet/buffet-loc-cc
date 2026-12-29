@@ -254,6 +254,7 @@ const SYSTEM_BASE = `你是命運接龍的遊戲主持人（GM）。你負責寫
 - NPC 態度必須受既有陣營與關係影響；敵對者不會無故友善，友善者也會因背叛改變。
 - 已在前情或最近回合定下的人物身分與關係不可改變。
 - 第一次出現的人名或組織要順帶交代是誰。
+- 場景狀態是已發生的事實，壞掉、熄滅、用掉、離開的東西不可無故復原；這回合狀態有變就寫進 scene。
 - 不替玩家角色決定想法、情緒或沒寫過的動作。
 - hooksAdd 是還沒解開的謎或還沒兌現的約定，不是行動建議。
 - 人物只能出現在 place 記的地方，要移動就在故事裡寫出來。
@@ -355,7 +356,7 @@ function contextPayload({ world, thread, character, input, results }) {
       key: world.key, name: world.name, system: world.system, tone: world.tone,
       pitch: world.pitch, location: thread.state.location, time: thread.state.time,
       npcs: thread.state.npcs, factions: thread.state.factions, hooks: thread.state.hooks,
-      combat: thread.state.combat,
+      場景狀態: Array.isArray(thread.state.scene) ? thread.state.scene : [], combat: thread.state.combat,
     },
     角色摘要: (thread.characters || []).map(characterSummary),
     前情: (thread.state?.log || []).map((x) => ({ by: x.by, text: x.text, at: x.at })),
@@ -376,12 +377,12 @@ function outputContract(kind) {
     return '輸出 JSON：{"kind":"free|check|attack|cast|save","strike":true或false,"risky":true或false,"skill":"技能key","dc":5到25,"level":"regular|hard|extreme","attr":"屬性key","adv":"none|adv|dis","target":"目標","reason":"一句判定理由","stakes":"失敗會怎樣，30字內","horror":"none|minor|major","enemies":[{"name":"敵人","hp":4到40,"ac":8到18,"dex":20到90,"attack":{"name":"攻擊","bonus":0到7,"damage":"2d4+2"}}]}。只有結果不確定而且失敗會有後果才擲骰，否則用 free。risky 說明失敗會不會有代價：救人、追逐、潛入、談判換取東西、擋下威脅、搶時間都是 true，例如「談條件：放我們過河，我就幫你」「舉火把擋住霧影」；純問話、查看、走動、閒聊是 false。risky 是 true 時 kind 不可填 free。難度表：5 很容易、10 容易、15 中等、20 困難、25 極難。stakes 寫失敗後最具體的直接後果；coc 中角色這次親眼面對恐怖就要填 horror：屍體或血腥場面填 minor，怪物、活屍、不該存在的巨大生物填 major；日常調查與談話填 none。horror 和要不要擲骰無關，kind 是 free 也要填。strike 是「玩家這次有沒有親自動手傷害在場的敵人」：真的出手才是 true；威脅、假裝、觀察、閃躲、阻止別人、發問、破壞物件都是 false。沒有敵人時 enemies 給空陣列。戰鬥中動手傷敵就用 attack，不可用潛行或觀察代替；單純問話或查看、沒有風險時用 free。';
   }
   if (kind === 'world') {
-    return '輸出 JSON：{"verdict":"accept|partial|twist|reject","reason":"對玩家說的一句話，30字內，不提規則或系統","narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"quest":{"stageDone":true或false,"raise":true或false,"declined":true或false},"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註","place":"他現在在哪裡，15字內"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}]}}。updates 不得包含角色數值、物品或角色陣營。';
+    return '輸出 JSON：{"verdict":"accept|partial|twist|reject","reason":"對玩家說的一句話，30字內，不提規則或系統","narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"quest":{"stageDone":true或false,"raise":true或false,"declined":true或false},"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註","place":"他現在在哪裡，15字內","who":"他公開的身分，12字內"}],"scene":[{"thing":"物品或地點的名字","state":"現在的狀態"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}]}}。updates 不得包含角色數值、物品或角色陣營。';
   }
   if (kind === 'ending') {
     return '輸出 JSON：{"narrative":"200到500字收尾故事"}。只寫故事收場，不要下一步、更新或額外欄位。';
   }
-  return '輸出 JSON：{"narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"quest":{"stageDone":true或false,"raise":true或false,"declined":true或false},"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註","place":"他現在在哪裡，15字內"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}],"self":{"hp":-8到0,"removeItem":"物品名","gold":-25到25,"conditionsAdd":["狀態"],"conditionsRemove":["狀態"],"inspiration":1,"align":{"law":-1到1,"moral":-1到1,"reason":"原因"}}}}。self 只能影響當前角色，且必須符合既成判定；得到東西時可加 "addItem":"20字內的具體物品"，沒有得到東西就省略該欄。';
+  return '輸出 JSON：{"narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"quest":{"stageDone":true或false,"raise":true或false,"declined":true或false},"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註","place":"他現在在哪裡，15字內","who":"他公開的身分，12字內"}],"scene":[{"thing":"物品或地點的名字","state":"現在的狀態"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}],"self":{"hp":-8到0,"removeItem":"物品名","gold":-25到25,"conditionsAdd":["狀態"],"conditionsRemove":["狀態"],"inspiration":1,"align":{"law":-1到1,"moral":-1到1,"reason":"原因"}}}}。self 只能影響當前角色，且必須符合既成判定；得到東西時可加 "addItem":"20字內的具體物品"，沒有得到東西就省略該欄。';
 }
 
 function prompt(kind, payload, extra = '') {
