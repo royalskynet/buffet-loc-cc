@@ -537,7 +537,7 @@ function composer(v) {
     const deathButton = '<button type="button" data-action="quick" data-op="death">擲骰撐住</button>';
     const lastStandInput = v.lastStand === true ? inputRow('倒在地上，你還想做什麼？例如：求他放過我') : '';
     const downCopy = collapsed ? '' : `<p>${esc(ch.name)}倒下了。擲骰撐住：3 次成功就活下來，3 次失敗就會死。</p>`;
-    body = `<div class="create-entry down-entry">${downCopy}${lastStandInput}${deathButton}</div>`;
+    body = `<div class="create-entry down-entry">${downCopy}${deathButton}${lastStandInput}</div>`;
   } else {
     body = inputRow(state.mode === 'action' ? '寫下角色下一步……' : '向世界提出一個改變……');
   }
@@ -554,8 +554,8 @@ function composer(v) {
       <div class="composer-inner">
         ${toggle}
         ${collapsed ? '' : controls}
-        ${helperHtml || (collapsed ? '' : `<div class="mode-help">${explanation}</div>`)}
-        ${collapsed ? '' : goal}
+        ${helperHtml || (collapsed || (down && state.mode === 'action') ? '' : `<div class="mode-help">${explanation}</div>`)}
+        ${collapsed || (down && state.mode === 'action') ? '' : goal}
         ${state.error ? `<div class="error-box" data-testid="error">${esc(state.error)}</div>` : ''}
         ${collapsed || !suggestions ? '' : `<div class="suggest-row">${suggestions}</div>`}
         ${body}
