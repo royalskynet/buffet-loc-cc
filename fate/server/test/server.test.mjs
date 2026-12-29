@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { createGame } from '../src/game.js';
+import { makeGM } from '../src/gm.js';
+import { WORLDS } from '../src/worlds.js';
+import { toTW } from '../vendor/opencc.mjs';
 
 function makeSql() {
   const db = new DatabaseSync(':memory:');
@@ -198,25 +201,55 @@ test('自我更新只在實際改變時寫通知', async () => {
   assert.deepEqual(next.map((x) => x.text), ['鐵砧獲得 15 點經驗。']);
 });
 
-test('收尾故事不足兩百字會補足，且不再次呼叫模型', async () => {
+async function endedView(reply) {
   const f = fixture();
   const p = (await f.api('POST', '/api/player', { name: '阿德' })).body.player;
   const opened = await f.api('POST', '/api/threads', { world: 'dnd' }, p.code);
   const path = '/api/threads/' + opened.body.thread.id;
   f.setReply(f.answer());
-  const world = await f.api('POST', path + '/turns', { type: 'world', text: '下起紅雨' }, p.code);
-  assert.equal(world.status, 200);
+  await f.api('POST', path + '/turns', { type: 'world', text: '下起紅雨' }, p.code);
   await f.game.idle();
-
-  f.setReply({ narrative: '太短了。' });
-  const calls = f.calls.length;
+  const before = f.calls.length;
+  f.setReply((n) => reply(n - before));
   assert.equal((await f.api('POST', path + '/manage', { op: 'end' }, p.code)).status, 200);
   await f.game.idle();
   const view = (await f.api('GET', path, null, p.code)).body.thread;
-  const ending = view.turns.find((x) => x.type === 'ending');
+  return { view, ending: view.turns.find((x) => x.type === 'ending'), calls: f.calls.slice(before) };
+}
+
+test('收尾故事太短就換模型重寫，伺服器不補字', async () => {
+  const good = narrative(260);
+  const { ending, calls } = await endedView((n) => ({ narrative: n === 1 ? '太短了。' : good }));
   assert.equal(ending.status, 'done');
-  assert.ok([...ending.narrative].length >= 200, String([...ending.narrative].length));
-  assert.ok([...ending.narrative].length <= 500, String([...ending.narrative].length));
-  assert.ok(ending.narrative.includes('太短了。'));
-  assert.equal(f.calls.length, calls + 1);
+  assert.equal(ending.narrative, good);
+  assert.equal(calls.length, 2);
+});
+
+test('收尾故事一直太短就不顯示，團仍結束並有回顧', async () => {
+  const { view, ending } = await endedView(() => ({ narrative: '太短了。' }));
+  assert.equal(ending, undefined);
+  assert.equal(view.status, 'ended');
+  assert.ok(view.epilogue);
+});
+
+test('收尾故事不得和委託結果相反', async () => {
+  const base = narrative(230);
+  for (const [status, wrong, right] of [
+    ['open', '委託圓滿完成。', '委託沒有完成。'],
+    ['done', '委託最後失敗了。', '委託順利完成。'],
+  ]) {
+    let n = 0;
+    const gm = makeGM({ now: Date.now, fetch: async () => Response.json({
+      model: 'fake', choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ narrative: base + (++n === 1 ? wrong : right) }) } }],
+    }) });
+    const out = await gm.writeEnding({ world: WORLDS.dnd, thread: { id: 't', characters: [], turns: [], state: {
+      npcs: [], hooks: [], log: [], quest: { goal: '查出井水變紅的原因', consequence: '全村遷走', endings: '', truth: [], stages: [], stage: 0, status },
+    } } });
+    assert.ok(out.data.narrative.endsWith(right), status);
+    assert.equal(n, 2);
+  }
+});
+
+test('常用的「了」不會被轉成「瞭」', () => {
+  for (const x of ['為了解決問題', '學會了如何生存', '他做了解釋', '瞭如指掌', '上游的鐵礦', '牆角發霉', '跳上遊覽車']) assert.equal(toTW(x), x);
 });

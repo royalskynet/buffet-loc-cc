@@ -88,8 +88,8 @@ Turn：`{id, type:'opening'|'quest'|'action'|'world'|'system'|'ending', by, char
 - 推骰再失敗時，伺服器額外扣 1d3 HP，並把「推骰失敗」帶進敘事提示，要求寫出更嚴重的後果。原行動不可再推；之後做了別的行動就失去機會。機會由已保存的回合與骰子推得，重啟後仍正確。
 
 ## 結團收尾
-- `manage` 的 `op:'end'` 立即回應，團 status 先變 `ended`；至少有一個完成的 action 或 world 回合時，另外排入 `{type:'ending', status:'narrating'}` 回合，走同一條佇列並只呼叫一次 `gm.writeEnding`。
-- `writeEnding` 的提示帶入委託真相、endings、委託是否完成、前情與角色狀態，要求寫 200–500 字收場；模型故事不足 200 字時，伺服器用這些結團資料補足，超過 500 字才截斷，完成後 ending 回合為 done。模型失敗、逾時或重啟中斷時移除 ending 回合，團仍保持 ended；沒有人玩過就不呼叫模型。
+- `manage` 的 `op:'end'` 立即回應，團 status 先變 `ended`；至少有一個完成的 action 或 world 回合時，另外排入 `{type:'ending', status:'narrating'}` 回合，走同一條佇列並只執行一次 `gm.writeEnding`。
+- `writeEnding` 的提示帶入委託真相、endings、委託是否完成、前情與角色狀態，要求寫 200–500 字收場；模型故事不足 200 字，或說的委託結果和實際相反時，換下一個模型重寫，伺服器不補字；超過 500 字才截斷，完成後 ending 回合為 done。模型失敗、逾時或重啟中斷時移除 ending 回合，團仍保持 ended；沒有人玩過就不呼叫模型。
 
 ## 回合流程
 - 同一團一次只跑一個模型回合，其餘照順序排。單回合總時限 100 秒；`judging/narrating` 超過 120 秒，下次任何人讀取該團時改為 failed，之後的排隊繼續。failed 不扣節流次數、不改任何數值，前端可重送。

@@ -388,76 +388,21 @@ export function factLines(results, state) {
 }
 
 const ENDING_MIN = 200;
-const ENDING_MAX = 500;
-const cpLength = (value) => Array.from(String(value || '')).length;
-const cpCut = (value, max) => Array.from(String(value || '')).slice(0, max).join('');
 
-function endingSentence(value, max = 110) {
-  let s = String(value || '').replace(/\s+/g, ' ').trim();
-  if (!s) return '';
-  s = cpCut(s, max).trim();
-  if (!s) return '';
-  return /[。！？!?]$/.test(s) ? s : `${s}。`;
+// 收尾故事說的結果要和伺服器記錄的委託結果一致，否則換模型重寫。
+function endingProblem(text, quest) {
+  if (Array.from(text).length < ENDING_MIN) return 'ending too short';
+  if (!quest) return null;
+  const said = quest.status === 'done'
+    ? /委託[^。！？]{0,8}(失敗|沒有完成|沒能完成|未能完成|未完成)/
+    : /委託(?![^。！？]{0,8}(沒|未|無法|不))[^。！？]{0,8}(完成|達成|成功)/;
+  return said.test(text) ? 'ending contradicts quest result' : null;
 }
 
-function endingContextLines(world, thread, facts) {
-  const lines = [];
-  const add = (value, max) => {
-    const line = endingSentence(value, max);
-    if (line && !lines.includes(line)) lines.push(line);
-  };
-  const goal = String(facts?.委託目標 || '').trim();
-  const done = facts?.委託是否完成 === true;
-  if (goal) {
-    add(done
-      ? `委託「${goal}」最後完成，眾人總算能放下肩上的重量`
-      : `委託「${goal}」最後沒有完成，留下的空缺沉甸甸壓在眾人心上`, 120);
-  }
-  if (!done && facts?.未完成後果) add(`未完成委託的後果隨之落定：${facts.未完成後果}`, 120);
-  if (facts?.結局走向) add(`結局沿著先前的脈絡收束：${facts.結局走向}`, 130);
-  for (const truth of (Array.isArray(facts?.委託真相) ? facts.委託真相 : []).slice(0, 2)) {
-    add(`後來，真相隨著餘波浮出水面：${truth}`, 140);
-  }
-  const memories = (Array.isArray(facts?.前情) ? facts.前情 : [])
-    .map((x) => String(typeof x === 'string' ? x : x?.text || '').replace(/[，。！？；、,.!?;：:]+$/u, '').trim())
-    .filter(Boolean)
-    .slice(-2);
-  if (memories.length) add(`回望來路，最後留在眾人眼前的是${memories.join('；')}`, 150);
-  const states = (Array.isArray(facts?.角色狀態) ? facts.角色狀態 : []).slice(0, 6).map((c) => {
-    const name = String(c?.name || '旅人');
-    if (c?.status === 'dead') return `${name}死了`;
-    if (c?.status === 'insane') return `${name}理智崩潰`;
-    if (c?.status === 'down') return `${name}倒地但仍有氣息`;
-    return `${name}活了下來`;
-  });
-  if (states.length) add(`最後清點時，${states.join('，')}；這一夜在每個人身上留下不同的重量`, 150);
-  const place = thread.state?.location || world.location || world.name || '故事發生的地方';
-  add(`塵埃落定後，${place}恢復了表面的安靜，留下的痕跡卻沒有消失`);
-  add('眾人清點傷勢、行囊與彼此交換過的眼神，確認這一夜真的走到了盡頭');
-  add('有人向協助過他們的人道別，有人回頭望向事發之處，也有人只是沉默地把沒說完的話收進心底', 120);
-  add(`${world.name || '這個世界'}繼續運轉，燈火與人群不因旅人的離開停下，卻已悄悄記住他們做過的選擇`, 120);
-  add('當最後一道門在身後合上，這段命運不再有新的岔路，只成為旅人行囊裡沉甸甸的一頁');
-  add('多年以後，若有人再在火邊提起這一夜，名字或許已經模糊，選擇造成的餘波卻仍會被認出', 120);
-  return lines;
-}
-
-export function normalizeEndingNarrative(value, world, thread, facts) {
-  let narrative = String(value || '').replace(/\r/g, '').trim();
-  if (cpLength(narrative) > ENDING_MAX) {
-    const cut = cpCut(narrative, ENDING_MAX);
-    const last = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('！'), cut.lastIndexOf('？'));
-    narrative = last >= ENDING_MIN - 1 ? cut.slice(0, last + 1) : cut;
-  }
-  if (cpLength(narrative) < ENDING_MIN) {
-    if (narrative && !/[。！？!?]$/.test(narrative)) narrative += '。';
-    for (const line of endingContextLines(world, thread, facts)) {
-      if (cpLength(narrative) >= ENDING_MIN) break;
-      const core = line.replace(/[。！？!?]$/, '');
-      if (core && narrative.includes(core)) continue;
-      if (cpLength(narrative) + cpLength(line) <= ENDING_MAX) narrative += line;
-    }
-  }
-  return narrative;
+function endingOutcome(quest) {
+  if (!quest) return '';
+  if (quest.status === 'done') return `委託已經完成：${quest.goal}。只寫成功的結局。`;
+  return `委託沒有完成：「${quest.goal}」沒有達成。${quest.consequence ? `後果已經發生：${quest.consequence}。` : ''}只寫失敗的結局，不可寫成問題解決了。`;
 }
 
 export function makeGM({ fetch, now }) {
@@ -523,12 +468,12 @@ export function makeGM({ fetch, now }) {
           角色狀態: (thread.characters || []).map(characterSummary),
         },
       };
-      const out = await call('ending', payload, (x) => {
+      return call('ending', payload, (x) => {
         if (typeof x.narrative !== 'string' || !x.narrative.trim()) return 'missing narrative';
-        return null;
-      }, '這是結團收尾：帶入委託真相、結局走向、委託是否完成、前情與角色狀態；交代眾人與世界後來怎麼了，不開新懸念。');
-      out.data.narrative = normalizeEndingNarrative(out.data.narrative, world, thread, payload.結團資料);
-      return out;
+        return endingProblem(toTW(x.narrative.trim()), quest);
+      }, `這是結團收尾：帶入委託真相、結局走向、委託是否完成、前情與角色狀態；交代眾人與世界後來怎麼了，不開新懸念。
+這次沒有下一回合，不適用「停在需要玩家回應的局面」：從事情結束之後寫起，最後一句要收場。用角色名字稱呼角色，不用「你」。只用資料裡有的人物與事件，不寫任何數值或規則用語。
+${endingOutcome(quest)}`);
     },
     async worldTurn({ world, thread, input }) {
       return call('world', contextPayload({ world, thread, input }), (x) => {
