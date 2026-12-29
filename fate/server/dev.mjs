@@ -26,7 +26,59 @@ function fakeNarrative() {
   return '雨聲貼著窗縫低低響著，眾人的影子在火光邊微微晃動。你的嘗試沒有讓世界立刻退讓，卻撬開了一道細小的縫隙。遠處傳來腳步聲，像有人拖著濕重的布料穿過長廊。守在一旁的陌生人抬起眼，態度仍帶著戒備，卻不再完全背對你。空氣裡有灰塵、鐵鏽與一點將雨未雨的氣味。你知道事情還沒有結束，而下一個選擇，會比剛才更重。';
 }
 
-function fakePayload(system) {
+function fakeQuest(userText) {
+  let input = {};
+  try { input = JSON.parse(userText || '{}'); } catch { input = {}; }
+  const world = input.世界 || {};
+  const worldName = world.名稱 || '這個世界';
+  const place = world.地點 || '眾人聚集的地方';
+  const people = (Array.isArray(world.既有人物) ? world.既有人物 : []).map((x) => x?.name).filter(Boolean);
+  const giver = people[0] || `${worldName}的居民`;
+  const witness = people[1] || '住在附近的證人';
+  const keeper = people[2] || '掌管鑰匙的人';
+  const kind = input.類型 || '解謎';
+  const cause = kind === '戰鬥' ? '外來的威脅逼近' : kind === '陰謀調查' ? '有人刻意掩蓋真相' : kind === '沒有陰謀' ? '一連串誤會疊在一起' : '古老機關失去了平衡';
+  return {
+    truth: [
+      `${place}最近的怪事來自${cause}，它先影響了${witness}，再讓開場時留下的異象一路擴大。`,
+      `只要重新校正關鍵的物件並讓相關的人說出實情，${worldName}的秩序就能恢復；拖得越久，恐慌越容易蔓延。`,
+    ],
+    giver,
+    problem: `求你們幫忙，${place}從剛才開始就不對勁，大家都不敢靠近，連${witness}也說不出原因。再不處理，今晚可能有人受傷，求你們先查清楚到底發生什麼事。`,
+    goal: '查明異象並解除危機',
+    deadline: '明天天亮前',
+    consequence: '恐慌擴大，更多人離開或受傷。',
+    location: place,
+    npcs: [
+      { name: giver, note: '急得說話發抖，但願意帶路。' },
+      { name: witness, note: '看見異象開始前的最後一次異動。' },
+      { name: keeper, note: '握有進入關鍵地點的方法。' },
+    ],
+    stages: [
+      {
+        goal: '查清楚異象的來源',
+        done: '玩家確認異象從關鍵物件或地點開始',
+        clues: ['異象總在同一個位置附近出現', '地面上留有剛被移動的痕跡', '目擊者聽見規律的聲響'],
+      },
+      {
+        goal: '解除造成異象的原因',
+        done: '玩家處理關鍵物件並讓在場者確認異象停止',
+        clues: ['關鍵物件上有新近造成的損傷', '相關人物的說法有一處對不上', '依照正確順序操作後聲響停止'],
+      },
+    ],
+    starts: ['查看異象開始的位置', '詢問第一位目擊者', '檢查被移動的痕跡'],
+    endings: '成功則危機解除，失敗則恐慌蔓延。',
+  };
+}
+
+function fakeEnding() {
+  return '雨停之後，眾人沿著來路離開，身後的燈火一盞一盞亮起。被解開的謎團沒有讓一切回到原樣，卻讓每個人都知道下一步該往哪裡走。有人帶著傷，有人帶著新的名字，也有人只是把沒說出口的話留在心裡。委託的後果慢慢落定，城鎮記住了這一夜；而旅人們在晨光裡分別，把這段命運收進各自的行囊。後來，受過幫助的人把經過講給鄰人聽，誇張之處隨著轉述漸漸褪去，留下的是誰在關鍵時刻伸了手。再過些日子，新的旅客經過此地，只會聽見一段被壓低聲音說起的故事；而當事人知道，正是那些微小卻固執的選擇，讓結局走到了這裡。';
+}
+
+function fakePayload(system, userText = '') {
+  if (system.includes('劇本設計師')) return fakeQuest(userText);
+  if (system.includes('200到500字收尾故事')) return { narrative: fakeEnding() };
+
   const base = {
     baseClass: 'fighter',
     attrOrder: ['str', 'con', 'dex'],
@@ -43,6 +95,8 @@ function fakePayload(system) {
     adv: 'none',
     target: '',
     reason: '情勢需要你小心應對。',
+    stakes: '錯過眼前最重要的線索。',
+    horror: 'none',
     enemies: [],
     verdict: 'accept',
     narrative: fakeNarrative(),
@@ -61,7 +115,7 @@ function fakeFetch() {
     let payload = fakePayload('');
     try {
       const body = JSON.parse(init?.body || '{}');
-      payload = fakePayload(body.messages?.[0]?.content || '');
+      payload = fakePayload(body.messages?.[0]?.content || '', body.messages?.[1]?.content || '');
     } catch { /* keep fallback */ }
     return Response.json({
       model: 'fake/dev-free',

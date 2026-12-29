@@ -262,7 +262,7 @@ export const WORLDS = {
       { name: '急救藥箱', price: 35, fx: 'heal', desc: '繃帶、碘酒與縫針齊全，足以把人從碼頭邊救回來。' },
       { name: '鎮靜藥水', price: 30, fx: 'calm', desc: '苦味極重，能讓顫抖的手暫時停止。' },
       { name: '解毒針劑', price: 45, fx: 'cure', desc: '醫院未核准的配方，對海蛇毒與麻痺粉意外有效。' },
-      { name: '艾草安神包', price: 20, fx: 'slot', desc: '燻過之後精神稍定，可重新集中一次渙散的心神。' },
+      { name: '艾草安神包', price: 20, fx: 'calm', desc: '燻過之後精神稍定，可重新集中一次渙散的心神。' },
       { name: '校正望遠鏡', price: 90, fx: 'hit', desc: '鏡片刻度異常精準，用它瞄準時連呼吸都變穩。' },
       { name: '牛皮護身外套', price: 100, fx: 'ac', desc: '厚重耐磨，內襯縫著一塊來路不明的黑色鱗片。' },
       { name: '霧港晚報合訂本', price: 12, fx: 'none', desc: '缺了民國八年十月，缺口平整得像從未存在。' },

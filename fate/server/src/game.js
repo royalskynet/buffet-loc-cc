@@ -1,6 +1,6 @@
 import { WORLDS } from './worlds.js';
 import * as R from './rules.js';
-import { makeGM } from './gm.js';
+import { makeGM, failLead, hiddenQuestNames, validateQuestData } from './gm.js';
 import { toTW } from '../vendor/opencc.mjs';
 
 const JSONH = { 'content-type': 'application/json; charset=utf-8' };
@@ -10,6 +10,7 @@ const MINUTE = 60_000;
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const VALID_CONDITIONS = new Set(['中毒', '倒地', '束縛', '恐慌', '魅惑', '目盲', '臨時瘋狂', '神術衰弱']);
+const QUEST_KINDS = ['陰謀調查', '戰鬥', '解謎', '沒有陰謀'];
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const text = (v, max = 0) => {
@@ -43,7 +44,7 @@ function fnv1a(input) {
 }
 
 function cutNarrative(value) {
-  let s = toTW(String(value || '').replace(/\r/g, '').trim());
+  let s = R.cleanPunctuation(toTW(String(value || '').replace(/\r/g, '').trim()));
   if (!s) throw new Error('empty narrative');
   if (nlen(s) > 300) {
     let count = 0;
@@ -97,8 +98,8 @@ function turnPublic(t) {
     status: t.status,
     rolls: t.rolls || [],
     verdict: t.verdict ?? null,
-    narrative: t.narrative || '',
-    notices: t.notices || [],
+    narrative: R.cleanPunctuation(t.narrative || ''),
+    notices: (t.notices || []).map((notice) => ({ ...notice, text: R.cleanPunctuation(notice?.text || '') })),
     engine: t.engine || '',
     at: t.at,
   };
@@ -113,11 +114,32 @@ export function keyOf(list, value) {
   return hit ? hit.key : v.slice(0, 40);
 }
 
+// 模型給的技能不在這個世界時，從玩家的話挑一個，不讓代號漏到畫面。
+export function pickSkill(world, value, said) {
+  const skills = world?.skills || [];
+  const key = keyOf(skills, value);
+  if (skills.some((x) => x.key === key)) return key;
+  const t = String(said || '');
+  const named = skills.find((x) => t.includes(x.name));
+  if (named) return named.key;
+  const wants = [
+    [/偷偷|悄悄|躲|潛|溜|放輕/, ['stealth']],
+    [/說服|談|求|勸|商量/, ['persuasion', 'negotiation', 'persuade']],
+    [/騙|假裝|謊/, ['deception', 'charm']],
+    [/爬|攀|划|跳|推|搬|擋|跑|追|游/, ['athletics', 'dodge']],
+  ];
+  for (const [re, keys] of wants) {
+    const hit = re.test(t) && skills.find((x) => keys.includes(x.key));
+    if (hit) return hit.key;
+  }
+  return (skills.find((x) => ['investigation', 'perception'].includes(x.key)) || skills[0])?.key;
+}
+
 const QUICK_NAMES = { death: '死亡豁免', aid: '救援', short: '短休', long: '長休', buy: '購買', sell: '賣出', use: '使用物品' };
 
 const PLACEHOLDER_VALUES = new Set([
   '一件20字內物品', '20字內物品', '物品名', '狀態', '敵人', '地點', '時間', '備註', '線索', '已完成線索',
-  'NPC', '陣營', '原因', '這回合改變了什麼，40字內一句',
+  'NPC', '陣營', '原因', '他現在在哪裡，15字內', '這回合改變了什麼，40字內一句',
   '動詞開頭的具體下一步，24字內', '再給第二個手段不同的下一步', '再給第三個扣住現場人或物的下一步',
 ]);
 
@@ -132,6 +154,11 @@ function modelText(value, max = 0) {
   return text(raw, max);
 }
 
+function cleanStakes(value) {
+  const clean = modelText(value);
+  return clean ? toTW(cutChars(clean, 30)) : '';
+}
+
 // 備援：模型沒看出來時，只認字面上毫無疑問的攻擊。逐個短句看，拿不準就不算。
 const NOT_STRIKE = /[不別勿沒躲避閃擋等趁]|停止|住手|阻止|防止|防禦|防備|假裝|佯裝|裝作|威脅|觀察|打量|打聽|打開|看|聽|問|說服|勸|叫|拔出|模式|空檔|刺[探耳眼青激繡客鼻]|(砍|切|割)斷|(門|桌|椅|窗|牆|鎖|繩|箱|櫃|板|柱|石頭|玻璃|機器|控制[台檯]|道具)[^的]{0,2}$/;
 const STRIKE = /攻擊|襲擊|開槍|開火|射擊|射向|射殺|毆打|刺[下進向穿中他她牠它]|[刺砍劈斬捅揍砸踢踹][^，。]{0,8}[他她牠它]|(用|揮|舉|拿|掄)[^，。]{1,8}[刺砍劈斬捅揍砸打敲踢][^，。]{0,10}(他|她|牠|它|頭|臉|手|腳|腿|胸|背|肩|喉|膝)|[朝向對往][^，。]{1,10}(刺|砍|劈|斬|捅|揮拳|射)|揮[劍刀斧][砍劈斬刺向]|一[拳刀劍腳槍][^，。]{0,3}[揍打砍刺劈踢踹]/;
@@ -139,6 +166,106 @@ export function isAttackText(value) {
   const s = String(value || '').trim().replace(/毫不|不留情|不停/g, '');
   if (!s || /[?？]/.test(s)) return false;
   return s.split(/[，。；！、,.;!\s]+/).some((part) => STRIKE.test(part) && !NOT_STRIKE.test(part));
+}
+
+export function isThreatText(value) {
+  return /威脅|恐嚇|恫嚇|逼問|逼迫|脅迫|拷問/.test(String(value || ''));
+}
+
+// 模型常把有代價的大事判成 free；只補很明確的動作，問句與否定不算。
+export function isRiskyText(value) {
+  const s = String(value || '');
+  if (/[？?嗎呢]\s*$/.test(s) || /^(問|詢問|請教|打聽)/.test(s)) return false;
+  return /(?<![不沒別])(?:擋住|擋下|攔住|搶救|救出|救起|救回|去救|談條件|討價還價|說服|哄騙|欺騙|偷走|偷拿|潛入|溜進|溜過|闖進|闖過|撬開|追上|甩開|攀上|爬上|跳過)/.test(s);
+}
+
+function isUnarmedText(value, weaponName) {
+  const s = String(value || '');
+  if (!/拳|踢|踹|肘擊/.test(s)) return false;
+  const weapon = String(weaponName || '').trim();
+  return !weapon || !s.includes(weapon);
+}
+
+function mentionsMoney(values, currency) {
+  const terms = [...new Set(['錢', '金幣', '銀元', '信用點', '報酬', '酬勞', '賞金', currency].filter(Boolean))];
+  return (Array.isArray(values) ? values : [values]).some((value) => terms.some((term) => String(value || '').includes(term)));
+}
+
+function splitSentences(value) {
+  const s = String(value || '').replace(/\s+/g, ' ').trim();
+  return (s.match(/[^。！？!?]+[。！？!?]?/g) || []).map((x) => x.trim()).filter(Boolean);
+}
+
+// 沒有法術位上限的角色不會施法，AI 判成施法時改走一般判定，不讓他必定失敗。
+export function judgedKindFor(judgment, char) {
+  const kind = ['free', 'check', 'attack', 'cast', 'save'].includes(judgment?.kind) ? judgment.kind : 'check';
+  return kind === 'cast' && int(char?.slots?.max, 0) <= 0 ? 'check' : kind;
+}
+
+function sentenceKey(value) {
+  return String(value || '').trim();
+}
+
+function removeRepeatedSentences(thread, narrative) {
+  const seen = new Set();
+  for (const turn of (thread.turns || []).filter((t) => t.status === 'done' && t.narrative).slice(-6)) {
+    for (const sentence of splitSentences(turn.narrative)) {
+      if (Array.from(sentence.replace(/\s/g, '')).length >= 10) seen.add(sentenceKey(sentence));
+    }
+  }
+  const sentences = splitSentences(narrative);
+  const kept = sentences.filter((sentence) => Array.from(sentence.replace(/\s/g, '')).length < 10 || !seen.has(sentenceKey(sentence)));
+  if (kept.length === sentences.length) return narrative;
+  const joined = kept.join('');
+  return nlen(joined) >= 80 ? joined : narrative;
+}
+
+function pruneAttackContradictions(narrative, attackRolls) {
+  if (!attackRolls.length) return narrative;
+  const allHit = attackRolls.every((roll) => roll.success === true);
+  const allMiss = attackRolls.every((roll) => roll.success !== true);
+  if (!allHit && !allMiss) return narrative;
+  const missWritten = /未能觸及|沒有任何反應|沒有命中|未命中|沒打中|落空|撲空|毫髮無傷|毫髮未傷|擦過空氣|避開|閃開/;
+  const woundWritten = /刺進|刺入|砍中|劈中|擊中|命中|打中|鮮血|血流|受傷|傷口|打傷|重創|撕裂|骨折|踉蹌|倒下|倒地/;
+  const bad = allHit ? missWritten : woundWritten;
+  const sentences = splitSentences(narrative);
+  const kept = sentences.filter((sentence) => !bad.test(sentence));
+  if (kept.length === sentences.length) return narrative;
+  const joined = kept.join('');
+  return nlen(joined) >= 80 ? joined : narrative;
+}
+
+function removeNumericDamageSentences(narrative) {
+  const numericDamage = /(?:\d+|[零〇一二兩三四五六七八九十百千]+)\s*點(?:傷害|HP|生命)/;
+  const sentences = splitSentences(narrative);
+  const kept = sentences.filter((sentence) => !numericDamage.test(sentence));
+  if (kept.length) return kept.join('');
+  const fallback = String(sentences[0] || narrative || '')
+    .replace(/[，,]?造成(?:\d+|[零〇一二兩三四五六七八九十百千]+)\s*點(?:傷害|HP|生命)/g, '')
+    .replace(/(?:\d+|[零〇一二兩三四五六七八九十百千]+)\s*點(?:傷害|HP|生命)/g, '')
+    .replace(/[，、]。/g, '。')
+    .trim();
+  return fallback || '現場一時安靜下來。';
+}
+
+function attackLead(rolls) {
+  const attacks = (rolls || []).filter((roll) => roll?.kind === 'attack');
+  if (!attacks.length) return '';
+  const parts = attacks.map((roll) => {
+    const actor = text(roll.actor, 20) || '攻擊者';
+    const target = text(roll.target, 20) || '目標';
+    if (roll.success) {
+      const down = roll.defeated ? `，${target}被打倒` : '';
+      return `${actor}命中${target}，造成 ${int(roll.damage, 0)} 點傷害${down}。`;
+    }
+    return `${actor}攻擊${target}落空，${target}沒有受傷。`;
+  });
+  let out = '';
+  for (const part of parts) {
+    if (Array.from(out + part).length <= 120) out += part;
+    else break;
+  }
+  return out || cutChars(parts[0], 120);
 }
 
 export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt = '' }) {
@@ -265,7 +392,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       { key: `gm:player:${player.id}`, limit: 40, window: HOUR },
       { key: `gm:thread:${thread.id}`, limit: 6, window: MINUTE },
       { key: 'gm:site', limit: 30, window: MINUTE },
-      { key: `gm:ip:${iphash}`, limit: 6, window: MINUTE },
+      { key: `gm:ip:${iphash}`, limit: 12, window: MINUTE },
     ];
     const wait = throttleHit(keys);
     if (wait > 0) throwErr('throttled', `命運還在翻頁，請等 ${wait} 秒再試。`, 429, { wait });
@@ -308,14 +435,28 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     return (thread.characters || []).find((c) => c.playerId === playerId && c.status !== 'dead' && c.status !== 'insane') || null;
   }
 
+  function cleanNextItem(raw) {
+    if (typeof raw !== 'string') return '';
+    let cleaned = raw.replace(/\s+/g, ' ').trim();
+    if (!cleaned || isPlaceholderText(cleaned)) return '';
+    if ((cleaned.match(/「/g) || []).length !== (cleaned.match(/」/g) || []).length) return '';
+    if ((cleaned.match(/『/g) || []).length !== (cleaned.match(/』/g) || []).length) return '';
+    if (Array.from(cleaned).length > 24) {
+      const chars = Array.from(cleaned);
+      let at = -1;
+      for (let i = 0; i < Math.min(24, chars.length); i++) if (/[，。！？；、,.!?;:]/.test(chars[i])) at = i;
+      if (at < 0) return '';
+      cleaned = chars.slice(0, at).join('').trim();
+    }
+    cleaned = cleaned.replace(/[，。！？；、,.!?;:]+$/u, '').trim();
+    return Array.from(cleaned).length <= 24 ? toTW(cleaned) : '';
+  }
+
   function cleanNextValue(value) {
     if (!Array.isArray(value)) return [];
     const out = [];
     for (const raw of value) {
-      if (typeof raw !== 'string') continue;
-      const cleaned = raw.replace(/\s+/g, ' ').trim();
-      if (isPlaceholderText(cleaned)) continue;
-      const item = cutChars(toTW(cleaned), 24);
+      const item = cleanNextItem(raw);
       if (item && !out.includes(item)) out.push(item);
       if (out.length >= 3) break;
     }
@@ -330,7 +471,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       if (item && !out.includes(item) && !avoid.has(item)) out.push(item);
     };
     for (const hook of (Array.isArray(state.hooks) ? state.hooks : [])) {
-      if (!hook?.done && text(hook?.text)) push(`追查「${cutChars(text(hook.text), 16)}」`);
+      if (!hook?.done && text(hook?.text)) {
+        const clue = text(hook.text);
+        const candidate = /[「」『』]/.test(clue) ? `追查${clue}` : `追查「${clue}」`;
+        if (Array.from(candidate).length <= 24) push(candidate);
+      }
     }
     const verbs = ['探問', '觀察', '跟蹤', '盤查', '求助'];
     (Array.isArray(state.npcs) ? state.npcs : []).slice(0, verbs.length).forEach((npc, index) => {
@@ -357,7 +502,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     if (!Array.isArray(value)) return [];
     return value.map((entry) => ({
       by: text(entry?.by, 16) || '旅人',
-      text: cutChars(text(entry?.text), 40),
+      text: R.cleanPunctuation(cutChars(text(entry?.text), 40)),
       at: int(entry?.at, 0),
     })).filter((entry) => entry.text).slice(-40);
   }
@@ -366,12 +511,176 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     if (!thread.state || typeof thread.state !== 'object') thread.state = { location: '', time: '', npcs: [], factions: [], hooks: [], combat: null };
     thread.state.log = cleanLog(thread.state.log);
     thread.state.next = completeNext(thread, thread.state.next, false);
+    for (const char of thread.characters || []) {
+      if (char?.san === null || char?.san === undefined || !char.attrs) continue;
+      const pow = Math.min(99, int(char.attrs.pow, 0));
+      const oldMax = pow * 5;
+      if (pow > 0 && int(char.maxSan, 0) === oldMax && oldMax !== pow) {
+        const oldSan = int(char.san, oldMax);
+        const lost = Math.max(0, oldMax - oldSan);
+        char.maxSan = pow;
+        char.san = oldSan === 0 ? 0 : Math.max(1, pow - lost);
+      } else if (pow > 0 && int(char.maxSan, 0) > 99) {
+        char.maxSan = 99;
+        char.san = Math.min(99, int(char.san, 0));
+      }
+    }
+    if (thread.state?.combat && livePcs(thread).length === 0) thread.state.combat = null;
+  }
+
+
+  function drawQuestKind() {
+    return QUEST_KINDS[Math.min(QUEST_KINDS.length - 1, Math.floor(unit() * QUEST_KINDS.length))];
+  }
+
+  function questString(value, max) {
+    const clean = text(value, max);
+    return clean ? R.cleanPunctuation(toTW(clean).replace(/迴音/g, '回音')) : '';
+  }
+
+  function prepareQuest(thread, raw, kind) {
+    const invalid = validateQuestData(raw);
+    if (invalid) throw new Error(`invalid quest: ${invalid}`);
+    const hidden = hiddenQuestNames(raw).map((name) => questString(name, 30)).filter(Boolean);
+    const mentionsHidden = (value) => hidden.some((name) => String(value || '').includes(name));
+    const truth = raw.truth.map((x) => questString(x, 180)).filter(Boolean).slice(0, 4);
+    const stages = raw.stages.map((stage) => ({
+      goal: questString(stage.goal, 60),
+      done: questString(stage.done, 140),
+      clues: (Array.isArray(stage.clues) ? stage.clues : []).map((x) => questString(x, 120)).filter(Boolean).slice(0, 5),
+    }));
+    const npcs = raw.npcs.map((npc) => ({
+      name: questString(npc.name, 30),
+      note: questString(npc.note, 140),
+    })).filter((npc) => npc.name).slice(0, 6);
+    const starts = (Array.isArray(raw.starts) ? raw.starts : [])
+      .map((x) => questString(x, 24))
+      .filter((x) => x && !mentionsHidden(x))
+      .slice(0, 3);
+    const consequence = questString(raw.consequence, 100);
+    return {
+      quest: {
+        kind,
+        truth,
+        giver: questString(raw.giver, 50),
+        plea: questString(raw.problem, 180),
+        goal: questString(raw.goal, 40),
+        deadline: questString(raw.deadline, 60).replace(/[，。！？；、,.!?;：:]+$/u, ''),
+        consequence: mentionsHidden(consequence) ? '' : consequence,
+        stages,
+        endings: questString(raw.endings, 180),
+        reward: thread.world === 'cyber' ? 120 : thread.world === 'coc' ? 40 : 60,
+        stage: 0,
+        status: 'open',
+        raised: false,
+      },
+      location: questString(raw.location, 100),
+      npcs,
+      starts,
+      hidden,
+    };
+  }
+
+  function sameNpcName(a, b) {
+    return String(a || '').replace(/[\s·‧・•]/g, '') === String(b || '').replace(/[\s·‧・•]/g, '');
+  }
+
+  function applyPreparedQuest(thread, prepared) {
+    const state = thread.state;
+    state.quest = prepared.quest;
+    for (const incoming of prepared.npcs) {
+      let npc = state.npcs.find((x) => sameNpcName(x.name, incoming.name));
+      if (!npc && state.npcs.length < 12) {
+        npc = { name: incoming.name, attitude: 0, note: '' };
+        state.npcs.push(npc);
+      }
+      if (npc && incoming.note) npc.note = incoming.note;
+    }
+    if (!state.npcs.some((x) => sameNpcName(x.name, prepared.quest.giver)) && state.npcs.length < 12) {
+      state.npcs.push({ name: prepared.quest.giver, attitude: 0, note: '' });
+    }
+    for (const npc of state.npcs) {
+      if (!npc.note) continue;
+      const isHidden = prepared.hidden.some((name) => sameNpcName(name, npc.name));
+      if (isHidden || prepared.hidden.some((name) => npc.note.includes(name))) npc.note = '';
+    }
+    if (!text(state.location) && prepared.location) state.location = prepared.location;
+    if (prepared.starts.length) {
+      const hiddenHit = (value) => prepared.hidden.some((name) => value.includes(name));
+      const out = cleanNextValue(prepared.starts).filter((x) => !hiddenHit(x));
+      for (const item of fallbackNext(thread)) {
+        if (out.length >= 3) break;
+        if (!out.includes(item) && !hiddenHit(item)) out.push(item);
+      }
+      state.next = out.slice(0, 3);
+    }
+  }
+
+  function addQuestTurn(thread, player, kind) {
+    const turn = {
+      id: id('turn'), type: 'quest', by: '委託', playerId: player?.id || thread.ownerId, characterId: null,
+      text: '有人上門求助', status: 'narrating', rolls: [], verdict: null, narrative: '', notices: [], engine: '', at: now(),
+      questKind: kind,
+    };
+    thread.turns.push(turn);
+    if (thread.turns.length > 240) thread.turns = thread.turns.slice(-240);
+    return turn;
+  }
+
+  function removeQuestTurn(thread, turn) {
+    thread.turns = (thread.turns || []).filter((x) => x.id !== turn.id);
+    deleteUsage(turn.id);
+  }
+
+  function addEndingTurn(thread) {
+    const turn = {
+      id: id('turn'), type: 'ending', by: 'GM', playerId: null, characterId: null,
+      text: '收尾', status: 'narrating', rolls: [], verdict: null, narrative: '', notices: [], engine: '', at: now(),
+    };
+    thread.turns.push(turn);
+    if (thread.turns.length > 240) thread.turns = thread.turns.slice(-240);
+    return turn;
+  }
+
+  function removeEndingTurn(thread, turn) {
+    thread.turns = (thread.turns || []).filter((x) => x.id !== turn.id);
+  }
+
+  function hasPlayedTurns(thread) {
+    return (thread.turns || []).some((t) => t.status === 'done' && (t.type === 'action' || t.type === 'world'));
+  }
+
+  function questInProgress(thread) {
+    return (thread.turns || []).some((x) => x.type === 'quest' && (x.status === 'judging' || x.status === 'narrating'));
+  }
+
+  function requestQuest(thread, player, iphash, useThrottle) {
+    if (thread.state?.quest) throwErr('has_quest', '這團已經有委託。', 409);
+    if (questInProgress(thread)) throwErr('quest_busy', '委託正在產生，請等它寫完。', 409);
+    if (useThrottle && player) checkGmThrottle({ player, thread, iphash });
+    const turn = addQuestTurn(thread, player, drawQuestKind());
+    if (useThrottle && player) recordGmUsage({ player, thread, iphash, batch: turn.id });
+    persist(thread);
+    scheduleTurn(thread.id, turn.id);
+    return turn;
+  }
+
+  async function processQuestTurn(thread, turn) {
+    if (thread.state?.quest) throw new Error('quest already exists');
+    const world = worldFor(thread);
+    const out = await gm.createQuest({ world, thread, kind: turn.questKind || drawQuestKind() });
+    turn.engine = out.engine;
+    const prepared = prepareQuest(thread, out.data, turn.questKind || QUEST_KINDS[0]);
+    applyPreparedQuest(thread, prepared);
+    turn.by = prepared.quest.giver;
+    turn.narrative = R.cleanPunctuation(`${prepared.quest.plea}\n每人報酬 ${prepared.quest.reward} ${world.currency}，期限：${prepared.quest.deadline}。`);
+    turn.status = 'done';
   }
 
   function cleanMemo(value, narrative) {
     const raw = typeof value === 'string' && value.trim() ? value.trim() : '';
     const source = raw && !isPlaceholderText(raw) ? raw : firstSentence(narrative);
-    return cutChars(toTW(source.replace(/\s+/g, ' ').trim()), 40);
+    return cutChars(R.cleanPunctuation(toTW(source.replace(/\s+/g, ' ').trim())), 40);
   }
 
   function recordRoundMemory(thread, turn, raw) {
@@ -405,7 +714,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       let failure = 0;
       let best = null;
       for (const turn of ownTurns) {
-        for (const roll of (turn.rolls || []).filter((x) => x && typeof x === 'object' && x.actor === char.name)) {
+        for (const roll of (turn.rolls || []).filter((x) => x && typeof x === 'object' && x.actor === char.name && x.kind !== 'san' && !x.sideEffect)) {
           if (roll.success === true) success += 1;
           if (roll.success === false) failure += 1;
           const critical = rollCritical(roll);
@@ -420,7 +729,10 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
         ? `；最關鍵的是「${cutChars(best.turn.text, 300)}」中的${best.roll.label || '判定'}判定（${best.critical || thresholdText(best.roll, best.gap)}）`
         : '；沒有留下關鍵判定';
       const endState = char.status === 'dead' ? '死亡' : char.status === 'insane' ? '理智崩潰但仍活著' : char.status === 'down' ? '倒地但仍活著' : '活著';
-      lines.push(`${char.name}經歷 ${total} 次判定，${success} 次成功、${failure} 次失敗${key}。陣營從${R.alignName(char.startAlign)}到${R.alignName(char.align)}，最後${endState}。`);
+      const startAlign = R.alignName(char.startAlign);
+      const finalAlign = R.alignName(char.align);
+      const alignPart = startAlign === finalAlign ? '' : `陣營從${startAlign}到${finalAlign}，`;
+      lines.push(`${char.name}經歷 ${total} 次判定，${success} 次成功、${failure} 次失敗${key}。${alignPart}最後${endState}。`);
     }
 
     const worldResults = { accept: '照著發生', partial: '部分發生', twist: '意外成真' };
@@ -430,7 +742,10 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     }
 
     const memories = (Array.isArray(thread.state?.log) ? thread.state.log : []).filter((x) => text(x?.text)).slice(-3);
-    if (memories.length) lines.push(`最後發生的事：${memories.map((x) => x.text).join('；')}。`);
+    if (memories.length) {
+      const pieces = memories.map((x) => text(x.text).replace(/[，。！？；、,.!?;：:]+$/u, '')).filter(Boolean);
+      if (pieces.length) lines.push(`最後發生的事：${pieces.join('；')}。`);
+    }
 
     const standing = (thread.state?.combat?.foes || []).filter((f) => int(f?.hp, 0) > 0);
     if (standing.length) lines.push(`還站著的敵人：${standing.map((f) => `${f.name} HP ${int(f.hp, 0)}`).join('、')}。`);
@@ -440,7 +755,14 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const open = hooks.filter((x) => !x?.done && text(x.text)).map((x) => x.text);
     if (done.length) lines.push(`了結的伏筆：${done.join('、')}。`);
     if (open.length) lines.push(`未了的伏筆：${open.join('、')}。`);
-    return { title: `${thread.title}：結局回顧`, lines };
+    const quest = thread.state?.quest;
+    if (quest) {
+      lines.push(quest.status === 'done'
+        ? `委託「${quest.goal}」完成了。`
+        : `委託「${quest.goal}」沒有完成${quest.consequence ? `：${quest.consequence}` : '。'}`);
+      lines.push(`真相：${(Array.isArray(quest.truth) ? quest.truth : []).join('')}`);
+    }
+    return { title: `${thread.title}：結局回顧`, lines: lines.map((line) => R.cleanPunctuation(line)) };
   }
 
   function noteWatch(thread, player, iphash) {
@@ -477,8 +799,64 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     };
   }
 
+  function publicQuest(thread) {
+    const quest = thread.state?.quest;
+    if (!quest || !Array.isArray(quest.stages) || !quest.stages.length) return null;
+    const index = Math.min(Math.max(int(quest.stage, 0), 0), quest.stages.length - 1);
+    return {
+      giver: quest.giver,
+      plea: quest.plea,
+      goal: quest.goal,
+      deadline: quest.deadline,
+      reward: int(quest.reward, 0),
+      consequence: quest.consequence,
+      status: quest.status,
+      stage: index + 1,
+      total: quest.stages.length,
+      stageGoal: quest.stages[index]?.goal || '',
+    };
+  }
+
+  function pushDetails(thread, char, excludeTurnId = '') {
+    if (!char || worldFor(thread).system !== 'coc' || thread.state?.combat) return null;
+    const last = [...(thread.turns || [])].reverse().find((t) => t.type === 'action' && t.characterId === char.id && t.status === 'done');
+    if (!last || last.input?.push) return null;
+    const pendingPush = (thread.turns || []).some((t) => t.type === 'action' && t.characterId === char.id && t.id !== excludeTurnId && t.input?.push?.turnId === last.id && (t.status === 'judging' || t.status === 'narrating' || t.status === 'done'));
+    if (pendingPush) return null;
+    const roll = (last.rolls || []).find((x) => x && x.kind === 'check' && x.die === 'd100' && !x.sideEffect && !x.pushed);
+    if (!roll || roll.success !== false || int(roll.dc, 0) <= 0) return null;
+    const world = worldFor(thread);
+    const skillKey = text(roll.skill, 40) || keyOf(world.skills, roll.label);
+    return {
+      turnId: last.id,
+      skill: text(roll.label, 40),
+      skillKey,
+      dc: int(roll.dc, 0),
+      level: roll.level === 'hard' || roll.level === 'extreme' ? roll.level : 'regular',
+      adv: roll.adv === 'adv' || roll.adv === 'dis' ? roll.adv : 'none',
+    };
+  }
+
+  function pushOffer(thread, char) {
+    const details = pushDetails(thread, char);
+    return details ? { turnId: details.turnId, skill: details.skill } : null;
+  }
+
+  function lastStandFor(thread, char) {
+    return !!char && char.status === 'down' && livePcs(thread).length === 0;
+  }
+
   function view(thread, player, watching) {
     const mineChar = player ? activeCharacter(thread, player.id) : null;
+    const publicState = clone(thread.state || {});
+    delete publicState.quest;
+    if (Array.isArray(publicState.npcs)) {
+      publicState.npcs = publicState.npcs.map((npc) => {
+        const clean = { ...npc };
+        delete clean.place;
+        return clean;
+      });
+    }
     return {
       ...card(thread, player),
       watching: watching ?? (watchers.get(thread.id) || new Map()).size,
@@ -488,8 +866,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
         characterId: mineChar?.id || null,
       },
       custom: thread.custom || null,
+      quest: publicQuest(thread),
+      push: pushOffer(thread, mineChar),
+      lastStand: lastStandFor(thread, mineChar),
       characters: clone(thread.characters || []),
-      state: clone(thread.state),
+      state: publicState,
       turns: clone((thread.turns || []).slice(-60).map(turnPublic)),
       alignLog: clone(thread.alignLog || []),
       epilogue: thread.status === 'ended' ? buildEpilogue(thread) : null,
@@ -510,7 +891,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
 
   function addNotice(turn, kind, noticeText) {
     if (!turn.notices) turn.notices = [];
-    turn.notices.push({ kind, text: toTW(noticeText) });
+    turn.notices.push({ kind, text: R.cleanPunctuation(toTW(noticeText)) });
   }
 
   function applyItem(items, name, delta, fx = undefined) {
@@ -522,7 +903,18 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     for (let i = items.length - 1; i >= 0; i--) if (int(items[i].qty, 0) <= 0) items.splice(i, 1);
   }
 
-  function applyWorldUpdates(thread, updates) {
+  function questHiddenNow(thread, extraNames = []) {
+    const quest = thread.state?.quest;
+    if (!quest || !Array.isArray(quest.truth) || !quest.truth.length) return [];
+    const truth = quest.truth.join('');
+    const plea = String(quest.plea || '');
+    const giver = String(quest.giver || '');
+    const names = new Set(extraNames.filter(Boolean));
+    for (const npc of thread.state.npcs || []) if (npc.name) names.add(npc.name);
+    return [...names].filter((name) => truth.includes(name) && !plea.includes(name) && !giver.includes(name));
+  }
+
+  function applyWorldUpdates(thread, updates, options = {}) {
     if (!updates || typeof updates !== 'object') return;
     const state = thread.state;
     const location = modelText(updates.location, 100);
@@ -543,7 +935,14 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
         if (npc) {
           npc.attitude = clamp(raw.attitude, -3, 3, npc.attitude || 0);
           const note = modelText(raw.note, 140);
-          if (note) npc.note = toTW(note);
+          if (note) {
+            const noteTW = toTW(note);
+            const hiddenNow = questHiddenNow(thread, [name]);
+            const isHidden = hiddenNow.some((h) => sameNpcName(h, name) || sameNpcName(h, toTW(name)));
+            if (!isHidden && !hiddenNow.some((h) => noteTW.includes(h))) npc.note = noteTW;
+          }
+          const place = modelText(raw.place, 15);
+          if (place) npc.place = toTW(cutChars(place, 15));
         }
       }
       state.npcs = state.npcs.slice(0, 12);
@@ -556,10 +955,12 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       }
     }
     if (Array.isArray(updates.hooksAdd)) {
+      const keyOfSentence = (value) => String(value || '').replace(/[\p{P}\s]/gu, '');
+      const nextKeys = new Set((Array.isArray(options.next) ? options.next : []).map(keyOfSentence).filter(Boolean));
       for (const raw of updates.hooksAdd) {
         const clean = modelText(raw, 120);
         const value = toTW(clean);
-        if (!value || state.hooks.some((h) => h.text === value)) continue;
+        if (!value || nextKeys.has(keyOfSentence(value)) || state.hooks.some((h) => h.text === value)) continue;
         if (state.hooks.filter((h) => !h.done).length >= 10) continue;
         while (state.hooks.length >= 10) {
           const oldestDone = state.hooks.findIndex((h) => h.done);
@@ -583,7 +984,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     }
   }
 
-  function applySelfUpdates(thread, turn, char, updates, rollSuccess) {
+  function applySelfUpdates(thread, turn, char, updates, rollSuccess, options = {}) {
     const self = updates?.self;
     if (!self || typeof self !== 'object' || !char) return;
     char.items = Array.isArray(char.items) ? char.items : [];
@@ -595,19 +996,23 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const beforeConditions = [...char.conditions];
     const beforeInspiration = int(char.inspiration, 0);
 
-    if (self.hp !== undefined && rollSuccess === false) {
+    if (self.hp !== undefined && rollSuccess === false && options.ignoreHp !== true) {
       const amount = clamp(self.hp, -8, 0, 0);
-      if (amount < 0) R.damage(char, -amount);
+      if (amount < 0) {
+        const loss = Math.min(-amount, Math.max(0, beforeHp - 1));
+        if (loss > 0) char.hp = Math.max(1, beforeHp - loss);
+      }
     }
-    if (thread.world === 'coc' && self.san !== undefined) {
-      const amount = clamp(self.san, -6, 0, 0);
-      if (amount < 0) R.sanLoss(char, -amount);
-    }
-    const addItem = modelText(self.addItem, 20);
+    const failed = rollSuccess === false;
+    const addItem = failed ? '' : modelText(self.addItem, 20);
     const removeItem = modelText(self.removeItem, 20);
     if (addItem) applyItem(char.items, addItem, 1);
     if (removeItem) applyItem(char.items, removeItem, -1);
-    if (self.gold !== undefined) char.gold = Math.max(0, int(char.gold, 0) + clamp(self.gold, -25, 25, 0));
+    if (self.gold !== undefined) {
+      const goldDelta = clamp(self.gold, -25, 25, 0);
+      const mayGain = goldDelta < 0 || (!failed && options.moneyMentioned === true);
+      if (mayGain) char.gold = Math.max(0, int(char.gold, 0) + goldDelta);
+    }
     if (Array.isArray(self.conditionsAdd)) {
       for (const c of self.conditionsAdd) if (VALID_CONDITIONS.has(c) && !char.conditions.includes(c)) char.conditions.push(c);
     }
@@ -615,7 +1020,10 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       const remove = new Set(self.conditionsRemove);
       char.conditions = char.conditions.filter((c) => !remove.has(c));
     }
-    if (self.inspiration !== undefined) char.inspiration = clamp(int(char.inspiration, 0) + (self.inspiration === true ? 1 : int(self.inspiration, 0)), 0, 3, 0);
+    if (self.inspiration !== undefined) {
+      const inspirationDelta = self.inspiration === true ? 1 : int(self.inspiration, 0);
+      if (!failed || inspirationDelta < 0) char.inspiration = clamp(int(char.inspiration, 0) + inspirationDelta, 0, 3, 0);
+    }
     if (self.align && typeof self.align === 'object') {
       const shift = R.shiftAlign(char, self.align);
       if (shift) {
@@ -637,7 +1045,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const goldDelta = int(char.gold, 0) - beforeGold;
     if (goldDelta) addNotice(turn, goldDelta > 0 ? 'gain' : 'warn', `〈${char.name}〉${goldDelta > 0 ? '得到' : '失去'} ${Math.abs(goldDelta)} ${worldFor(thread).currency}。`);
     const hpDelta = int(char.hp, 0) - beforeHp;
-    if (hpDelta) addNotice(turn, hpDelta > 0 ? 'gain' : 'warn', `〈${char.name}〉${hpDelta > 0 ? '得到' : '失去'} ${Math.abs(hpDelta)} 點 HP。`);
+    if (hpDelta) {
+      const plain = `〈${char.name}〉${hpDelta > 0 ? '得到' : '失去'} ${Math.abs(hpDelta)} 點 HP。`;
+      const explained = hpDelta < 0 && options.hpCause ? `〈${char.name}〉失去 ${Math.abs(hpDelta)} 點 HP（${options.hpCause}）。` : plain;
+      addNotice(turn, hpDelta > 0 ? 'gain' : 'warn', explained);
+    }
     if (beforeSan !== null) {
       const sanDelta = int(char.san, 0) - beforeSan;
       if (sanDelta) addNotice(turn, sanDelta > 0 ? 'gain' : 'warn', `〈${char.name}〉${sanDelta > 0 ? '得到' : '失去'} ${Math.abs(sanDelta)} 點 SAN。`);
@@ -683,15 +1095,17 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     return false;
   }
 
-  function advanceCombat(thread, turn, rolls, notices) {
+  function advanceCombat(thread, turn, rolls, notices, initial = false) {
     const combat = thread.state.combat;
     if (!combat || finishCombatIfNeeded(thread, turn, rolls, notices)) return;
     const order = combat.order || [];
     if (!order.length) return;
     let steps = 0;
+    let firstStep = true;
     while (steps++ < order.length + 2) {
       combat.idx = (int(combat.idx, 0) + 1) % order.length;
-      if (combat.idx === 0) combat.round = int(combat.round, 1) + 1;
+      if (combat.idx === 0 && !(initial && firstStep)) combat.round = int(combat.round, 1) + 1;
+      firstStep = false;
       const entry = order[combat.idx];
       if (entry.side === 'pc') {
         const pc = thread.characters.find((c) => c.id === entry.id);
@@ -707,6 +1121,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       if (!targets.length) break;
       const target = targets[Math.floor(unit() * targets.length)];
       const roll = R.attack(worldFor(thread), foe, target, { rng });
+      if (int(target.hp, 0) <= 0) roll.defeated = true;
       rolls.push(roll);
       if (target.status === 'down') notices.push({ kind: 'death', text: `${target.name}倒下了，需要救援或死亡豁免。` });
       if (finishCombatIfNeeded(thread, turn, rolls, notices)) return;
@@ -715,9 +1130,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
 
   function startCombatFor(thread, actor, enemies, turn, notices) {
     const pcs = livePcs(thread);
-    const combat = R.startCombat(pcs, enemies, rng);
-    const pos = combat.order.findIndex((x) => x.side === 'pc' && x.id === actor.id);
-    if (pos >= 0) combat.idx = pos;
+    const combat = R.startCombat(pcs, enemies, rng, worldFor(thread).system);
+    combat.idx = -1;
     combat.waitingSince = now();
     thread.state.combat = combat;
     notices.push({ kind: 'combat', text: `遭遇戰開始：${combat.foes.map((f) => f.name).join('、')}。` });
@@ -740,21 +1154,98 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     return live[0];
   }
 
-  function resolveActionRolls(thread, turn, char, judgment, input) {
+  function resolveSanity(thread, turn, char, judgment, rolls) {
+    if (worldFor(thread).system !== 'coc' || !char || char.san === null) return;
+    const horror = judgment?.horror === 'minor' || judgment?.horror === 'major' ? judgment.horror : 'none';
+    if (horror === 'none' || rolls.some((x) => x?.kind === 'san')) return;
+    const beforeSan = Math.max(0, int(char.san, 0));
+    const used = rollDie(100);
+    const success = used <= beforeSan;
+    const loss = horror === 'major' ? (success ? 1 : rollDie(8)) : (success ? 0 : rollDie(4));
+    rolls.push({
+      kind: 'san', actor: char.name, label: '理智檢定', die: 'd100', dice: [used], used,
+      adv: 'none', parts: [], bonus: 0, total: used, dc: beforeSan, success, crit: null,
+      horror, loss,
+    });
+    R.loseSan(char, loss);
+    addNotice(turn, loss ? 'warn' : 'event', `〈${char.name}〉理智檢定${success ? '成功' : '失敗'}${loss ? `，失去 ${loss} 點 SAN` : '，沒有失去 SAN'}。`);
+    if (loss >= 5) {
+      const intTarget = clamp(char.attrs?.int, 1, 99, 0);
+      const intUsed = rollDie(100);
+      const intSuccess = intTarget > 0 && intUsed <= intTarget;
+      rolls.push({
+        kind: 'check', sideEffect: 'sanity-int', actor: char.name, label: '智力檢定（臨時瘋狂）', die: 'd100', dice: [intUsed], used: intUsed,
+        adv: 'none', parts: [{ name: '智力', value: intTarget }], bonus: 0, total: intUsed, dc: intTarget, success: intSuccess, crit: null,
+      });
+      char.conditions = Array.isArray(char.conditions) ? char.conditions : [];
+      if (intSuccess) {
+        if (!char.conditions.includes('臨時瘋狂')) char.conditions.push('臨時瘋狂');
+        addNotice(turn, 'warn', `〈${char.name}〉智力檢定成功，陷入「臨時瘋狂」。`);
+      } else {
+        addNotice(turn, 'event', `〈${char.name}〉智力檢定失敗，沒有陷入「臨時瘋狂」。`);
+      }
+    }
+    if (int(char.san, 0) === 0) addNotice(turn, 'warn', `〈${char.name}〉理智歸零，陷入瘋狂。`);
+  }
+
+  function resolveActionRolls(thread, turn, char, judgment, input, { lastStand = false } = {}) {
     const world = worldFor(thread);
     const rolls = [];
     const notices = [];
-    const judgedKind = ['free', 'check', 'attack', 'cast', 'save'].includes(judgment.kind) ? judgment.kind : 'check';
-    let kind = judgedKind;
-    const enemies = Array.isArray(judgment.enemies) ? judgment.enemies.filter((x) => x && typeof x === 'object') : [];
+    const push = input?.push && typeof input.push === 'object' ? input.push : null;
+    const judgedKind = judgedKindFor(judgment, char);
+    let kind = push ? 'check' : judgedKind;
+    if (!push && judgedKind === 'free' && (judgment.risky === true || isRiskyText(turn?.text))) kind = 'check';
+    judgment = { ...judgment, horror: judgment.horror === 'minor' || judgment.horror === 'major' ? judgment.horror : 'none' };
+    if (lastStand) {
+      kind = 'check';
+      judgment = { ...judgment, kind: 'check', strike: false, enemies: [], dc: clamp(judgment.dc, 5, 25, 10) };
+    }
+    const explicitAttack = !lastStand && isAttackText(turn?.text);
+    const threatOnly = !push && isThreatText(turn?.text) && !explicitAttack;
+    if (threatOnly) {
+      kind = 'check';
+      judgment = {
+        ...judgment,
+        kind: 'check',
+        strike: false,
+        enemies: [],
+        skill: (world.skills || []).some((x) => x.key === 'intimidate') ? 'intimidate' : judgment.skill,
+      };
+    }
+    const enemies = push ? [] : (Array.isArray(judgment.enemies) ? judgment.enemies.filter((x) => x && typeof x === 'object') : []);
     const cleanEnemies = enemies.map((enemy) => isPlaceholderText(enemy.name) ? { ...enemy, name: '' } : enemy);
+    const hadCombat = !!thread.state.combat;
     if (cleanEnemies.length && !thread.state.combat) startCombatFor(thread, char, cleanEnemies, turn, notices);
+    const startedCombat = !hadCombat && !!thread.state.combat;
+    const involvedFoes = [...(thread.state.combat?.foes || [])];
 
-    const attackIntent = !!thread.state.combat && (judgment.strike === true || isAttackText(turn?.text));
+    const attackIntent = !push && !threatOnly && !!thread.state.combat && (judgment.strike === true || explicitAttack);
     if (attackIntent && ['free', 'check', 'save'].includes(kind)) kind = 'attack';
 
     let success = null;
-    if (judgedKind === 'cast') {
+    let pushFailed = false;
+    let pushDamage = 0;
+    if (push) {
+      const roll = R.check(world, char, {
+        skill: text(push.skillKey, 40) || keyOf(world.skills, push.skill),
+        level: push.level,
+        targetDc: push.dc,
+        adv: push.adv,
+        inspire: false,
+        rng,
+      });
+      roll.pushed = true;
+      rolls.push(roll);
+      success = roll.success;
+      if (!success) {
+        pushFailed = true;
+        pushDamage = rollDie(3);
+        R.damage(char, pushDamage);
+        notices.push({ kind: 'warn', text: `${char.name}推骰失敗，失去 ${pushDamage} 點 HP。` });
+        if (char.status === 'down') notices.push({ kind: 'death', text: `${char.name}倒下了，需要救援或死亡豁免。` });
+      }
+    } else if (judgedKind === 'cast') {
       if (int(char.slots?.now, 0) <= 0) {
         const roll = {
           kind: 'check', actor: char.name, label: '施法', die: 'd20', dice: [], used: 0, adv: 'none', parts: [],
@@ -769,9 +1260,9 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       }
     }
 
-    if (success !== false && (kind === 'check' || kind === 'cast')) {
+    if (!push && success !== false && (kind === 'check' || kind === 'cast')) {
       const roll = R.check(world, char, {
-        skill: keyOf(world.skills, judgment.skill) || world.skills?.[0]?.key,
+        skill: pickSkill(world, judgment.skill, turn?.text),
         dc: judgment.dc,
         level: judgment.level,
         adv: judgment.adv,
@@ -780,14 +1271,16 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       });
       rolls.push(roll);
       success = roll.success;
-    } else if (success !== false && kind === 'save') {
+    } else if (!push && success !== false && kind === 'save') {
       const roll = R.save(world, char, { attr: keyOf(world.attrs, judgment.attr), dc: judgment.dc, adv: judgment.adv, rng });
       rolls.push(roll);
       success = roll.success;
-    } else if (success !== false && kind === 'attack') {
+    } else if (!push && success !== false && kind === 'attack') {
       const target = pickAttackTarget(thread.state.combat, judgment, turn?.text);
       if (target) {
         const roll = R.attack(world, char, target, { rng, adv: judgment.adv });
+        if (isUnarmedText(turn?.text, char.attack?.name)) roll.label = '徒手';
+        if (int(target.hp, 0) <= 0) roll.defeated = true;
         rolls.push(roll);
         success = roll.success;
       } else {
@@ -800,23 +1293,99 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       }
     }
 
+    resolveSanity(thread, turn, char, judgment, rolls);
     if (success !== null) {
       const xp = success ? 15 : 5;
       const levelText = R.gainXp(world, char, xp);
       notices.push({ kind: 'gain', text: `${char.name}獲得 ${xp} 點經驗。` });
       if (levelText) notices.push({ kind: 'level', text: levelText });
     }
-    if (thread.state.combat) advanceCombat(thread, turn, rolls, notices);
+    let lastStandResult = null;
+    if (lastStand && success !== null) {
+      char.death = char.death && typeof char.death === 'object' ? char.death : { ok: 0, fail: 0 };
+      if (success) {
+        char.hp = 1;
+        char.status = 'alive';
+        char.death = { ok: 0, fail: 0 };
+        notices.push({ kind: 'gain', text: `〈${char.name}〉撐過來了，剩 1 HP。` });
+      } else {
+        char.death.fail = int(char.death.fail, 0) + 1;
+        if (char.death.fail >= 3) {
+          char.hp = 0;
+          char.status = 'dead';
+          char.afterlife = R.afterlife(char.align);
+          notices.push({ kind: 'death', text: `${char.name}死亡，靈魂前往${char.afterlife}。` });
+        } else {
+          notices.push({ kind: 'event', text: `${char.name}沒有撐過來，仍倒在地上。` });
+        }
+      }
+      lastStandResult = { actor: char.name, success, dead: char.status === 'dead' };
+    }
+    if (thread.state.combat) advanceCombat(thread, turn, rolls, notices, startedCombat);
     finishCombatIfNeeded(thread, turn, rolls, notices);
     for (const notice of notices) addNotice(turn, notice.kind, notice.text);
-    return { rolls, success, judgment: { ...judgment, kind }, combat: clone(thread.state.combat) };
+    const defeatedFoes = [...new Set(involvedFoes.filter((foe) => int(foe.hp, 0) <= 0).map((foe) => foe.name).filter(Boolean))];
+    const downedCharacters = (thread.characters || []).filter((c) => c.status === 'down').map((c) => c.name).filter(Boolean);
+    return { rolls, success, judgment: { ...judgment, kind }, combat: clone(thread.state.combat), combatTouched: hadCombat || startedCombat || !!thread.state.combat, defeatedFoes, downedCharacters, pushFailed, pushDamage, lastStand: lastStandResult };
   }
 
   function normalizeNarrativeResult(raw) {
     return {
       narrative: cutNarrative(raw.narrative),
       updates: raw.updates && typeof raw.updates === 'object' ? raw.updates : {},
+      quest: raw.quest && typeof raw.quest === 'object' ? raw.quest : null,
     };
+  }
+
+  function applyQuestOutcome(thread, turn, rawQuest, { action, rolls }) {
+    const quest = thread.state?.quest;
+    if (!quest || !rawQuest || typeof rawQuest !== 'object' || quest.status === 'done') return;
+    if (typeof rawQuest.declined === 'boolean') {
+      const nextStatus = rawQuest.declined ? 'declined' : 'open';
+      if (quest.status !== nextStatus) {
+        quest.status = nextStatus;
+        addNotice(turn, 'event', rawQuest.declined ? '隊伍拒絕了這份委託。' : '隊伍重新接下這份委託。');
+      }
+    }
+    const actor = thread.characters.find((c) => c.id === turn.characterId);
+    const ownRolls = (Array.isArray(rolls) ? rolls : []).filter((roll) => (!actor || roll.actor === actor.name) && roll.kind !== 'san' && !roll.sideEffect);
+    if (rawQuest.raise === true && !quest.raised && ownRolls.some((roll) => roll.success === true)) {
+      quest.reward = Math.floor(int(quest.reward, 0) * 1.5);
+      quest.raised = true;
+      addNotice(turn, 'gain', `委託報酬提高為 ${quest.reward} ${worldFor(thread).currency}。`);
+    }
+    if (!action || rawQuest.stageDone !== true || quest.status !== 'open') return;
+    if (ownRolls.some((roll) => roll.success === false)) return;
+    const index = Math.min(Math.max(int(quest.stage, 0), 0), quest.stages.length - 1);
+    const finalStage = index >= quest.stages.length - 1;
+    if (finalStage && liveFoes(thread.state.combat).length) return;
+    if (!finalStage) {
+      quest.stage = index + 1;
+      addNotice(turn, 'event', `委託推進：現在要${quest.stages[quest.stage].goal}。`);
+      return;
+    }
+    quest.status = 'done';
+    for (const char of thread.characters || []) {
+      if (char.status === 'dead') continue;
+      char.gold = int(char.gold, 0) + int(quest.reward, 0);
+      const levelText = R.gainXp(worldFor(thread), char, 50);
+      addNotice(turn, 'gain', `〈${char.name}〉完成委託，得到 ${quest.reward} ${worldFor(thread).currency} 與 50 點經驗。`);
+      if (levelText) addNotice(turn, 'level', levelText);
+    }
+  }
+
+  async function processEndingTurn(thread, turn) {
+    const out = await gm.writeEnding({ world: worldFor(thread), thread });
+    turn.engine = out.engine;
+    let narrative = toTW(String(out.data?.narrative || '').replace(/\r/g, '').trim());
+    if (!narrative) throw new Error('empty ending');
+    if (Array.from(narrative).length > 500) {
+      const chars = Array.from(narrative).slice(0, 500).join('');
+      const last = Math.max(chars.lastIndexOf('。'), chars.lastIndexOf('！'), chars.lastIndexOf('？'));
+      narrative = last >= 199 ? chars.slice(0, last + 1) : chars;
+    }
+    turn.narrative = R.cleanPunctuation(narrative);
+    turn.status = 'done';
   }
 
   async function processWorldTurn(thread, turn, player) {
@@ -826,20 +1395,28 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const verdict = normalizeVerdict(out.data);
     const normalized = normalizeNarrativeResult(out.data);
     turn.verdict = verdict;
-    turn.narrative = normalized.narrative;
-    if (verdict.result !== 'reject') applyWorldUpdates(thread, normalized.updates);
+    turn.narrative = R.cleanPunctuation(removeRepeatedSentences(thread, normalized.narrative));
+    if (verdict.result !== 'reject') applyWorldUpdates(thread, normalized.updates, { next: out.data?.next });
+    if (verdict.result !== 'reject') applyQuestOutcome(thread, turn, normalized.quest, { action: false, rolls: [] });
     turn.status = 'done';
     recordRoundMemory(thread, turn, out.data);
   }
 
   async function processActionTurn(thread, turn, player, input) {
     const char = thread.characters.find((c) => c.id === turn.characterId);
-    if (!char || char.status !== 'alive') throw new Error('character unavailable');
-    combatGate(thread, char); // 排隊期間先攻可能已輪到隊友
+    const lastStand = lastStandFor(thread, char);
+    if (!char || (char.status !== 'alive' && !lastStand)) throw new Error('character unavailable');
+    if (!lastStand) combatGate(thread, char); // 排隊期間先攻可能已輪到隊友
+    if (input.push && typeof input.push === 'object') {
+      if (lastStand) throw new Error('push no longer available');
+      const available = pushDetails(thread, char, turn.id);
+      if (!available || available.turnId !== input.push.turnId) throw new Error('push no longer available');
+    }
     const judgmentOut = await gm.judgeAction({ world: worldFor(thread), thread, character: char, input: { type: 'action', text: turn.text } });
     turn.engine = judgmentOut.engine;
     beginUndo(thread, turn);
-    const result = resolveActionRolls(thread, turn, char, judgmentOut.data, input);
+    const judgmentInput = { ...judgmentOut.data, stakes: cleanStakes(judgmentOut.data?.stakes) };
+    const result = resolveActionRolls(thread, turn, char, judgmentInput, input, { lastStand });
     turn.rolls = result.rolls;
     turn.status = 'narrating';
     persist(thread);
@@ -847,13 +1424,26 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const narrativeOut = await gm.narrateAction({
       world: worldFor(thread), thread, character: char,
       input: { type: 'action', text: turn.text },
-      results: { rolls: result.rolls, success: result.success, reason: judgmentOut.data.reason || '', combat: result.combat },
+      results: { rolls: result.rolls, success: result.success, reason: judgmentOut.data.reason || '', stakes: result.judgment.stakes || '', combat: result.combat, defeatedFoes: result.defeatedFoes, downedCharacters: result.downedCharacters, pushFailed: result.pushFailed, pushDamage: result.pushDamage, lastStand: result.lastStand },
     });
     turn.engine = narrativeOut.engine;
     const normalized = normalizeNarrativeResult(narrativeOut.data);
-    turn.narrative = normalized.narrative;
-    applyWorldUpdates(thread, normalized.updates);
-    applySelfUpdates(thread, turn, char, normalized.updates, result.success);
+    let narrativeText = pruneAttackContradictions(removeRepeatedSentences(thread, normalized.narrative), result.rolls.filter((roll) => roll?.kind === 'attack'));
+    const lead = attackLead(result.rolls);
+    if (lead) narrativeText = removeNumericDamageSentences(narrativeText);
+    if (lead) narrativeText = lead + narrativeText;
+    const missed = lead ? '' : failLead({ rolls: result.rolls, success: result.success, stakes: result.judgment.stakes, lastStand: result.lastStand });
+    if (missed && !narrativeText.includes(missed)) narrativeText = missed + narrativeText;
+    turn.narrative = R.cleanPunctuation(narrativeText);
+    const causeRoll = result.rolls.find((roll) => roll.actor === char.name && roll.kind !== 'san' && !roll.sideEffect);
+    const hpCause = result.judgment.stakes || `${causeRoll?.label || '判定'}失敗`;
+    applyWorldUpdates(thread, normalized.updates, { next: narrativeOut.data?.next });
+    applySelfUpdates(thread, turn, char, normalized.updates, result.success, {
+      ignoreHp: lastStand || result.combatTouched || result.rolls.some((roll) => roll?.kind === 'attack'),
+      hpCause,
+      moneyMentioned: mentionsMoney([narrativeText, turn.text], worldFor(thread).currency),
+    });
+    applyQuestOutcome(thread, turn, normalized.quest, { action: true, rolls: result.rolls });
     turn.status = 'done';
     recordRoundMemory(thread, turn, narrativeOut.data);
   }
@@ -904,7 +1494,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   function recoverOrphans(thread) {
     const orphans = (thread.turns || []).filter((t) => t.status === 'judging' || t.status === 'narrating');
     if (!orphans.length) return;
-    for (const turn of orphans) failTurn(thread, turn);
+    for (const turn of orphans) {
+      if (turn.type === 'quest') removeQuestTurn(thread, turn);
+      else if (turn.type === 'ending') removeEndingTurn(thread, turn);
+      else failTurn(thread, turn);
+    }
     persist(thread);
   }
 
@@ -917,11 +1511,15 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const input = turn.input || {};
     try {
       if (turn.type === 'world') await processWorldTurn(thread, turn, player);
+      else if (turn.type === 'quest') await processQuestTurn(thread, turn);
+      else if (turn.type === 'ending') await processEndingTurn(thread, turn);
       else await processActionTurn(thread, turn, player, input);
       delete thread.undo;
     } catch (e) {
       console.error('turn failed', turn.type, e?.message || e);
-      failTurn(thread, turn);
+      if (turn.type === 'quest') removeQuestTurn(thread, turn);
+      else if (turn.type === 'ending') removeEndingTurn(thread, turn);
+      else failTurn(thread, turn);
     }
     persist(thread);
   }
@@ -943,7 +1541,9 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     let changed = false;
     for (const turn of thread.turns || []) {
       if ((turn.status === 'judging' || turn.status === 'narrating') && now() - int(turn.at, 0) > 300_000) {
-        failTurn(thread, turn);
+        if (turn.type === 'quest') removeQuestTurn(thread, turn);
+        else if (turn.type === 'ending') removeEndingTurn(thread, turn);
+        else failTurn(thread, turn);
         changed = true;
       }
     }
@@ -990,7 +1590,9 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       return player;
     }
     checkSimpleThrottle(`newplayer:${iphash}`, 10, HOUR, '這個連線建立玩家太頻繁，請等 {wait} 秒。');
-    const player = { id: id('player'), name: toTW(text(body.name, 16) || '旅人'), code: makeCode(), iphash, createdAt: now() };
+    let playerId = id('player');
+    while (findPlayer(playerId)) playerId = id('player');
+    const player = { id: playerId, name: toTW(text(body.name, 16) || '旅人'), code: makeCode(), iphash, createdAt: now() };
     rows('INSERT INTO players (id, name, code, iphash, createdAt) VALUES (?, ?, ?, ?, ?)', player.id, player.name, player.code, player.iphash, player.createdAt);
     rows('INSERT INTO throttle (k, at, batch) VALUES (?, ?, ?)', `newplayer:${iphash}`, now(), null);
     return player;
@@ -1044,6 +1646,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     });
     rows('INSERT INTO throttle (k, at, batch) VALUES (?, ?, ?)', `openthread:${player.id}`, now(), null);
     persist(thread);
+    requestQuest(thread, player, null, false);
     return thread;
   }
 
@@ -1061,6 +1664,10 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
         align: { law: clamp(body.align?.law, -1, 1, 0), moral: clamp(body.align?.moral, -1, 1, 0) },
       };
       if (!input.name || !input.job || !input.background) throwErr('bad_input', '角色名、職業與背景都要填。', 400);
+      const nameKey = input.name.replace(/\s/g, '').toLowerCase();
+      if ((thread.characters || []).some((c) => c.status !== 'dead' && String(c.name || '').replace(/\s/g, '').toLowerCase() === nameKey)) {
+        throwErr('duplicate_name', '這個名字已經有還活著的角色使用。', 409);
+      }
       checkGmThrottle({ player, thread, iphash });
       const batch = id('gm');
       recordGmUsage({ player, thread, iphash, batch });
@@ -1104,16 +1711,31 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const content = toTW(text(body.text, 300));
     if (!content) throwErr('bad_input', '請先寫一點內容再送出。', 400);
     const char = activeCharacter(thread, player.id);
+    const lastStand = type === 'action' && lastStandFor(thread, char);
     if (type === 'action') {
-      if (!char || char.status !== 'alive') throwErr('need_character', '你需要一位仍能行動的角色。', 409);
-      combatGate(thread, char);
+      if (!char || (char.status !== 'alive' && !lastStand)) throwErr('need_character', '你需要一位仍能行動的角色。', 409);
+      if (!lastStand) combatGate(thread, char);
     } else if (!thread.open && !char) {
       throwErr('spectators_closed', '這團已關閉圍觀指令，先加入角色才能參與。', 403);
+    }
+    let pushInput = null;
+    if (body.push === true) {
+      if (lastStand) throwErr('no_push', '現在不能推骰。', 409);
+      const details = type === 'action' ? pushDetails(thread, char) : null;
+      if (!details) throwErr('no_push', '現在不能推骰。', 409);
+      pushInput = {
+        turnId: details.turnId,
+        skill: details.skill,
+        skillKey: details.skillKey,
+        dc: details.dc,
+        level: details.level,
+        adv: details.adv,
+      };
     }
     checkGmThrottle({ player, thread, iphash });
     const turn = {
       id: id('turn'), type, by: player.name, playerId: player.id, characterId: type === 'action' ? char.id : null,
-      text: content, input: { inspire: !!body.inspire }, status: 'judging', rolls: [], verdict: null, narrative: '',
+      text: content, input: { inspire: !!body.inspire, ...(pushInput ? { push: pushInput } : {}) }, status: 'judging', rolls: [], verdict: null, narrative: '',
       notices: [], engine: '', at: now(),
     };
     thread.turns.push(turn);
@@ -1145,6 +1767,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     } else if (op === 'aid') {
       const target = thread.characters.find((c) => c.id === text(body.target, 80) && c.status === 'down');
       if (!target) throwErr('bad_target', '找不到需要救援的倒地角色。', 404);
+      if (target.id === char.id) throwErr('bad_target', '倒地的角色不能救自己。', 409);
       target.hp = 1;
       target.status = 'alive';
       target.death = { ok: 0, fail: 0 };
@@ -1158,6 +1781,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       const item = (world.shop || []).find((x) => x.name === text(body.item, 40));
       if (!item) throwErr('bad_item', '商店裡沒有這件東西。', 404);
       if ((item.fx === 'hit' || item.fx === 'ac') && char.items.some((x) => x.name === item.name)) throwErr('bad_item', '這件永久強化只能買一次。', 409);
+      if (item.fx === 'slot' && int(char.slots?.max, 0) <= 0) throwErr('no_slots', '這個角色沒有法術位，這類道具派不上用場。', 409);
       if (int(char.gold, 0) < int(item.price, 0)) throwErr('no_gold', '身上的錢不夠。', 409);
       char.gold -= int(item.price, 0);
       applyItem(char.items, item.name, 1, item.fx);
@@ -1181,7 +1805,10 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
         slots: int(char.slots?.now, 0),
         conditions: [...(char.conditions || [])],
       };
-      const fx = owned.fx || (world.shop || []).find((x) => x.name === owned.name)?.fx || 'none';
+      const fx = owned.name === '艾草安神包' && world.key === 'coc'
+        ? 'calm'
+        : owned.fx || (world.shop || []).find((x) => x.name === owned.name)?.fx || 'none';
+      if (fx === 'slot' && int(char.slots?.max, 0) <= 0) throwErr('no_slots', '這個角色沒有法術位，這類道具派不上用場。', 409);
       if (fx === 'heal') R.heal(char, rollDie(4) + rollDie(4) + 2);
       else if (fx === 'cure') char.conditions = char.conditions.filter((c) => c !== '中毒' && c !== '束縛');
       else if (fx === 'calm' && char.san !== null) char.san = Math.min(int(char.maxSan, 0), int(char.san, 0) + rollDie(4));
@@ -1215,6 +1842,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       for (const change of changes) notices.push({ kind: change.includes('沒有產生效果') ? 'event' : 'gain', text: change });
     } else if (op === 'skip') {
       if (!thread.state.combat) throwErr('no_combat', '現在沒有戰鬥可以跳過。', 409);
+      const entry = thread.state.combat.order?.[int(thread.state.combat.idx, 0)];
+      if (entry?.side === 'pc' && entry.id !== char.id) {
+        const waited = now() - int(thread.state.combat.waitingSince, now());
+        if (waited < 90_000) throwErr('not_your_turn', '現在輪到另一位角色行動。', 409);
+      }
       advanceCombat(thread, { notices: [] }, rolls, notices);
       narrative = `${char.name}把主動權讓給命運。`;
     } else {
@@ -1229,6 +1861,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const char = activeCharacter(thread, player.id);
     if (!char) throwErr('need_character', '你需要一位角色才能做這件事。', 409);
     const op = text(body.op, 20);
+    if (char.status === 'down' && op !== 'death') throwErr('down', '倒地的角色只能做死亡豁免。', 409);
     const dice = [];
     let result;
     const vitals = vitalsOf(char);
@@ -1242,15 +1875,19 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     persist(thread);
   }
 
-  function manage(thread, body, player, code) {
+  function manage(thread, body, player, code, iphash) {
     const admin = !!adminCode && code === adminCode;
     if (!admin && player?.id !== thread.ownerId) throwErr('forbidden', '只有團主能管理這團。', 403);
     const op = text(body.op, 20);
-    if (!['open', 'close', 'end', 'delete'].includes(op)) throwErr('bad_input', '不認得這個管理操作。', 400);
+    if (!['open', 'close', 'end', 'delete', 'quest'].includes(op)) throwErr('bad_input', '不認得這個管理操作。', 400);
     if (op !== 'delete') ensureWritable(thread);
     if (op === 'delete') {
       deleteThread(thread);
       return { deleted: true };
+    }
+    if (op === 'quest') {
+      requestQuest(thread, player, iphash, true);
+      return null;
     }
     if (op === 'open') thread.open = true;
     if (op === 'close') thread.open = false;
@@ -1262,6 +1899,12 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     }
     const message = op === 'open' ? '團主重新開放圍觀指令。' : op === 'close' ? '團主關閉了圍觀指令。' : '團主為這段命運落下了帷幕。';
     systemTurn(thread, player || { name: '管理者' }, `管理操作 ${op}`, { notices: [{ kind: 'manage', text: message }] });
+    if (op === 'end' && hasPlayedTurns(thread)) {
+      const ending = addEndingTurn(thread);
+      persist(thread);
+      scheduleTurn(thread.id, ending.id);
+      return null;
+    }
     persist(thread);
     return null;
   }
@@ -1349,7 +1992,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       return jsonResponse({ likes: Object.keys(thread.likes).length, liked }, 200, request);
     }
     if (sub === 'manage' && method === 'POST') {
-      const result = manage(thread, await readBody(request), maybePlayer, playerCode);
+      const result = manage(thread, await readBody(request), maybePlayer, playerCode, iphash);
       if (result?.deleted) return jsonResponse({ deleted: true }, 200, request);
       return jsonResponse({ thread: view(thread, maybePlayer) }, 200, request);
     }

@@ -46,6 +46,55 @@ const alignAxis = (v) => {
   return 0;
 };
 const cleanText = (v, fallback = '') => typeof v === 'string' && v.trim() ? v.trim() : fallback;
+
+// 清理模型文字常見的標點錯誤：句末標點連用只留第一個，並拿掉沒有開頭的閉引號。
+export function cleanPunctuation(value) {
+  const source = String(value ?? '');
+  if (!source) return '';
+  let collapsed = '';
+  let i = 0;
+  while (i < source.length) {
+    if (source.startsWith('……', i)) {
+      collapsed += '……';
+      i += 2;
+      continue;
+    }
+    if (source.startsWith('？！', i) || source.startsWith('！？', i)) {
+      collapsed += source.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    const ch = source[i];
+    if ('。！？'.includes(ch)) {
+      collapsed += ch;
+      i += 1;
+      while (i < source.length) {
+        if (source.startsWith('……', i) || source.startsWith('？！', i) || source.startsWith('！？', i)) break;
+        if (!'。！？、，'.includes(source[i])) break;
+        i += 1;
+      }
+      continue;
+    }
+    collapsed += ch;
+    i += 1;
+  }
+  let out = '';
+  let corner = 0;
+  let book = 0;
+  for (const ch of collapsed) {
+    if (ch === '「') corner += 1;
+    else if (ch === '」') {
+      if (corner > 0) corner -= 1;
+      else continue;
+    } else if (ch === '『') book += 1;
+    else if (ch === '』') {
+      if (book > 0) book -= 1;
+      else continue;
+    }
+    out += ch;
+  }
+  return out;
+}
 const unit = (rng) => {
   const x = typeof rng === 'function' ? num(rng(), 0.5) : 0.5;
   return Math.min(0.999999999, Math.max(0, x));
@@ -240,8 +289,8 @@ export function buildCharacter({ world, name, job, background, race, align, plan
     budget: W.system === 'coc' ? { attrs: 440, skills: 400 } : W.system === 'dnd' ? { attrs: 72, skills: 0 } : { attrs: 72, skills: 300 },
     hp: maxHp,
     maxHp,
-    san: W.system === 'coc' ? pow * 5 : null,
-    maxSan: W.system === 'coc' ? pow * 5 : null,
+    san: W.system === 'coc' ? Math.min(99, pow) : null,
+    maxSan: W.system === 'coc' ? Math.min(99, pow) : null,
     ac,
     attack,
     saves: classInfo ? [...classInfo.saves] : [],
@@ -316,7 +365,8 @@ function rollD100(rng, adv) {
 function checkCoc(world, char, options, skillInfo) {
   const level = options?.level === 'hard' || options?.level === 'extreme' ? options.level : 'regular';
   const full = skillInfo.target;
-  const dc = level === 'hard' ? Math.floor(full / 2) : level === 'extreme' ? Math.floor(full / 5) : full;
+  const forcedDc = Number.isFinite(Number(options?.targetDc)) ? clamp(options.targetDc, 1, 100, 0) : 0;
+  const dc = forcedDc || (level === 'hard' ? Math.floor(full / 2) : level === 'extreme' ? Math.floor(full / 5) : full);
   const adv = effectiveAdv(char, options?.adv);
   const rolled = rollD100(options?.rng, adv);
   let used = rolled.used;
@@ -343,6 +393,7 @@ function checkCoc(world, char, options, skillInfo) {
   return {
     kind: 'check', actor: cleanText(char?.name, '角色'), label: skillInfo.label, die: 'd100', dice,
     used, adv, parts: skillInfo.parts, bonus: 0, total: used, dc, success, crit: null,
+    skill: skillInfoKey(world, skillInfo), level,
     ...(inspired ? { inspired: true } : {}),
   };
 }
@@ -383,7 +434,7 @@ export function check(world, char, options = {}) {
   return {
     kind: 'check', actor: cleanText(char?.name, '角色'), label: info.label, die: 'd20', dice,
     used, adv, parts: info.parts, bonus: info.bonus, total: result.total, dc, success: result.success,
-    crit: result.crit, ...(inspired ? { inspired: true } : {}),
+    crit: result.crit, skill: skillKey, ...(inspired ? { inspired: true } : {}),
   };
 }
 
@@ -452,6 +503,7 @@ function cleanFoe(raw, i) {
     hp,
     maxHp: hp,
     ac: clamp(raw?.ac, 8, 18, 10),
+    dex: clamp(raw?.dex, 20, 90, 50),
     attack: {
       name: cleanText(raw?.attack?.name, '攻擊').slice(0, 30),
       bonus: clamp(raw?.attack?.bonus, 0, 7, 0),
@@ -460,16 +512,17 @@ function cleanFoe(raw, i) {
   };
 }
 
-export function startCombat(party, foes, rng) {
+export function startCombat(party, foes, rng, system = 'dnd') {
   const pcs = Array.isArray(party) ? party.filter((p) => p && typeof p === 'object') : [];
   const cleanFoes = (Array.isArray(foes) ? foes : []).filter((f) => f && typeof f === 'object').slice(0, 4).map(cleanFoe);
+  const coc = system === 'coc';
   const entries = [];
   pcs.forEach((pc, i) => entries.push({
     id: cleanText(pc.id, `pc-${i + 1}`), name: cleanText(pc.name, `隊員${i + 1}`), side: 'pc',
-    init: rollDie(rng, 20) + modifier(pc.attrs?.dex ?? 10),
+    init: coc ? int(pc.attrs?.dex, 50) : rollDie(rng, 20) + modifier(pc.attrs?.dex ?? 10),
   }));
   cleanFoes.forEach((foe) => entries.push({
-    id: foe.id, name: foe.name, side: 'foe', init: rollDie(rng, 20),
+    id: foe.id, name: foe.name, side: 'foe', init: coc ? foe.dex : rollDie(rng, 20),
   }));
   entries.sort((a, b) => b.init - a.init);
   return { round: 1, idx: 0, order: entries, foes: cleanFoes };
@@ -500,13 +553,19 @@ export function heal(char, n) {
   return char;
 }
 
+export function loseSan(char, n) {
+  if (!char || typeof char !== 'object' || char.san === null) return char;
+  const amount = Math.max(0, int(n, 0));
+  char.san = Math.max(0, int(char.san, 0) - amount);
+  if (char.san === 0) char.status = 'insane';
+  return char;
+}
+
 export function sanLoss(char, n) {
   if (!char || typeof char !== 'object' || char.san === null) return char;
   const amount = Math.max(0, int(n, 0));
   if (amount >= 5 && !char.conditions.includes('臨時瘋狂')) char.conditions.push('臨時瘋狂');
-  char.san = Math.max(0, int(char.san, 0) - amount);
-  if (char.san === 0) char.status = 'insane';
-  return char;
+  return loseSan(char, amount);
 }
 
 export function deathSave(char, rng) {
