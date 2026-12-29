@@ -115,6 +115,32 @@ export function keyOf(list, value) {
 
 const QUICK_NAMES = { death: '死亡豁免', aid: '救援', short: '短休', long: '長休', buy: '購買', sell: '賣出', use: '使用物品' };
 
+const PLACEHOLDER_VALUES = new Set([
+  '一件20字內物品', '20字內物品', '物品名', '狀態', '敵人', '地點', '時間', '備註', '線索', '已完成線索',
+  'NPC', '陣營', '原因', '這回合改變了什麼，40字內一句',
+  '動詞開頭的具體下一步，24字內', '再給第二個手段不同的下一步', '再給第三個扣住現場人或物的下一步',
+]);
+
+export function isPlaceholderText(value) {
+  const compact = String(value || '').trim().replace(/\s+/g, '');
+  return PLACEHOLDER_VALUES.has(compact) || PLACEHOLDER_VALUES.has(compact.toUpperCase());
+}
+
+function modelText(value, max = 0) {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw || isPlaceholderText(raw)) return '';
+  return text(raw, max);
+}
+
+// 備援：模型沒看出來時，只認字面上毫無疑問的攻擊。逐個短句看，拿不準就不算。
+const NOT_STRIKE = /[不別勿沒躲避閃擋等趁]|停止|住手|阻止|防止|防禦|防備|假裝|佯裝|裝作|威脅|觀察|打量|打聽|打開|看|聽|問|說服|勸|叫|拔出|模式|空檔|刺[探耳眼青激繡客鼻]|(砍|切|割)斷|(門|桌|椅|窗|牆|鎖|繩|箱|櫃|板|柱|石頭|玻璃|機器|控制[台檯]|道具)[^的]{0,2}$/;
+const STRIKE = /攻擊|襲擊|開槍|開火|射擊|射向|射殺|毆打|刺[下進向穿中他她牠它]|[刺砍劈斬捅揍砸踢踹][^，。]{0,8}[他她牠它]|(用|揮|舉|拿|掄)[^，。]{1,8}[刺砍劈斬捅揍砸打敲踢][^，。]{0,10}(他|她|牠|它|頭|臉|手|腳|腿|胸|背|肩|喉|膝)|[朝向對往][^，。]{1,10}(刺|砍|劈|斬|捅|揮拳|射)|揮[劍刀斧][砍劈斬刺向]|一[拳刀劍腳槍][^，。]{0,3}[揍打砍刺劈踢踹]/;
+export function isAttackText(value) {
+  const s = String(value || '').trim().replace(/毫不|不留情|不停/g, '');
+  if (!s || /[?？]/.test(s)) return false;
+  return s.split(/[，。；！、,.;!\s]+/).some((part) => STRIKE.test(part) && !NOT_STRIKE.test(part));
+}
+
 export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt = '' }) {
   if (typeof sql !== 'function') throw new Error('createGame needs sql');
   if (typeof fetch !== 'function') throw new Error('createGame needs fetch');
@@ -287,7 +313,9 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const out = [];
     for (const raw of value) {
       if (typeof raw !== 'string') continue;
-      const item = cutChars(toTW(raw.replace(/\s+/g, ' ').trim()), 24);
+      const cleaned = raw.replace(/\s+/g, ' ').trim();
+      if (isPlaceholderText(cleaned)) continue;
+      const item = cutChars(toTW(cleaned), 24);
       if (item && !out.includes(item)) out.push(item);
       if (out.length >= 3) break;
     }
@@ -341,7 +369,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   }
 
   function cleanMemo(value, narrative) {
-    const source = typeof value === 'string' && value.trim() ? value : firstSentence(narrative);
+    const raw = typeof value === 'string' && value.trim() ? value.trim() : '';
+    const source = raw && !isPlaceholderText(raw) ? raw : firstSentence(narrative);
     return cutChars(toTW(source.replace(/\s+/g, ' ').trim()), 40);
   }
 
@@ -364,6 +393,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   function buildEpilogue(thread) {
     const lines = [];
     const actionTurns = (thread.turns || []).filter((t) => t.type === 'action' && t.status === 'done' && t.characterId);
+    const thresholdText = (roll, gap) => {
+      if (!gap) return '剛好到門檻';
+      if (roll.die === 'd100') return roll.success ? `低於門檻 ${gap} 點` : `超過門檻 ${gap} 點`;
+      return roll.success ? `超過門檻 ${gap} 點` : `離門檻差 ${gap} 點`;
+    };
     for (const char of thread.characters || []) {
       const ownTurns = actionTurns.filter((t) => t.characterId === char.id);
       if (!ownTurns.length) continue;
@@ -383,16 +417,29 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       }
       const total = success + failure;
       const key = best
-        ? `；最關鍵的是「${cutChars(best.turn.text, 30)}」中的${best.roll.label || '判定'}判定（${best.critical || `差距 ${best.gap}`}）`
+        ? `；最關鍵的是「${cutChars(best.turn.text, 300)}」中的${best.roll.label || '判定'}判定（${best.critical || thresholdText(best.roll, best.gap)}）`
         : '；沒有留下關鍵判定';
       const endState = char.status === 'dead' ? '死亡' : char.status === 'insane' ? '理智崩潰但仍活著' : char.status === 'down' ? '倒地但仍活著' : '活著';
       lines.push(`${char.name}經歷 ${total} 次判定，${success} 次成功、${failure} 次失敗${key}。陣營從${R.alignName(char.startAlign)}到${R.alignName(char.align)}，最後${endState}。`);
     }
+
+    const worldResults = { accept: '照著發生', partial: '部分發生', twist: '意外成真' };
+    const commands = (thread.turns || []).filter((t) => t.type === 'world' && t.status === 'done' && worldResults[t.verdict?.result]).slice(-3);
+    if (commands.length) {
+      lines.push(`世界指令：${commands.map((t) => `${text(t.by, 16) || '旅人'}下了「${cutChars(t.text, 300)}」，結果${worldResults[t.verdict.result]}`).join('；')}。`);
+    }
+
+    const memories = (Array.isArray(thread.state?.log) ? thread.state.log : []).filter((x) => text(x?.text)).slice(-3);
+    if (memories.length) lines.push(`最後發生的事：${memories.map((x) => x.text).join('；')}。`);
+
+    const standing = (thread.state?.combat?.foes || []).filter((f) => int(f?.hp, 0) > 0);
+    if (standing.length) lines.push(`還站著的敵人：${standing.map((f) => `${f.name} HP ${int(f.hp, 0)}`).join('、')}。`);
+
     const hooks = Array.isArray(thread.state?.hooks) ? thread.state.hooks : [];
     const done = hooks.filter((x) => x?.done && text(x.text)).map((x) => x.text);
     const open = hooks.filter((x) => !x?.done && text(x.text)).map((x) => x.text);
-    lines.push(`了結的伏筆：${done.length ? done.join('、') : '無'}。`);
-    lines.push(`未了的伏筆：${open.length ? open.join('、') : '無'}。`);
+    if (done.length) lines.push(`了結的伏筆：${done.join('、')}。`);
+    if (open.length) lines.push(`未了的伏筆：${open.join('、')}。`);
     return { title: `${thread.title}：結局回顧`, lines };
   }
 
@@ -478,12 +525,14 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   function applyWorldUpdates(thread, updates) {
     if (!updates || typeof updates !== 'object') return;
     const state = thread.state;
-    if (text(updates.location)) state.location = toTW(text(updates.location, 100));
-    if (text(updates.time)) state.time = toTW(text(updates.time, 100));
+    const location = modelText(updates.location, 100);
+    const time = modelText(updates.time, 100);
+    if (location) state.location = toTW(location);
+    if (time) state.time = toTW(time);
     if (Array.isArray(updates.npcs)) {
       for (const raw of updates.npcs) {
         if (!raw || typeof raw !== 'object') continue;
-        const name = text(raw.name, 30);
+        const name = modelText(raw.name, 30);
         if (!name) continue;
         const same = (x) => String(x).replace(/[\s·‧・•]/g, '');
         let npc = state.npcs.find((x) => same(x.name) === same(name));
@@ -493,21 +542,23 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
         }
         if (npc) {
           npc.attitude = clamp(raw.attitude, -3, 3, npc.attitude || 0);
-          if (text(raw.note)) npc.note = toTW(text(raw.note, 140));
+          const note = modelText(raw.note, 140);
+          if (note) npc.note = toTW(note);
         }
       }
       state.npcs = state.npcs.slice(0, 12);
     }
     if (Array.isArray(updates.hooksDone)) {
       for (const raw of updates.hooksDone) {
-        const value = text(raw, 120);
+        const value = modelText(raw, 120);
         if (!value) continue;
         for (const hook of state.hooks) if (hook.text === value || hook.text.includes(value)) hook.done = true;
       }
     }
     if (Array.isArray(updates.hooksAdd)) {
       for (const raw of updates.hooksAdd) {
-        const value = toTW(text(raw, 120));
+        const clean = modelText(raw, 120);
+        const value = toTW(clean);
         if (!value || state.hooks.some((h) => h.text === value)) continue;
         if (state.hooks.filter((h) => !h.done).length >= 10) continue;
         while (state.hooks.length >= 10) {
@@ -520,7 +571,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     }
     if (Array.isArray(updates.factions)) {
       for (const raw of updates.factions) {
-        const name = text(raw?.name, 50);
+        const name = modelText(raw?.name, 50);
         if (!name) continue;
         let faction = state.factions.find((x) => x.name === name);
         if (!faction) {
@@ -552,8 +603,10 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       const amount = clamp(self.san, -6, 0, 0);
       if (amount < 0) R.sanLoss(char, -amount);
     }
-    if (text(self.addItem)) applyItem(char.items, self.addItem, 1);
-    if (text(self.removeItem)) applyItem(char.items, self.removeItem, -1);
+    const addItem = modelText(self.addItem, 20);
+    const removeItem = modelText(self.removeItem, 20);
+    if (addItem) applyItem(char.items, addItem, 1);
+    if (removeItem) applyItem(char.items, removeItem, -1);
     if (self.gold !== undefined) char.gold = Math.max(0, int(char.gold, 0) + clamp(self.gold, -25, 25, 0));
     if (Array.isArray(self.conditionsAdd)) {
       for (const c of self.conditionsAdd) if (VALID_CONDITIONS.has(c) && !char.conditions.includes(c)) char.conditions.push(c);
@@ -566,7 +619,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     if (self.align && typeof self.align === 'object') {
       const shift = R.shiftAlign(char, self.align);
       if (shift) {
-        const reason = toTW(text(self.align.reason, 100) || '行動改變了道路');
+        const reason = toTW(modelText(self.align.reason, 100) || '行動改變了道路');
         thread.alignLog.push({ name: char.name, from: shift.from, to: shift.to, reason, at: now() });
         addNotice(turn, 'align', `陣營變化：〈${char.name}〉${shift.from} → ${shift.to}（${reason}）`);
         if (thread.world === 'coc' && num(self.align.moral, 0) < 0) R.sanLoss(char, 1);
@@ -582,7 +635,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       addNotice(turn, delta > 0 ? 'gain' : 'warn', `〈${char.name}〉${delta > 0 ? '得到' : '失去'}「${name}」${amount}。`);
     }
     const goldDelta = int(char.gold, 0) - beforeGold;
-    if (goldDelta) addNotice(turn, goldDelta > 0 ? 'gain' : 'warn', `〈${char.name}〉${goldDelta > 0 ? '得到' : '失去'} ${Math.abs(goldDelta)} 金幣。`);
+    if (goldDelta) addNotice(turn, goldDelta > 0 ? 'gain' : 'warn', `〈${char.name}〉${goldDelta > 0 ? '得到' : '失去'} ${Math.abs(goldDelta)} ${worldFor(thread).currency}。`);
     const hpDelta = int(char.hp, 0) - beforeHp;
     if (hpDelta) addNotice(turn, hpDelta > 0 ? 'gain' : 'warn', `〈${char.name}〉${hpDelta > 0 ? '得到' : '失去'} ${Math.abs(hpDelta)} 點 HP。`);
     if (beforeSan !== null) {
@@ -618,7 +671,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
         pc.gold = int(pc.gold, 0) + 10;
         if (levelText) addNotice(turn, 'level', levelText);
       }
-      const message = `戰鬥結束，隊伍獲勝，得到經驗與 10 金幣。`;
+      const message = `戰鬥結束，隊伍獲勝，得到經驗與 10 ${worldFor(thread).currency}。`;
       notices.push({ kind: 'combat', text: message });
       return true;
     }
@@ -670,52 +723,69 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     notices.push({ kind: 'combat', text: `遭遇戰開始：${combat.foes.map((f) => f.name).join('、')}。` });
   }
 
+  function pickAttackTarget(combat, judgment, sourceText) {
+    const live = liveFoes(combat);
+    if (!live.length) return null;
+    const source = String(sourceText || '');
+    const mentioned = live
+      .filter((f) => (f.name && source.includes(f.name)) || (f.id && source.includes(f.id)))
+      .sort((a, b) => String(b.name || '').length - String(a.name || '').length)[0];
+    if (mentioned) return mentioned;
+    const wanted = text(judgment.target, 40);
+    if (wanted) {
+      const judged = live.find((f) => f.name === wanted || f.id === wanted)
+        || live.find((f) => f.name && (wanted.includes(f.name) || f.name.includes(wanted)));
+      if (judged) return judged;
+    }
+    return live[0];
+  }
+
   function resolveActionRolls(thread, turn, char, judgment, input) {
     const world = worldFor(thread);
     const rolls = [];
     const notices = [];
-    const kind = ['free', 'check', 'attack', 'cast', 'save'].includes(judgment.kind) ? judgment.kind : 'check';
+    const judgedKind = ['free', 'check', 'attack', 'cast', 'save'].includes(judgment.kind) ? judgment.kind : 'check';
+    let kind = judgedKind;
     const enemies = Array.isArray(judgment.enemies) ? judgment.enemies.filter((x) => x && typeof x === 'object') : [];
-    if (enemies.length && !thread.state.combat) startCombatFor(thread, char, enemies, turn, notices);
+    const cleanEnemies = enemies.map((enemy) => isPlaceholderText(enemy.name) ? { ...enemy, name: '' } : enemy);
+    if (cleanEnemies.length && !thread.state.combat) startCombatFor(thread, char, cleanEnemies, turn, notices);
+
+    const attackIntent = !!thread.state.combat && (judgment.strike === true || isAttackText(turn?.text));
+    if (attackIntent && ['free', 'check', 'save'].includes(kind)) kind = 'attack';
 
     let success = null;
-    if (kind === 'check' || kind === 'cast') {
-      if (kind === 'cast') {
-        if (int(char.slots?.now, 0) <= 0) {
-          const roll = {
-            kind: 'check', actor: char.name, label: '施法', die: 'd20', dice: [], used: 0, adv: 'none', parts: [],
-            bonus: 0, total: 0, dc: clamp(judgment.dc, 5, 25, 10), success: false, crit: null,
-            reason: '沒有可用的法術位',
-          };
-          rolls.push(roll);
-          success = false;
-        } else {
-          char.slots.now = Math.max(0, int(char.slots.now, 0) - 1);
-        }
-      }
-      if (success !== false) {
-        const roll = R.check(world, char, {
-          skill: keyOf(world.skills, judgment.skill) || world.skills?.[0]?.key,
-          dc: judgment.dc,
-          level: judgment.level,
-          adv: judgment.adv,
-          inspire: !!input.inspire,
-          rng,
-        });
+    if (judgedKind === 'cast') {
+      if (int(char.slots?.now, 0) <= 0) {
+        const roll = {
+          kind: 'check', actor: char.name, label: '施法', die: 'd20', dice: [], used: 0, adv: 'none', parts: [],
+          bonus: 0, total: 0, dc: clamp(judgment.dc, 5, 25, 10), success: false, crit: null,
+          reason: '沒有可用的法術位',
+        };
         rolls.push(roll);
-        success = roll.success;
+        success = false;
+      } else {
+        char.slots.now = Math.max(0, int(char.slots.now, 0) - 1);
+        if (attackIntent) kind = 'attack';
       }
-    } else if (kind === 'save') {
+    }
+
+    if (success !== false && (kind === 'check' || kind === 'cast')) {
+      const roll = R.check(world, char, {
+        skill: keyOf(world.skills, judgment.skill) || world.skills?.[0]?.key,
+        dc: judgment.dc,
+        level: judgment.level,
+        adv: judgment.adv,
+        inspire: !!input.inspire,
+        rng,
+      });
+      rolls.push(roll);
+      success = roll.success;
+    } else if (success !== false && kind === 'save') {
       const roll = R.save(world, char, { attr: keyOf(world.attrs, judgment.attr), dc: judgment.dc, adv: judgment.adv, rng });
       rolls.push(roll);
       success = roll.success;
-    } else if (kind === 'attack') {
-      const combat = thread.state.combat;
-      let target = null;
-      if (combat) {
-        const wanted = text(judgment.target, 40);
-        target = liveFoes(combat).find((f) => f.name === wanted || f.id === wanted) || liveFoes(combat)[0] || null;
-      }
+    } else if (success !== false && kind === 'attack') {
+      const target = pickAttackTarget(thread.state.combat, judgment, turn?.text);
       if (target) {
         const roll = R.attack(world, char, target, { rng, adv: judgment.adv });
         rolls.push(roll);
@@ -1105,6 +1175,12 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     } else if (op === 'use') {
       const owned = char.items.find((x) => x.name === text(body.item, 40));
       if (!owned) throwErr('bad_item', '你沒有這件物品。', 404);
+      const beforeUse = {
+        hp: int(char.hp, 0),
+        san: char.san === null ? null : int(char.san, 0),
+        slots: int(char.slots?.now, 0),
+        conditions: [...(char.conditions || [])],
+      };
       const fx = owned.fx || (world.shop || []).find((x) => x.name === owned.name)?.fx || 'none';
       if (fx === 'heal') R.heal(char, rollDie(4) + rollDie(4) + 2);
       else if (fx === 'cure') char.conditions = char.conditions.filter((c) => c !== '中毒' && c !== '束縛');
@@ -1113,6 +1189,30 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       else if (fx === 'hit' || fx === 'ac') throwErr('bad_item', '這件物品的強化已經生效，不需要使用。', 409);
       if (['heal', 'cure', 'calm', 'slot'].includes(fx)) applyItem(char.items, owned.name, -1);
       narrative = `${char.name}使用了${owned.name}。`;
+
+      const changes = [];
+      const hpAfter = int(char.hp, 0);
+      if (hpAfter !== beforeUse.hp) {
+        const delta = hpAfter - beforeUse.hp;
+        changes.push(`〈${char.name}〉${delta > 0 ? '回復' : '失去'} ${Math.abs(delta)} 點 HP（${beforeUse.hp} → ${hpAfter}）。`);
+      }
+      if (beforeUse.san !== null) {
+        const sanAfter = int(char.san, 0);
+        if (sanAfter !== beforeUse.san) {
+          const delta = sanAfter - beforeUse.san;
+          changes.push(`〈${char.name}〉${delta > 0 ? '回復' : '失去'} ${Math.abs(delta)} 點 SAN（${beforeUse.san} → ${sanAfter}）。`);
+        }
+      }
+      const slotsAfter = int(char.slots?.now, 0);
+      if (slotsAfter !== beforeUse.slots) {
+        const delta = slotsAfter - beforeUse.slots;
+        changes.push(`〈${char.name}〉${delta > 0 ? '回復' : '失去'} ${Math.abs(delta)} 格法術位（${beforeUse.slots} → ${slotsAfter}）。`);
+      }
+      for (const condition of beforeUse.conditions) {
+        if (!char.conditions.includes(condition)) changes.push(`〈${char.name}〉解除狀態「${condition}」。`);
+      }
+      if (!changes.length) changes.push(`〈${char.name}〉使用「${owned.name}」沒有產生效果。`);
+      for (const change of changes) notices.push({ kind: change.includes('沒有產生效果') ? 'event' : 'gain', text: change });
     } else if (op === 'skip') {
       if (!thread.state.combat) throwErr('no_combat', '現在沒有戰鬥可以跳過。', 409);
       advanceCombat(thread, { notices: [] }, rolls, notices);

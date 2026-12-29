@@ -212,6 +212,10 @@ const SYSTEM_BASE = `你是命運接龍的遊戲主持人（GM）。你負責寫
 - 每回合都要推進新的事，不可照抄或改寫最近回合的句子。
 - 不替其他玩家決定行動，只描述世界、NPC 與當前角色受到的影響。
 - NPC 態度必須受既有陣營與關係影響；敵對者不會無故友善，友善者也會因背叛改變。
+- 已在前情或最近回合定下的人物身分與關係不可改變。
+- 第一次出現的人名或組織要順帶交代是誰。
+- 不替玩家角色決定想法、情緒或沒寫過的動作。
+- hooksAdd 要寫成玩家看得懂、能去查或去做的一句話。
 - 世界指令是玩家給世界的亂入，好玩的地方就是離奇，預設要接住：
   accept＝照著發生；partial＝發生一部分或附帶代價；twist＝發生了，但以意外的方式實現。天氣、地形、怪事、新角色、新線索都屬於這三種，不可因為「改寫現實」而拒絕。
   只有直接替角色升級、加數值、塞神器或金錢、殺死玩家角色、宣布故事結束，才用 reject，並在故事中寫成幻象破滅；不可描述任何角色因此受傷、死亡、得到或失去物品。
@@ -262,12 +266,12 @@ function outputContract(kind) {
     return '輸出 JSON：{"baseClass":"英文職業或職業名","attrOrder":["str"],"attrs":{"str":15},"skills":["skill_key"]或{"skill_key":30},"gear":["物品"],"features":["特性"],"weapon":{"name":"武器","bonus":2,"damage":"1d8+2"}}。只給建議，伺服器會校正。';
   }
   if (kind === 'judge') {
-    return '輸出 JSON：{"kind":"free|check|attack|cast|save","skill":"技能key","dc":5到25,"level":"regular|hard|extreme","attr":"屬性key","adv":"none|adv|dis","target":"目標","reason":"一句判定理由","enemies":[{"name":"敵人","hp":4到40,"ac":8到18,"attack":{"name":"攻擊","bonus":0到7,"damage":"2d4+2"}}]}。沒有敵人時 enemies 給空陣列。';
+    return '輸出 JSON：{"kind":"free|check|attack|cast|save","strike":true或false,"skill":"技能key","dc":5到25,"level":"regular|hard|extreme","attr":"屬性key","adv":"none|adv|dis","target":"目標","reason":"一句判定理由","enemies":[{"name":"敵人","hp":4到40,"ac":8到18,"attack":{"name":"攻擊","bonus":0到7,"damage":"2d4+2"}}]}。strike 是「玩家這次有沒有親自動手傷害在場的敵人」：真的出手才是 true；威脅、假裝、觀察、閃躲、阻止別人、發問、破壞物件都是 false。沒有敵人時 enemies 給空陣列。戰鬥中動手傷敵就用 attack，不可用潛行或觀察代替；單純問話或查看、沒有風險時用 free。';
   }
   if (kind === 'world') {
     return '輸出 JSON：{"verdict":"accept|partial|twist|reject","reason":"對玩家說的一句話，30字內，不提規則或系統","narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}]}}。updates 不得包含角色數值、物品或角色陣營。';
   }
-  return '輸出 JSON：{"narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}],"self":{"hp":-8到0,"san":-6到0,"addItem":"一件20字內物品","removeItem":"物品名","gold":-25到25,"conditionsAdd":["狀態"],"conditionsRemove":["狀態"],"inspiration":1,"align":{"law":-1到1,"moral":-1到1,"reason":"原因"}}}}。self 只能影響當前角色，且必須符合既成判定。';
+  return '輸出 JSON：{"narrative":"150到300字故事","memo":"這回合改變了什麼，40字內一句","next":["動詞開頭的具體下一步，24字內","再給第二個手段不同的下一步","再給第三個扣住現場人或物的下一步"],"updates":{"location":"地點","time":"時間","npcs":[{"name":"NPC","attitude":-3到3,"note":"備註"}],"hooksAdd":["線索"],"hooksDone":["已完成線索"],"factions":[{"name":"陣營","delta":-1或1}],"self":{"hp":-8到0,"san":-6到0,"removeItem":"物品名","gold":-25到25,"conditionsAdd":["狀態"],"conditionsRemove":["狀態"],"inspiration":1,"align":{"law":-1到1,"moral":-1到1,"reason":"原因"}}}}。self 只能影響當前角色，且必須符合既成判定；得到東西時可加 "addItem":"20字內的具體物品"，沒有得到東西就省略該欄。';
 }
 
 function prompt(kind, payload, extra = '') {
@@ -275,6 +279,10 @@ function prompt(kind, payload, extra = '') {
     system: `${SYSTEM_BASE}\n${outputContract(kind)}${extra ? `\n${extra}` : ''}`,
     user: JSON.stringify(payload),
   };
+}
+
+function isQuestionText(value) {
+  return /[?？問]|打聽|詢問|探問/.test(String(value || ''));
 }
 
 // 把骰子結果寫成一句句不可違反的事實，免費模型才不會把失敗寫成成功。
@@ -313,10 +321,13 @@ export function makeGM({ fetch, now }) {
     },
     async narrateAction({ world, thread, character, input, results }) {
       const facts = factLines(results, thread.state);
+      const extras = [];
+      if (facts.length) extras.push(`以下是已發生的事實，故事必須完全符合：\n${facts.map((x) => `- ${x}`).join('\n')}`);
+      if (isQuestionText(input?.text)) extras.push('玩家提問：被問的對象要用對白正面回應；判定成功或 free 要給出具體答案，判定失敗則說明為何答不了並留一條線索。');
       return call('narrative', contextPayload({ world, thread, character, input, results }), (x) => {
         if (typeof x.narrative !== 'string' || !x.narrative.trim()) return 'missing narrative';
         return null;
-      }, facts.length ? `以下是已發生的事實，故事必須完全符合：\n${facts.map((x) => `- ${x}`).join('\n')}` : '');
+      }, extras.join('\n'));
     },
     async worldTurn({ world, thread, input }) {
       return call('world', contextPayload({ world, thread, input }), (x) => {

@@ -113,7 +113,7 @@ function fmtTime(at) {
 }
 
 function verdictText(v) {
-  return { accept: '接受', partial: '部分接受', twist: '扭曲接受', reject: '拒絕' }[v] || v || '裁決';
+  return { accept: '接受', partial: '部分接受', twist: '意外成真', reject: '拒絕' }[v] || v || '結果';
 }
 
 function processingTurns() {
@@ -234,24 +234,14 @@ function boardPage() {
         <div class="hero-row">
           <div style="flex:1;min-width:0">
             <h1>夜裡的木桌，攤開一頁共同的劇本。</h1>
-            <p>挑一團加入，或自己開一桌。你寫下行動，模型說故事，伺服器負責骰子、數值與裁決。</p>
+            <p>這是一個和朋友一起寫故事的網站。挑一桌加入，或自己開一桌；你寫角色想做什麼，AI 主持人接著說故事、擲骰子並算結果。行動範例：「我舉起油燈，檢查門縫裡的刮痕。」</p>
           </div>
         </div>
-      </section>
-      <section class="player-strip">
-        <span>玩家代碼</span>
-        <code data-testid="player-code">${esc(state.code)}</code>
-        <span class="hint">換裝置時可用它還原</span>
-        <input data-testid="restore-code" data-field="restoreCode" value="${esc(state.restoreCode)}" maxlength="10" placeholder="輸入代碼" aria-label="還原玩家代碼">
-        <button type="button" data-action="restore">還原</button>
-        <input data-testid="nickname" data-field="nickname" value="${esc(state.nickname ?? state.player?.name ?? '')}" maxlength="16" placeholder="你的暱稱" aria-label="暱稱">
-        <button type="button" data-action="rename" data-testid="rename">改暱稱</button>
       </section>
       ${state.boardError ? `<div class="error-box" data-testid="error">${esc(state.boardError)}</div>` : ''}
       ${state.notice ? `<div class="notice-strip">${esc(state.notice)}</div>` : ''}
       <div class="stats-strip">
         <span>已完成回合 ${num(state.stats?.free)}</span>
-        <span>失敗可重送 ${num(state.stats?.failed)}</span>
       </div>
       <div class="board-head">
         <h2>招募板</h2>
@@ -259,6 +249,14 @@ function boardPage() {
       </div>
       ${state.showCreate ? createPanel() : ''}
       <section class="thread-list">${cards || '<div class="paper-panel empty-note">現在還沒有團，點「開團」寫下第一頁。</div>'}</section>
+      <section class="player-strip">
+        <h2>玩家代碼：換手機時用來找回角色</h2>
+        <code data-testid="player-code">${esc(state.code)}</code>
+        <input data-testid="restore-code" data-field="restoreCode" value="${esc(state.restoreCode)}" maxlength="10" placeholder="輸入代碼" aria-label="還原玩家代碼">
+        <button type="button" data-action="restore">還原</button>
+        <input data-testid="nickname" data-field="nickname" value="${esc(state.nickname ?? state.player?.name ?? '')}" maxlength="16" placeholder="你的暱稱" aria-label="暱稱">
+        <button type="button" data-action="rename" data-testid="rename">改暱稱</button>
+      </section>
     </div>`;
 }
 
@@ -283,7 +281,7 @@ function createPanel() {
           <div class="world-grid">${ws}</div>
         </div>
         ${custom}
-        <button type="button" data-action="submit-thread" data-testid="submit-thread">開團</button>
+        <button type="button" data-action="submit-thread" data-testid="submit-thread">用這個世界開始</button>
       </div>
     </section>`;
 }
@@ -310,7 +308,7 @@ function threadPage() {
           <span>${esc(v.state?.time || '時間未定')}</span>
           <span>圍觀 ${num(v.watching)}</span>
           <span>${num(v.players)} 名玩家</span>
-          <span>每分鐘剩 ${num(v.limits?.minute)} 次</span>
+          <span>行動次數：每分鐘還能送 ${num(v.limits?.minute)} 次</span>
         </div>
       </section>
       <main class="story-flow">${turns || '<div class="turn"><div class="narrative">劇本還在等第一行字。</div></div>'}</main>
@@ -342,9 +340,11 @@ function renderRoll(r) {
   const coc = r.die === 'd100';
   const dice = (r.dice || []).map((d) => `<span class="die${d === r.used && (r.dice || []).filter((x) => x === d).length === 1 ? '' : d === r.used ? '' : ' unused'}">${num(d)}</span>`).join('');
   const parts = (r.parts || []).map((p) => `<li>${esc(p.name)} ${num(p.value) >= 0 ? '+' : ''}${num(p.value)}</li>`).join('');
-  const compare = coc
-    ? `擲出 ${num(r.used)} ≤ 目標值 ${num(r.dc)}`
-    : `總和 ${num(r.total)} 對 DC ${num(r.dc)}`;
+  const bonus = `${num(r.bonus) >= 0 ? '+' : ''}${num(r.bonus)}`;
+  const total = num(r.total, num(r.used) + num(r.bonus));
+  const sentence = coc
+    ? `擲出 ${num(r.used)}；要 ${num(r.dc)} 以下才成功。`
+    : `擲出 ${num(r.used)}，加上 ${bonus}，總和 ${total}；要 ${num(r.dc)} 以上才成功。`;
   const adv = r.adv === 'adv' ? '優勢' : r.adv === 'dis' ? '劣勢' : '';
   const crit = r.crit === 'hit' ? '・暴擊' : r.crit === 'miss' ? '・大失敗' : '';
   return `
@@ -353,7 +353,7 @@ function renderRoll(r) {
         <div class="roll-big">${num(r.used)}</div>
         <div>
           <div class="roll-label">${esc(r.actor)}：${esc(r.label)}${adv ? `（${adv}）` : ''}${crit}</div>
-          <div>${compare}</div>
+          <div class="roll-plain">${esc(sentence)}</div>
           ${r.reason ? `<div>${esc(r.reason)}</div>` : ''}
           ${r.damage ? `<div>傷害 ${num(r.damage)}</div>` : ''}
           ${r.inspired ? `<div>靈感重擲已使用</div>` : ''}
@@ -361,7 +361,7 @@ function renderRoll(r) {
       </div>
       <div class="roll-dice">${dice}</div>
       <ul class="roll-parts">${parts}</ul>
-      <div class="roll-total"><span>加值 ${num(r.bonus) >= 0 ? '+' : ''}${num(r.bonus)}</span><span>${compare}</span><span class="${r.success ? 'result-success' : 'result-fail'}">${r.success ? '成功' : '失敗'}</span></div>
+      <div class="roll-total"><span class="${r.success ? 'result-success' : 'result-fail'}">${r.success ? '成功' : '失敗'}</span></div>
     </section>`;
 }
 
@@ -385,7 +385,8 @@ function helpers(v, ch) {
   if (c) {
     const now = c.order?.[c.idx];
     const foes = (c.foes || []).filter((f) => f.hp > 0).map((f) => `${esc(f.name)} ${num(f.hp)}/${num(f.maxHp)}`).join('、');
-    out.push(`<div class="fight-line"><strong>第 ${num(c.round)} 輪，輪到${esc(now?.name || '下一位')}</strong><span>${foes}</span></div>`);
+    const mine = ch ? `<span class="my-hp${num(ch.maxHp) > 0 && num(ch.hp) <= num(ch.maxHp) / 3 ? ' low' : ''}" data-testid="my-hp">你 ${num(ch.hp)}/${num(ch.maxHp)}</span>` : '';
+    out.push(`<div class="fight-line"><strong>第 ${num(c.round)} 輪，輪到${esc(now?.name || '下一位')}</strong>${mine}<span>${foes}</span></div>`);
     if (now?.side === 'pc' && now.id !== ch?.id) out.push(`<button type="button" data-action="quick" data-op="skip">${esc(now.name)} 沒回應，跳過</button>`);
   }
   if (ch?.status === 'alive') {
@@ -401,8 +402,8 @@ function composer(v) {
   const down = ch && ch.status === 'down';
   const draft = state.drafts[state.mode] || '';
   const explanation = state.mode === 'action'
-    ? '角色行動：寫你的角色想做什麼，伺服器會判定、擲骰並改變數值。'
-    : '世界指令：寫你提議的世界變化；GM 可接受、部分接受、扭曲接受或拒絕。';
+    ? '角色行動：寫你的角色想做什麼，AI 主持人會接著說故事，並擲骰決定結果。'
+    : '世界指令：寫你提議的世界變化；AI 主持人可能接受、部分接受、讓意外成真，或拒絕。';
   const hook = [...(v.state?.hooks || [])].reverse().find((h) => h && !h.done && h.text);
   const goal = hook ? `<div class="goal-line" data-testid="goal" title="${esc(hook.text)}">目標：${esc(hook.text)}</div>` : '';
   const canAct = state.mode === 'action' && ch && ch.status === 'alive' && !actionNeedsChar && !down;
@@ -473,6 +474,7 @@ function characterPanel() {
   const tabs = all.length > 1 ? `<div class="quick-row">${all.map((c) => `<button type="button" data-action="view-char" data-id="${esc(c.id)}" ${c.id === ch.id ? 'disabled' : ''}>${esc(c.name)}</button>`).join('')}</div>` : '';
   if (!ch) return `<div class="paper-box empty-note">你還沒有角色。</div><button type="button" data-action="create-character" data-testid="create-character">創角</button>`;
   const world = currentWorld();
+  const attrTotal = Object.values(ch.attrs || {}).reduce((sum, value) => sum + num(value), 0);
   const attrs = Object.entries(ch.attrs || {}).map(([key, value]) => {
     const label = world?.attrs?.find((a) => a.key === key)?.name || key;
     return `<div class="attr-cell"><strong>${esc(label)}</strong><br>${num(value)}</div>`;
@@ -490,17 +492,16 @@ function characterPanel() {
       <p>${esc(ch.race || '')}${ch.race ? '・' : ''}${esc(ch.job)}</p>
       <p>${esc(ch.background)}</p>
       <div class="stat-line"><span>陣營</span><strong>${esc(alignName(ch.align))}</strong></div>
-      <div class="stat-line"><span>總能力固定</span><strong>${num(ch.budget?.attrs)}</strong></div>
       <div class="stat-line"><span>等級</span><strong>${num(ch.level)}</strong></div>
       <div class="stat-line"><span>XP</span><strong>${num(ch.xp)} / ${num(ch.xpNext)}</strong></div>${bar(ch.xp, ch.xpNext, true)}
-      <div class="stat-line"><span>HP</span><strong>${num(ch.hp)} / ${num(ch.maxHp)}</strong></div>${bar(ch.hp, ch.maxHp)}
-      ${ch.san !== null && ch.san !== undefined ? `<div class="stat-line"><span>SAN</span><strong>${num(ch.san)} / ${num(ch.maxSan)}</strong></div>${bar(ch.san, ch.maxSan, true)}` : ''}
-      <div class="stat-line"><span>AC</span><strong>${num(ch.ac)}</strong></div>
-      <div class="stat-line"><span>法術位</span><strong>${num(ch.slots?.now)} / ${num(ch.slots?.max)}</strong></div><div class="slot-grid">${slots || '<span class="empty-note">無法術位</span>'}</div>
+      <div class="stat-line"><span>生命（HP）</span><strong>${num(ch.hp)} / ${num(ch.maxHp)}</strong></div>${bar(ch.hp, ch.maxHp)}
+      ${ch.san !== null && ch.san !== undefined ? `<div class="stat-line"><span>理智（SAN）</span><strong>${num(ch.san)} / ${num(ch.maxSan)}</strong></div>${bar(ch.san, ch.maxSan, true)}` : ''}
+      <div class="stat-line"><span>防禦（AC）</span><strong>${num(ch.ac)}</strong></div><p class="ac-note">防禦越高，越不容易被打中。</p>
+      ${num(ch.slots?.max) > 0 ? `<div class="stat-line"><span>法術位</span><strong>${num(ch.slots?.now)} / ${num(ch.slots?.max)}</strong></div><div class="slot-grid">${slots}</div>` : ''}
     </section>
     ${combat}
-    <section class="paper-box"><h3>屬性</h3><div class="attr-grid">${attrs}</div><p><strong>技能：</strong>${skillNames || '無'}</p></section>
-    <section class="paper-box"><h3>攻擊與裝備</h3><p>${esc(ch.attack?.name)}，命中 ${num(ch.attack?.bonus) >= 0 ? '+' : ''}${num(ch.attack?.bonus)}，傷害 ${esc(ch.attack?.damage)}</p><p>金幣 ${num(ch.gold)}・靈感 ${num(ch.inspiration)}</p>${items || '<p class="empty-note">背包空空。</p>'}</section>
+    <section class="paper-box"><h3>屬性</h3><div class="attr-grid">${attrs}</div><p><strong>屬性合計：</strong>${attrTotal}</p><p><strong>技能：</strong>${skillNames || '無'}</p></section>
+    <section class="paper-box"><h3>攻擊與裝備</h3><p>${esc(ch.attack?.name)}，命中 ${num(ch.attack?.bonus) >= 0 ? '+' : ''}${num(ch.attack?.bonus)}，傷害 ${esc(ch.attack?.damage)}</p><p>${esc(world?.currency || '金幣')} ${num(ch.gold)}・靈感 ${num(ch.inspiration)}</p>${items || '<p class="empty-note">背包空空。</p>'}</section>
     <section class="paper-box"><h3>狀態與特性</h3><p><strong>狀態：</strong>${(ch.conditions || []).map(esc).join('、') || '無'}</p><p><strong>特性：</strong>${(ch.features || []).map(esc).join('、') || '無'}</p><p><strong>生死：</strong>${{ alive: '活著', down: '倒地', dead: '死亡', insane: '永久瘋狂' }[ch.status] || ''}${ch.afterlife ? `（${esc(ch.afterlife)}）` : ''}</p></section>
     ${own ? '<div class="quick-row"><button type="button" data-action="quick" data-op="short">短休</button><button type="button" data-action="quick" data-op="long">長休</button></div>' : ''}`;
 }
@@ -562,11 +563,11 @@ function helpOverlay() {
         <h2>創角</h2>
         <p>填角色名、職業，再用一句話寫背景。職業與背景只要一句話即可；總能力點數固定，系統會依規則配好，而且創角一次定案，送出後不能反覆重捏。</p>
         <h2>兩種輸入</h2>
-        <p>「角色行動」是你的角色實際做一件事，可能擲骰、扣血、拿經驗或進入戰鬥。「世界指令」是向 GM 提議世界怎麼變，可能被接受、部分接受、扭曲接受或拒絕，不會直接改你的角色數值。</p>
+        <p>「角色行動」是你的角色實際做一件事，可能擲骰、扣血、拿經驗或進入戰鬥。「世界指令」是向 AI 主持人提議世界怎麼變，可能被接受、部分接受、意外成真或拒絕，不會直接改你的角色數值。</p>
         <h2>陣營</h2>
         <p>角色放在守序到混亂、善良到邪惡的九宮格裡。行為會讓陣營慢慢移動，九宮格下面會留下每次變化的理由。</p>
         <h2>節流</h2>
-        <p>為了讓免費模型撐住，每位玩家每分鐘最多 3 次、每小時最多 40 次模型操作；創角也算在內。被限制時等倒數結束再送。</p>
+        <p>為了讓故事產生得穩定，每位玩家每分鐘最多送 3 次行動或世界變化、每小時最多 40 次；創角也算在內。被限制時等倒數結束再送。</p>
         <h2>玩家代碼與還原</h2>
         <p>第一次進來會自動發給你一組玩家代碼，存在這台裝置上。換手機或清除資料後，在首頁輸入代碼就能還原身分。請自己收好，不要公開貼出。</p>
         <h2>隱私提醒</h2>
@@ -825,7 +826,11 @@ function handleAction(el, ev) {
   const a = el.dataset.action;
   if (a === 'help') { state.help = true; render(); }
   else if (a === 'close-help') { state.help = false; render(); }
-  else if (a === 'create-thread') { state.showCreate = true; render(); }
+  else if (a === 'create-thread') {
+    state.showCreate = true;
+    render();
+    requestAnimationFrame(() => app.querySelector('.create-panel')?.scrollIntoView({ block: 'start' }));
+  }
   else if (a === 'select-world') { state.selectedWorld = el.dataset.key || 'dnd'; render(); }
   else if (a === 'submit-thread') return createThread();
   else if (a === 'open-thread') { location.hash = `#/t/${encodeURIComponent(el.dataset.id)}`; }

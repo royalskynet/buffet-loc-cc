@@ -119,6 +119,12 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   border-radius: 10px;
   background: rgba(0, 0, 0, .18);
 }
+.player-strip h2 { flex-basis: 100%; margin: 0; color: #eedbb7; font-family: var(--sans); font-size: 16px; }
+.roll-plain { margin-top: 4px; font-weight: 700; }
+.my-hp { padding: 2px 7px; border-radius: 999px; color: #f0dfbc; font-weight: 800; }
+.my-hp.low { color: #fff; background: var(--red-bright); box-shadow: 0 0 0 2px rgba(196, 58, 46, .35); }
+.ac-note { margin: 2px 0 7px; color: #5f4f3a; font-size: 13px; }
+
 .player-strip code { padding: 3px 6px; border-radius: 4px; color: #f5dfb7; background: #060907; letter-spacing: .08em; }
 .player-strip input { max-width: 150px; min-height: 40px; padding: 7px 9px; }
 .player-strip button { min-height: 40px; padding: 6px 10px; }

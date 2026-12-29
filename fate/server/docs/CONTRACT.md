@@ -17,7 +17,7 @@ key：`dnd`、`cyber`、`coc`、`custom`。
 - `system`：`dnd`（dnd）、`free`（cyber、custom）、`coc`（coc）。
 - 屬性 key：dnd/free 為 `str dex con int wis cha`（cyber 顯示名改為 體能 反應 體質 智力 直覺 魅力）；coc 為 `str con siz dex app int pow edu`。
 - 技能 key 用英文小寫。dnd 18 項標準技能；cyber、custom 各 10–14 項；coc 14 項以上。
-- `fx`：`heal`（回 2d4+2）、`cure`（除中毒與束縛）、`calm`（coc，SAN +1d4）、`slot`（回一個法術位）、`hit`（命中永久 +1，限買一次）、`ac`（AC 永久 +1，限買一次）、`none`。
+- `fx`：`heal`（回 2d4+2）、`cure`（除中毒與束縛）、`calm`（coc，SAN +1d4）、`slot`（回一個法術位）、`hit`（命中永久 +1，限買一次）、`ac`（AC 永久 +1，限買一次）、`none`。使用物品的 notice 寫出實際 HP、SAN、法術位或狀態變化；沒有變化寫「沒有產生效果」。
 - `starts`：三個開場下一步，各 24 字內、動詞開頭、扣住該世界開場的人或物；custom 用三句通用下一步。
 
 ## 角色 Character
@@ -73,13 +73,14 @@ Turn：`{id, type:'opening'|'action'|'world'|'system', by, characterId, text, st
 ## 回合流程
 - 同一團一次只跑一個模型回合，其餘照順序排。單回合總時限 100 秒；`judging/narrating` 超過 120 秒，下次任何人讀取該團時改為 failed，之後的排隊繼續。failed 不扣節流次數、不改任何數值，前端可重送。
 - **action**：需要自己的活著角色，否則 `need_character`。
-  1. 判定：模型回 `{kind:'free'|'check'|'attack'|'cast'|'save', skill, dc, level, attr, adv, target, reason, enemies:[…]}`。先存 rolls、狀態轉 narrating（玩家先看到骰子）。
-  2. 伺服器結算：`cast` 扣法術位，沒有就改成失敗並說明；`enemies` 有值且不在戰鬥就開戰、擲先攻；戰鬥中依序，輪到別的玩家角色時回 `not_your_turn`，那人閒置 90 秒後其他人可用 `skip`；排隊的行動輪到時再查一次先攻，已輪到隊友就記為失敗、不扣額；玩家動作後由伺服器跑完接著的敵人攻擊；一邊全倒就結束戰鬥，勝利給 xp 與金幣。
+  1. 判定：模型回 `{kind:'free'|'check'|'attack'|'cast'|'save', strike:boolean, skill, dc, level, attr, adv, target, reason, enemies:[…]}`。先存 rolls、狀態轉 narrating（玩家先看到骰子）。
+  2. 伺服器結算：`cast` 扣法術位，沒有就改成失敗並說明；`enemies` 有值且不在戰鬥就開戰、擲先攻；戰鬥中依序，輪到別的玩家角色時回 `not_your_turn`，那人閒置 90 秒後其他人可用 `skip`；排隊的行動輪到時再查一次先攻，已輪到隊友就記為失敗、不扣額；玩家動作後由伺服器跑完接著的敵人攻擊；已開戰且玩家親手傷敵時（模型回 `strike:true`，或原文字面明確，見 `isAttackText`），`free/check/save` 改以 `attack` 結算，`cast` 有法術位也扣一格後改以 `attack` 結算；一邊全倒就結束戰鬥，勝利給 xp 與該世界貨幣。
   3. 敘事：模型拿到既成結果，回 `{narrative, memo, next, updates}`。
 - **world**：不用角色；`open=false` 時沒有角色的人回 `spectators_closed`。模型一次回 `{verdict, reason, narrative, memo, next, updates}`。伺服器忽略其中所有角色數值、物品、陣營變化；`reject` 時忽略全部 updates。
-- **updates**：`{location, time, npcs:[{name,attitude,note}], hooksAdd:[string], hooksDone:[string], factions:[{name,delta}], self:{hp, san, addItem, removeItem, gold, conditionsAdd, conditionsRemove, inspiration, align:{law,moral,reason}}}`。夾限：npc attitude −3..3、faction delta ±1、hp −8..0（只在判定失敗時）、san −6..0（限 coc）、gold ±25、addItem 一件 20 字內、npcs 最多 12、hooks 列表最多 10。hooks 的容量限制只看未了伏筆；列表已滿且有已了伏筆時，新伏筆先擠掉最舊的已了伏筆，未了伏筆滿 10 條時不收新伏筆。`self` 的物品、金幣、HP、SAN、狀態、靈感只有實際改變才加 notice；增加用 `gain`、減少用 `warn`，文字寫角色名與夾限後的實際變動量。陣營變化寫 alignLog 並加 notice：`陣營變化：〈名字〉守序善良 → 中立善良（原因）`；coc 陣營惡化另扣 SAN 1。
+- **updates**：`{location, time, npcs:[{name,attitude,note}], hooksAdd:[string], hooksDone:[string], factions:[{name,delta}], self:{hp, san, addItem, removeItem, gold, conditionsAdd, conditionsRemove, inspiration, align:{law,moral,reason}}}`。夾限：npc attitude −3..3、faction delta ±1、hp −8..0（只在判定失敗時）、san −6..0（限 coc）、gold ±25、addItem 一件 20 字內、npcs 最多 12、hooks 列表最多 10。hooks 的容量限制只看未了伏筆；列表已滿且有已了伏筆時，新伏筆先擠掉最舊的已了伏筆，未了伏筆滿 10 條時不收新伏筆。`self` 的物品、金錢、HP、SAN、狀態、靈感只有實際改變才加 notice，金錢用該世界 `currency` 稱呼；增加用 `gain`、減少用 `warn`，文字寫角色名與夾限後的實際變動量。陣營變化寫 alignLog 並加 notice：`陣營變化：〈名字〉守序善良 → 中立善良（原因）`；coc 陣營惡化另扣 SAN 1。
+- **佔位文字**：輸出範例中的說明文字（如「地點」「線索」「一件20字內物品」）被模型照抄時一律當成未填，不進物品、地點、時間、NPC、勢力、伏筆、前情、下一步、敵人名稱或陣營原因。
 - **memo／next／前情**：action 敘事與 world 回覆可有頂層 `memo`（這回合改變了什麼，40 字內一句）與 `next`（三個具體下一步，各 24 字內、動詞開頭、手段不同、扣住現場的人或物）；缺漏或型別錯誤不算模型失敗，不得因此換模型。每個完成的 action／world 回合在 `state.log` 記一筆 `{by,text,at}`，最多 40 筆；`memo` 缺漏時取敘事第一句截到 40 字。提示詞以欄名「前情」帶入全部 log，最近六回合照舊。`state.next` 保存最近三個下一步；新團用世界 `starts`，模型沒給時由未了伏筆與在場 NPC 組出三個，不沿用上一回合。舊團缺少 `log`／`next` 時以空記錄與備用下一步補齊。
-- **結局回顧**：進行中 `view.epilogue` 為 null；結團後由已存紀錄純計算 `{title,lines}`，不呼叫模型、不另外存檔。每位有行動回合的角色一到兩句：名字、判定成敗次數、最關鍵的一次判定（優先自然 20／1，否則差距最小）與該回合玩家寫的行動、陣營起訖、最後生死；另列了結與未了伏筆。同名角色按角色 id 分開統計；沒有任何回合的角色不列。
+- **結局回顧**：進行中 `view.epilogue` 為 null；結團後由已存紀錄純計算 `{title,lines}`，不呼叫模型、不另外存檔。每位有行動回合的角色一到兩句：名字、判定成敗次數、最關鍵的一次判定（優先自然 20／1，否則離門檻最近）與該回合玩家寫的完整行動、陣營起訖、最後生死；判定結果用門檻白話寫明方向。另列最多 3 筆非 reject 世界指令與結果、前情最後 3 筆、結團時仍站著的敵人與 HP；有伏筆才分了結與未了列出。同名角色按角色 id 分開統計；沒有任何回合的角色不列。
 - 判定成功給 xp 15、失敗 5。長休與短休擲 d20，15 以上觸發一則隨機事件，寫進 notice，並帶進下一回合的提示詞。
 - 敘事 150–300 字（去空白後的字元數）。模型給的少於 150 或多於 300 就換下一個模型重寫一次；仍過長則截到 300 內最後一個句號，仍過短但 ≥80 就收下。
 - 全部模型文字過 `vendor/opencc.mjs` 的 `toTW()` 轉台灣繁體。
