@@ -176,7 +176,7 @@ export function isThreatText(value) {
 export function isRiskyText(value) {
   const s = String(value || '');
   if (/[？?嗎呢]\s*$/.test(s) || /^(問|詢問|請教|打聽)/.test(s)) return false;
-  return /(?<![不沒別])(?:擋住|擋下|攔住|搶救|救出|救起|救回|去救|談條件|討價還價|說服|哄騙|欺騙|偷走|偷拿|潛入|溜進|溜過|闖進|闖過|撬開|追上|甩開|攀上|爬上|跳過|衝進|逃離|逃出|突圍|拆掉|拆除|解除|撲滅|滅火|談判|交涉|搶下|搶走|搶回|引開)/.test(s);
+  return /(?<![不沒別])(?<!不[想敢要會願]|別再|沒有)(?:擋住|擋下|攔住|搶救|救出|救起|救回|去救|談條件|討價還價|說服|哄騙|欺騙|偷走|偷拿|潛入|溜進|溜過|闖進|闖過|撬開|追上|甩開|攀上|爬上|跳過|衝進|逃離|逃出|突圍|拆掉(?!信|包裝|封)|拆除|解除(?!誤會|疑慮)|撲滅|滅火|談判(?!桌)|交涉|搶下|搶走|搶回|引開)/.test(s);
 }
 
 export function horrorLevel(value) {
@@ -185,6 +185,7 @@ export function horrorLevel(value) {
   const contactRe = /凝視|直視|檢查|掀開|靠近|面對|盯|望|瞪|看|翻/g;
   const indirectRe = /聽說|聽|說起|說|講|問|詢問|打聽|提到|談起|告訴|描述|傳說|寫著|寫道/;
   const majorRe = /怪物|活屍|觸手|邪神|巨大[^，。；、\s]{0,8}(?:眼睛|眼|影子|影|生物|東西)/g;
+  const depictionRe = /^的?(?:圖鑑|照片|畫像|雕像|圖畫|故事|傳說)/;
   const minorRe = /屍體|屍骸|遺體|血泊|斷肢|骷髏/g;
   const directlyContacted = (at) => {
     const before = s.slice(0, at).split(/[。！？!?；;\n]/).pop() || '';
@@ -197,8 +198,9 @@ export function horrorLevel(value) {
     if (/(?:不|別|沒有|沒|未|勿|莫)(?:敢|要|去|再|曾)?$/.test(leading)) return false;
     return !indirectRe.test(before.slice(contact.index + contact[0].length));
   };
-  for (const match of s.matchAll(majorRe)) if (directlyContacted(match.index)) return 'major';
-  for (const match of s.matchAll(minorRe)) if (directlyContacted(match.index)) return 'minor';
+  const real = (match) => !depictionRe.test(s.slice(match.index + match[0].length));
+  for (const match of s.matchAll(majorRe)) if (real(match) && directlyContacted(match.index)) return 'major';
+  for (const match of s.matchAll(minorRe)) if (real(match) && directlyContacted(match.index)) return 'minor';
   return 'none';
 }
 
@@ -1043,7 +1045,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     let out = String(narrative || '');
     for (const npc of Array.isArray(introduced) ? introduced : []) {
       if (!npc?.name || !npc?.who || out.includes(npc.who) || !out.includes(npc.name)) continue;
-      out = out.replace(npc.name, `${npc.name}（${npc.who}）`);
+      out = out.replace(npc.name, () => `${npc.name}（${npc.who}）`);
     }
     return out;
   }
@@ -1452,7 +1454,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     }
     const quest = thread.state?.quest;
     const truth = Array.isArray(quest?.truth) ? quest.truth.filter((x) => text(x)) : [];
-    if (quest) narrative += `\n事情的真相：${truth.join('')}`;
+    if (truth.length) narrative += `\n事情的真相：${truth.join('')}`;
     turn.narrative = R.cleanPunctuation(narrative);
     turn.status = 'done';
   }
