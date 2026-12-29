@@ -532,7 +532,11 @@ function composer(v) {
     goal = `<div class="goal-line" data-testid="goal" title="${esc(hook.text)}">目標：${esc(hook.text)}</div>`;
   }
   const canAct = state.mode === 'action' && ch && ch.status === 'alive' && !actionNeedsChar && !down;
+  const questStep = canAct && q?.status === 'open' && typeof q.step === 'string' && q.step
+    ? `<button type="button" class="quest-step" data-action="quest-step" data-testid="quest-step" ${state.sending ? 'disabled' : ''}>直接去做：${esc(q.step)}</button>`
+    : '';
   const suggestions = canAct ? (v.state?.next || []).filter(Boolean).slice(0, 3).map((text, i) => `<button type="button" data-action="suggest" data-index="${i}" data-testid="suggest">${esc(text)}</button>`).join('') : '';
+  const actionSuggestions = questStep + suggestions;
   const inputRow = (placeholder) => `<div class="input-row"><textarea data-testid="turn-input" rows="1" maxlength="300" placeholder="${esc(placeholder)}" aria-label="回合輸入">${esc(draft)}</textarea><button type="button" data-action="send" data-testid="send" ${state.sending ? 'disabled' : ''}>送出</button></div>`;
   let body = '';
   if (actionNeedsChar) {
@@ -562,7 +566,7 @@ function composer(v) {
         ${helperHtml}
         ${collapsed || (down && state.mode === 'action') ? '' : goal}
         ${state.error ? `<div class="error-box" data-testid="error">${esc(state.error)}</div>` : ''}
-        ${collapsed || !suggestions ? '' : `<div class="suggest-row">${suggestions}</div>`}
+        ${collapsed || !actionSuggestions ? '' : `<div class="suggest-row">${actionSuggestions}</div>`}
         ${body}
       </div>
     </footer>`;
@@ -616,7 +620,10 @@ function characterPanel() {
   }).join('');
   const skillNames = Object.entries(ch.skills || {}).map(([key, value]) => {
     const s = world?.skills?.find((x) => x.key === key);
-    return `${esc(s?.name || key)} ${typeof value === 'number' ? num(value) : ''}`;
+    const shown = typeof value === 'number'
+      ? world?.system === 'coc' ? Math.min(90, num(s?.base) + num(value)) : num(value)
+      : '';
+    return `${esc(s?.name || key)} ${shown}`;
   }).join('、');
   const slots = Array.from({ length: Math.max(0, num(ch.slots?.max)) }, (_, i) => `<span class="slot${i < num(ch.slots?.now) ? ' full' : ''}"></span>`).join('');
   const items = (ch.items || []).map((it) => `<div class="stat-line"><span>${esc(it.name)} × ${num(it.qty, 1)}</span><span${own ? '' : ' hidden'}><button type="button" data-action="quick" data-op="use" data-item="${esc(it.name)}">使用</button> <button type="button" data-action="quick" data-op="sell" data-item="${esc(it.name)}">賣出</button></span></div>`).join('');
@@ -831,7 +838,7 @@ async function submitCharacter() {
   }
 }
 
-async function sendTurn(textOverride = null, typeOverride = null, push = false) {
+async function sendTurn(textOverride = null, typeOverride = null, push = false, questStep = false) {
   if (!state.view?.id) return;
   const type = push ? 'action' : typeOverride || state.mode;
   const text = (textOverride ?? state.drafts[type] ?? '').trim();
@@ -847,6 +854,7 @@ async function sendTurn(textOverride = null, typeOverride = null, push = false) 
   try {
     const body = { type, text: text.slice(0, 300) };
     if (push) body.push = true;
+    else if (questStep) body.step = true;
     else if (type === 'action' && state.inspire && mineChar()?.status !== 'down') body.inspire = true;
     const data = await api(`/api/threads/${encodeURIComponent(state.view.id)}/turns`, {
       method: 'POST',
@@ -1041,6 +1049,10 @@ function handleAction(el, ev) {
   }
   else if (a === 'send') return sendTurn();
   else if (a === 'push') return sendTurn(null, 'action', true);
+  else if (a === 'quest-step') {
+    const step = state.view?.quest?.step;
+    if (typeof step === 'string' && step) return sendTurn(step, 'action', false, true);
+  }
   else if (a === 'suggest') {
     const text = state.view?.state?.next?.[num(el.dataset.index, -1)];
     if (text) {
