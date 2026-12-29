@@ -976,8 +976,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     if (removeItem) applyItem(char.items, removeItem, -1);
     if (self.gold !== undefined) {
       const goldDelta = clamp(self.gold, -25, 25, 0);
-      // 相容舊團紀錄：模型同時給出具體物品與少量金錢時，視為那筆交易找零或折算。
-      const mayGain = goldDelta < 0 || (!failed && goldDelta > 0 && (options.moneyMentioned === true || !!addItem));
+      const mayGain = goldDelta < 0 || (!failed && options.moneyMentioned === true);
       if (mayGain) char.gold = Math.max(0, int(char.gold, 0) + goldDelta);
     }
     if (Array.isArray(self.conditionsAdd)) {
