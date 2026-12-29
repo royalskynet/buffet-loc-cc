@@ -139,6 +139,8 @@ export function validateQuestData(data) {
     const clues = Array.isArray(stage?.clues) ? stage.clues.filter((x) => qtext(x)) : [];
     if (clues.length < 3) return 'stages';
   }
+  // 線索直接等於真相或把真相說破，就退件重寫。
+  if (truth.length && stages.some((stage) => (Array.isArray(stage?.clues) ? stage.clues : []).some((clue) => qtext(clue) && revealsTruth(clue, truth)))) return 'clues leak truth';
   const npcs = Array.isArray(data?.npcs) ? data.npcs.filter((x) => qtext(x?.name)) : [];
   if (npcs.length < 2) return 'npcs';
   const starts = Array.isArray(data?.starts) ? data.starts.filter((x) => qtext(x)) : [];
@@ -195,6 +197,31 @@ export function stripInventedCauses(narrative, known) {
   const knownList = (Array.isArray(known) ? known : [known]).filter((x) => typeof x === 'string' && x.trim());
   if (!knownList.length) return String(narrative || '');
   return causeSentences(narrative).filter((sentence) => !inventsCause(sentence, knownList)).join('');
+}
+
+function compactValue(value) {
+  return Array.from(toTW(String(value || '')).replace(/[\p{P}\s]/gu, '')).join('');
+}
+
+// 和真相比對：整段被真相包含、整段包含真相，或相鄰雙字組重疊達半數以上，
+// 都視為把玩家還沒看過的關鍵內容說出口。
+export function revealsTruth(value, truthLines) {
+  const lines = (Array.isArray(truthLines) ? truthLines : []).map(compactValue).filter((x) => Array.from(x).length >= 8);
+  const target = compactValue(value);
+  const len = Array.from(target).length;
+  if (!lines.length || len < 4) return false;
+  for (const line of lines) {
+    if (len >= 4 && line.includes(target)) return true;
+    if (target.includes(line)) return true;
+    const grams = (value) => new Set(Array.from(value).slice(1).map((_, i) => value.slice(i, i + 2)));
+    const gt = grams(target);
+    const gl = grams(line);
+    if (!gt.size || !gl.size) continue;
+    let same = 0;
+    for (const gram of gt) if (gl.has(gram)) same += 1;
+    if (same / Math.min(gt.size, gl.size) >= 0.5) return true;
+  }
+  return false;
 }
 
 function questKnownFacts(thread) {
@@ -711,6 +738,7 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
         return endingProblem(toTW(x.narrative.trim()), quest);
       }, `這是結團收尾：帶入委託真相、結局走向、委託是否完成、前情與角色狀態；交代眾人與世界後來怎麼了，不開新懸念。
 這次沒有下一回合，不適用「停在需要玩家回應的局面」：從事情結束之後寫起，最後一句要收場。用角色名字稱呼角色，不用「你」。只用資料裡有的人物與事件，不可寫成真相無人知道，不可新增沒發生過的事件，不寫任何數值或規則用語。前情若和真相不合，用一句話說明那是誤會。
+委託的原因、責任人、成敗與後果由伺服器在真相裡寫明；你只寫事情結束之後的餘波與心情，不要解釋怪事怎麼發生，不要重述真相或原因。
 ${endingOutcome(quest)}`, timing);
     },
     async worldTurn({ world, thread, input }, timing = null) {

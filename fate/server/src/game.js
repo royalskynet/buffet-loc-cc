@@ -1,6 +1,6 @@
 import { WORLDS } from './worlds.js';
 import * as R from './rules.js';
-import { makeGM, failLead, hiddenQuestNames, validateQuestData, inventsCause, stripInventedCauses } from './gm.js';
+import { makeGM, failLead, hiddenQuestNames, validateQuestData, inventsCause, stripInventedCauses, revealsTruth } from './gm.js';
 import { toTW } from '../vendor/opencc.mjs';
 
 const JSONH = { 'content-type': 'application/json; charset=utf-8' };
@@ -261,6 +261,38 @@ function punctuatedTruth(lines) {
     const clean = String(line || '').trim().replace(/[，、；：,.;:]+$/u, '');
     return clean ? clean + (/[。！？!?]$/u.test(clean) ? '' : '。') : '';
   }).filter(Boolean).join('');
+}
+
+// 回顧與保底共用的委託結果格式化：缺目標時用「這份委託」，沒有真相就省略那一行。
+function questResultLines(quest) {
+  const goal = text(quest?.goal) || '這份委託';
+  const consequence = punctuatedTruth([quest?.consequence].filter((x) => text(x)));
+  const outcome = quest?.status === 'done'
+    ? `委託「${goal}」完成了。`
+    : `委託「${goal}」沒有完成${consequence ? `：${consequence}` : '。'}`;
+  const truth = (Array.isArray(quest?.truth) ? quest.truth : []).filter((x) => text(x));
+  return { outcome, truth: truth.length ? punctuatedTruth(truth) : '' };
+}
+
+// 真相揭露前要擋住的內容來源：前情、下一步與線索都不能說出真相。
+function questTruthLines(thread) {
+  const quest = thread?.state?.quest;
+  if (!quest || quest.status === 'done') return [];
+  return (Array.isArray(quest.truth) ? quest.truth : []).filter((x) => typeof x === 'string' && x.trim());
+}
+
+const ENDING_CAUSE_CLAIM = /來自|因為|所以|因此|由於|導致|造成|源自|緣於|歸因|起因|緣故|緣由|真相|其實|實際上|原來|無關|難怪|原因|怎麼回事|怎麼會|為何|為什麼|兇手|凶手|犯人|元兇|元凶|幕後|主使|黑手|內鬼/u;
+
+// 結局的原因、責任人、成敗與後果由伺服器寫，模型只寫餘波與心情；
+// 模型仍寫到原因或真相的句子不留，刪完不夠就整段用伺服器保底。
+function stripEndingCauseClaims(thread, narrative) {
+  const quest = thread?.state?.quest;
+  if (!quest) return narrative;
+  const truth = (Array.isArray(quest.truth) ? quest.truth : []).filter((x) => typeof x === 'string' && x.trim());
+  return filterSentences(narrative, (sentence) => {
+    if (truth.length && revealsTruth(sentence, truth)) return true;
+    return ENDING_CAUSE_CLAIM.test(sentence);
+  });
 }
 
 function proofMatches(proof, narrative) {
@@ -909,7 +941,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   function nextQuestClue(thread) {
     const quest = thread.state?.quest;
     if (!quest || quest.status !== 'open' || !Array.isArray(quest.stages) || !quest.stages.length) return '';
-    const clues = (quest.stages[questStageIndex(quest)]?.clues || []).map((x) => text(x, 120)).filter(Boolean);
+    const secret = questTruthLines(thread);
+    const clues = (quest.stages[questStageIndex(quest)]?.clues || []).map((x) => text(x, 120)).filter((clue) => clue && !revealsTruth(clue, secret));
     if (!clues.length) return '';
     const appeared = (thread.turns || []).filter((turn) => turn.status === 'done' && turn.narrative).map((turn) => turn.narrative).join('\n');
     return clues.find((clue) => !appeared.includes(clue)) || '';
@@ -1255,12 +1288,13 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
 
   function recordRoundMemory(thread, turn, raw) {
     ensureStoryState(thread);
+    const secret = questTruthLines(thread);
     const memoSource = typeof raw?.memo === 'string' ? stripQuestCauseInventions(thread, raw.memo) : raw?.memo;
     const memo = cleanMemo(memoSource, stripQuestCauseInventions(thread, turn.narrative));
-    if (memo) thread.state.log.push({ by: text(turn.by, 16) || '旅人', text: memo, at: now() });
+    if (memo && !revealsTruth(memo, secret)) thread.state.log.push({ by: text(turn.by, 16) || '旅人', text: memo, at: now() });
     thread.state.log = thread.state.log.slice(-40);
     const known = questKnownFacts(thread);
-    const next = Array.isArray(raw?.next) && known.length ? raw.next.filter((item) => !inventsCause(item, known)) : raw?.next;
+    const next = Array.isArray(raw?.next) && known.length ? raw.next.filter((item) => !inventsCause(item, known) && !revealsTruth(item, secret)) : raw?.next;
     thread.state.next = completeNext(thread, next, true);
   }
 
@@ -1330,12 +1364,9 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     if (open.length) lines.push(`未了的伏筆：${open.join('、')}。`);
     const quest = thread.state?.quest;
     if (quest) {
-      lines.unshift(
-        quest.status === 'done'
-          ? `委託「${quest.goal}」完成了。`
-          : `委託「${quest.goal}」沒有完成${quest.consequence ? `：${quest.consequence}` : '。'}`,
-        `真相：${punctuatedTruth(quest.truth)}`,
-      );
+      const { outcome, truth } = questResultLines(quest);
+      lines.unshift(outcome);
+      if (truth) lines.splice(1, 0, `真相：${truth}`);
     }
     return { title: `${thread.title}：結局回顧`, lines: lines.map((line) => R.cleanPunctuation(line)) };
   }
@@ -2067,19 +2098,16 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
   function serverEndingNarrative(thread) {
     const quest = thread.state?.quest;
     if (!quest) return '';
-    const done = quest.status === 'done';
-    const consequence = punctuatedTruth([quest.consequence].filter((x) => text(x)));
-    const outcome = done
-      ? `委託「${quest.goal}」做到了。`
-      : `委託「${quest.goal}」沒有做到。${consequence ? `未完成的後果是：${consequence}` : ''}`;
+    const { outcome, truth } = questResultLines(quest);
     const stateText = (char) => {
       const state = char.status === 'dead' ? '死亡' : char.status === 'insane' ? '理智崩潰，仍活著' : char.status === 'down' ? '倒在地上，仍活著' : '活著';
       return `${char.name}${state}`;
     };
     const chars = (thread.characters || []).filter((char) => char?.name).map(stateText);
     const charLine = chars.length ? `角色最後的狀態：${chars.join('；')}。` : '角色最後的狀態：沒有角色留下紀錄。';
-    const truth = Array.isArray(quest.truth) ? quest.truth.filter((x) => text(x)) : [];
-    return `${outcome}${charLine}這段旅程到此結束，眾人帶著已經發生的事離開。\n事情的真相：${punctuatedTruth(truth)}`;
+    let narrative = `${outcome}${charLine}這段旅程到此結束，眾人帶著已經發生的事離開。`;
+    if (truth) narrative += `\n事情的真相：${truth}`;
+    return narrative;
   }
 
   function finishEndingFallback(thread, turn) {
@@ -2100,14 +2128,21 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     assertTurnActive(thread, turn);
     turn.engine = out.engine;
     let narrative = toTW(String(out.data?.narrative || '').replace(/\r/g, '').trim());
-    if (!narrative) throw new Error('empty ending');
+    if (!narrative) {
+      finishEndingFallback(thread, turn);
+      return;
+    }
     if (Array.from(narrative).length > 500) {
       const chars = Array.from(narrative).slice(0, 500).join('');
       const last = Math.max(chars.lastIndexOf('。'), chars.lastIndexOf('！'), chars.lastIndexOf('？'));
       narrative = last >= 199 ? chars.slice(0, last + 1) : chars;
     }
     narrative = stripQuestCauseInventions(thread, narrative);
-    if (!narrative.trim()) throw new Error('empty ending');
+    narrative = stripEndingCauseClaims(thread, narrative);
+    if (!narrative.trim() || nlen(narrative) < 80) {
+      finishEndingFallback(thread, turn);
+      return;
+    }
     const quest = thread.state?.quest;
     const truth = Array.isArray(quest?.truth) ? quest.truth.filter((x) => text(x)) : [];
     if (truth.length) narrative += `\n事情的真相：${punctuatedTruth(truth)}`;
@@ -2125,7 +2160,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const hasFailure = (turn) => (turn.rolls || []).some((roll) => roll?.actor === char.name && roll.success === false && roll.kind !== 'san' && !roll.sideEffect);
     if (!own.every(hasFailure)) return '';
     const index = Math.min(Math.max(int(quest.stage, 0), 0), quest.stages.length - 1);
-    const clues = (quest.stages[index]?.clues || []).map((x) => text(x, 120)).filter(Boolean);
+    const secret = questTruthLines(thread);
+    const clues = (quest.stages[index]?.clues || []).map((x) => text(x, 120)).filter((clue) => clue && !revealsTruth(clue, secret));
     if (!clues.length) return '';
     const recent = (thread.turns || []).filter((turn) => turn.status === 'done' && turn.narrative).slice(-6).map((turn) => turn.narrative).join('\n');
     return clues.find((clue) => !recent.includes(clue)) || clues[0];
@@ -2331,8 +2367,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       if (!e?.turnStopped) console.error('turn failed', turn.type, e?.message || e);
       if (turn.type === 'quest') removeQuestTurn(thread, turn);
       else if (turn.type === 'ending') {
-        const noNarrativeAtAll = /missing narrative/.test(String(e?.message || ''));
-        if (!e?.turnStopped && !noNarrativeAtAll) finishEndingFallback(thread, turn);
+        // 有委託的團，模型空白、太短、逾時或出錯都一定有收尾；不看錯誤訊息的字決定。
+        if (!e?.turnStopped) finishEndingFallback(thread, turn);
         if (turn.status !== 'done') removeEndingTurn(thread, turn);
       } else failTurn(thread, turn);
     } finally {
