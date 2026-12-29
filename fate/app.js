@@ -224,6 +224,13 @@ function syncThreadSpacing() {
   }
 }
 
+function syncTurnInputSize(input = app.querySelector('[data-testid="turn-input"]')) {
+  if (!input) return;
+  const limit = input.closest('.composer')?.classList.contains('collapsed') ? 54 : 96;
+  input.style.height = 'auto';
+  input.style.height = `${Math.min(Math.max(input.scrollHeight, 38), limit)}px`;
+}
+
 function render() {
   if (composing > 0) {
     renderDeferred = true;
@@ -237,6 +244,7 @@ function render() {
   app.innerHTML = content + helpOverlay() + characterModal();
   syncThreadSpacing();
   restoreInputFocus(focused);
+  syncTurnInputSize();
   syncSkipButtons();
   if (state.route.name === 'thread') {
     const last = state.view?.turns?.at(-1);
@@ -415,7 +423,7 @@ function renderTurn(t) {
   const narrative = t.narrative ? `<div class="narrative">${esc(t.narrative)}</div>` : '';
   const rolls = (t.rolls || []).map(renderRoll).join('');
   const verdict = t.verdict ? `<div><span class="verdict-badge verdict-${esc(t.verdict.result)}" data-testid="verdict">${esc(verdictText(t.verdict.result))}</span><div class="verdict-reason">${esc(t.verdict.reason)}</div></div>` : '';
-  const notices = (t.notices || []).map((n) => `<div class="notice${n.kind === 'align' ? ' notice-align' : ''}"${n.kind === 'align' ? ' data-testid="notice-align"' : ''}>${esc(n.text)}</div>`).join('');
+  const notices = (t.notices || []).map((n) => `<div class="notice${n.kind === 'align' ? ' notice-align' : ''}"${n.kind === 'align' ? ' data-testid="notice-align"' : ''}>${esc(String(n.text ?? '').replace(/(\d+)\s*點靈感/g, '$1 次重擲機會'))}</div>`).join('');
   return `
     <article class="turn${cls}${failed}">
       <div class="turn-by"><strong>${who}</strong>${t.type === 'action' && pcName(t) ? `<span>${esc(pcName(t))}</span>` : ''}${typeName ? `<span>${typeName}</span>` : ''}<span>${esc(fmtTime(t.at))}</span></div>
@@ -456,7 +464,7 @@ function renderRoll(r) {
           <div class="roll-plain">${esc(sentence)}</div>
           ${r.reason ? `<div>${esc(r.reason)}</div>` : ''}
           ${r.damage ? `<div>傷害 ${num(r.damage)}</div>` : ''}
-          ${r.inspired ? `<div>用掉 1 點靈感，已重擲</div>` : ''}
+          ${r.inspired ? `<div>用掉 1 次重擲機會，已重擲</div>` : ''}
         </div>
       </div>
       <div class="roll-dice">${dice}</div>
@@ -498,8 +506,8 @@ function helpers(v, ch, collapsed = false) {
   }
   if (!collapsed && ch?.status === 'alive') {
     (v?.characters || []).filter((x) => x.status === 'down' && x.id !== ch.id).forEach((x) => out.push(`<button type="button" data-action="quick" data-op="aid" data-target="${esc(x.id)}">救援 ${esc(x.name)}</button>`));
-    if (state.mode === 'action' && v?.push) out.push(`<button type="button" class="push-button" data-action="push" data-testid="push" ${state.sending ? 'disabled' : ''}>推骰：換個做法再試〈${esc(v.push.skill)}〉，再失敗會受傷</button>`);
-    if (state.mode === 'action' && num(ch.inspiration) > 0) out.push(`<label class="inspire"><input type="checkbox" data-inspire ${state.inspire ? 'checked' : ''}> 失敗時自動重擲一次（靈感剩 ${num(ch.inspiration)}）</label>`);
+    if (state.mode === 'action' && v?.push) out.push(`<button type="button" class="push-button" data-action="push" data-testid="push" ${state.sending ? 'disabled' : ''}>再拚一次（推骰）：換個做法再試〈${esc(v.push.skill)}〉，再失敗會受傷</button>`);
+    if (state.mode === 'action' && num(ch.inspiration) > 0) out.push(`<label class="inspire"><input type="checkbox" data-inspire ${state.inspire ? 'checked' : ''}> 失敗時自動重擲一次（剩 ${num(ch.inspiration)} 次機會）</label>`);
   }
   return out.length ? `<div class="helpers">${out.join('')}</div>` : '';
 }
@@ -510,9 +518,6 @@ function composer(v) {
   const actionNeedsChar = state.mode === 'action' && !ch;
   const down = ch && ch.status === 'down';
   const draft = state.drafts[state.mode] || '';
-  const explanation = state.mode === 'action'
-    ? '角色行動：寫你的角色想做什麼，AI 主持人會接著說故事，並擲骰決定結果。'
-    : '世界指令：寫你提議的世界變化；AI 主持人可能接受、部分接受、讓意外成真，或拒絕。';
   const hook = [...(v.state?.hooks || [])].reverse().find((h) => h && !h.done && h.text);
   const q = v.quest;
   let goal = '';
@@ -528,7 +533,7 @@ function composer(v) {
   }
   const canAct = state.mode === 'action' && ch && ch.status === 'alive' && !actionNeedsChar && !down;
   const suggestions = canAct ? (v.state?.next || []).filter(Boolean).slice(0, 3).map((text, i) => `<button type="button" data-action="suggest" data-index="${i}" data-testid="suggest">${esc(text)}</button>`).join('') : '';
-  const inputRow = (placeholder) => `<div class="input-row"><textarea data-testid="turn-input" maxlength="300" placeholder="${esc(placeholder)}" aria-label="回合輸入">${esc(draft)}</textarea><button type="button" data-action="send" data-testid="send" ${state.sending ? 'disabled' : ''}>送出</button></div>`;
+  const inputRow = (placeholder) => `<div class="input-row"><textarea data-testid="turn-input" rows="1" maxlength="300" placeholder="${esc(placeholder)}" aria-label="回合輸入">${esc(draft)}</textarea><button type="button" data-action="send" data-testid="send" ${state.sending ? 'disabled' : ''}>送出</button></div>`;
   let body = '';
   if (actionNeedsChar) {
     const createCopy = collapsed ? '' : '<p>你還沒有角色。加入後才能送出行動；世界指令與圍觀不受影響。</p>';
@@ -539,7 +544,7 @@ function composer(v) {
     const downCopy = collapsed ? '' : `<p>${esc(ch.name)}倒下了。擲骰撐住：3 次成功就活下來，3 次失敗就會死。</p>`;
     body = `<div class="create-entry down-entry">${downCopy}${deathButton}${lastStandInput}</div>`;
   } else {
-    body = inputRow(state.mode === 'action' ? '寫下角色下一步……' : '向世界提出一個改變……');
+    body = inputRow(state.mode === 'action' ? '寫你的角色想做什麼，AI 會擲骰接著說' : '寫你提議的世界變化，AI 可能接受或讓意外成真');
   }
   const inCombat = !!v.state?.combat;
   const modeTabs = `<div class="mode-tabs">
@@ -547,14 +552,14 @@ function composer(v) {
     <button type="button" class="mode-tab${state.mode === 'world' ? ' active' : ''}" data-action="mode-world" data-testid="mode-world">世界指令</button>
   </div>`;
   const toggle = `<button type="button" class="composer-toggle" data-action="toggle-composer" data-testid="composer-toggle" aria-expanded="${collapsed ? 'false' : 'true'}">${collapsed ? '展開' : '收合'}</button>`;
-  const controls = inCombat ? `<div class="combat-controls">${toggle}${dock()}${modeTabs}</div>` : `${dock()}${modeTabs}`;
+  const controls = `<div class="composer-controls">${toggle}${dock()}${modeTabs}</div>`;
   const helperHtml = helpers(v, ch, collapsed);
   return `
-    <footer class="composer${inCombat ? ' combat-mode' : ''}${collapsed ? ' collapsed' : ''}">
+    <footer class="composer play-composer${inCombat ? ' combat-mode' : ''}${collapsed ? ' collapsed' : ''}">
       <div class="composer-inner">
-        ${inCombat && !collapsed ? '' : toggle}
+        ${collapsed ? toggle : ''}
         ${collapsed ? '' : controls}
-        ${helperHtml || (collapsed || (down && state.mode === 'action') ? '' : `<div class="mode-help">${explanation}</div>`)}
+        ${helperHtml}
         ${collapsed || (down && state.mode === 'action') ? '' : goal}
         ${state.error ? `<div class="error-box" data-testid="error">${esc(state.error)}</div>` : ''}
         ${collapsed || !suggestions ? '' : `<div class="suggest-row">${suggestions}</div>`}
@@ -631,7 +636,7 @@ function characterPanel() {
     </section>
     ${combat}
     <section class="paper-box"><h3>屬性</h3><div class="attr-grid">${attrs}</div><p><strong>屬性合計：</strong>${attrTotal}</p><p><strong>技能：</strong>${skillNames || '無'}</p></section>
-    <section class="paper-box"><h3>攻擊與裝備</h3><p>${esc(ch.attack?.name)}，命中 ${num(ch.attack?.bonus) >= 0 ? '+' : ''}${num(ch.attack?.bonus)}，傷害 ${esc(ch.attack?.damage)}</p><p>${esc(world?.currency || '金幣')} ${num(ch.gold)}・靈感 ${num(ch.inspiration)}</p>${items || '<p class="empty-note">背包空空。</p>'}</section>
+    <section class="paper-box"><h3>攻擊與裝備</h3><p>${esc(ch.attack?.name)}，命中 ${num(ch.attack?.bonus) >= 0 ? '+' : ''}${num(ch.attack?.bonus)}，傷害 ${esc(ch.attack?.damage)}</p><p>${esc(world?.currency || '金幣')} ${num(ch.gold)}・重擲機會 ${num(ch.inspiration)}</p>${items || '<p class="empty-note">背包空空。</p>'}</section>
     <section class="paper-box"><h3>狀態與特性</h3><p><strong>狀態：</strong>${(ch.conditions || []).map(esc).join('、') || '無'}</p><p><strong>特性：</strong>${(ch.features || []).map(esc).join('、') || '無'}</p><p><strong>生死：</strong>${{ alive: '活著', down: '倒地', dead: '死亡', insane: '永久瘋狂' }[ch.status] || ''}${ch.afterlife ? `（${esc(ch.afterlife)}）` : ''}</p></section>
     ${own ? '<div class="quick-row"><button type="button" data-action="quick" data-op="short">短休</button><button type="button" data-action="quick" data-op="long">長休</button></div>' : ''}`;
 }
@@ -698,7 +703,7 @@ function helpOverlay() {
         <p>總和是骰面加上能力加值後的最後數字，用它和難度比高低。</p>
         <p>熟練代表角色受過這件事的訓練，所以這類骰子會多加一點。</p>
         <p>優勢是同一件事擲兩次，挑比較好的那次用；劣勢則挑比較差的。</p>
-        <p>靈感像一次保命符，失敗時可以自動再擲一次。</p>
+        <p>靈感就是重擲機會：失敗時可以自動再擲一次。</p>
         <p>推骰是失敗後換個做法硬再試，成功機會多一次，但再失敗會付出代價。</p>
         <p>陣營是角色行事偏向守序或混亂、善良或邪惡的位置，會隨選擇慢慢移動。</p>
         <h2>陣營</h2>
@@ -1097,7 +1102,10 @@ app.addEventListener('focusout', (ev) => {
 app.addEventListener('input', (ev) => {
   const t = ev.target;
   if (!(t instanceof HTMLInputElement) && !(t instanceof HTMLTextAreaElement)) return;
-  if (t.dataset.testid === 'turn-input') state.drafts[state.mode] = t.value;
+  if (t.dataset.testid === 'turn-input') {
+    state.drafts[state.mode] = t.value;
+    syncTurnInputSize(t);
+  }
   if (t.dataset.charField) state.charForm[t.dataset.charField] = t.value;
   if (t.dataset.threadField) state.threadForm[t.dataset.threadField] = t.value;
   if (t.dataset.field === 'restoreCode') state.restoreCode = t.value;
