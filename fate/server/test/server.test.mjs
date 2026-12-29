@@ -197,3 +197,26 @@ test('自我更新只在實際改變時寫通知', async () => {
   const next = (await f.api('GET', path, null, p.code)).body.thread.turns.at(-1).notices;
   assert.deepEqual(next.map((x) => x.text), ['鐵砧獲得 15 點經驗。']);
 });
+
+test('收尾故事不足兩百字會補足，且不再次呼叫模型', async () => {
+  const f = fixture();
+  const p = (await f.api('POST', '/api/player', { name: '阿德' })).body.player;
+  const opened = await f.api('POST', '/api/threads', { world: 'dnd' }, p.code);
+  const path = '/api/threads/' + opened.body.thread.id;
+  f.setReply(f.answer());
+  const world = await f.api('POST', path + '/turns', { type: 'world', text: '下起紅雨' }, p.code);
+  assert.equal(world.status, 200);
+  await f.game.idle();
+
+  f.setReply({ narrative: '太短了。' });
+  const calls = f.calls.length;
+  assert.equal((await f.api('POST', path + '/manage', { op: 'end' }, p.code)).status, 200);
+  await f.game.idle();
+  const view = (await f.api('GET', path, null, p.code)).body.thread;
+  const ending = view.turns.find((x) => x.type === 'ending');
+  assert.equal(ending.status, 'done');
+  assert.ok([...ending.narrative].length >= 200, String([...ending.narrative].length));
+  assert.ok([...ending.narrative].length <= 500, String([...ending.narrative].length));
+  assert.ok(ending.narrative.includes('太短了。'));
+  assert.equal(f.calls.length, calls + 1);
+});

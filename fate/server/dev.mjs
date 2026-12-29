@@ -71,8 +71,13 @@ function fakeQuest(userText) {
   };
 }
 
+function fakeEnding() {
+  return '雨停之後，眾人沿著來路離開，身後的燈火一盞一盞亮起。被解開的謎團沒有讓一切回到原樣，卻讓每個人都知道下一步該往哪裡走。有人帶著傷，有人帶著新的名字，也有人只是把沒說出口的話留在心裡。委託的後果慢慢落定，城鎮記住了這一夜；而旅人們在晨光裡分別，把這段命運收進各自的行囊。後來，受過幫助的人把經過講給鄰人聽，誇張之處隨著轉述漸漸褪去，留下的是誰在關鍵時刻伸了手。再過些日子，新的旅客經過此地，只會聽見一段被壓低聲音說起的故事；而當事人知道，正是那些微小卻固執的選擇，讓結局走到了這裡。';
+}
+
 function fakePayload(system, userText = '') {
   if (system.includes('劇本設計師')) return fakeQuest(userText);
+  if (system.includes('200到500字收尾故事')) return { narrative: fakeEnding() };
 
   const base = {
     baseClass: 'fighter',
