@@ -304,7 +304,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .composer-inner { width: min(100%, 860px); margin: 0 auto; padding: 8px 12px calc(9px + env(safe-area-inset-bottom)); }
 .composer.combat-mode { max-height: calc(100vh / 3 - 2px); }
 .combat-mode .composer-inner { padding-top: 5px; padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
-.combat-controls { display: grid; grid-template-columns: 1.35fr 1fr; gap: 6px; align-items: stretch; margin-bottom: 4px; }
+.combat-controls { display: grid; grid-template-columns: auto 1.35fr 1fr; gap: 6px; align-items: stretch; margin-bottom: 4px; }
 .combat-controls .dock { gap: 4px; margin: 0; }
 .combat-controls .mode-tabs { gap: 4px; }
 .combat-mode .dock button, .combat-mode .mode-tab { min-height: 36px; padding: 2px 3px; border-radius: 6px; font-size: 12px; }
@@ -318,6 +318,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .combat-mode .suggest-row button { width: auto; max-width: none; min-height: 34px; padding: 3px 5px; font-size: 11px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
 .combat-mode .input-row textarea { min-height: 40px; max-height: 54px; padding: 6px 8px; font-size: 14px; line-height: 1.35; }
 .combat-mode .composer-toggle { min-height: 36px; margin-bottom: 3px; padding: 2px 8px; }
+.combat-controls .composer-toggle { margin: 0; font-size: 12px; }
 .combat-mode .input-row button { min-height: 38px; padding: 5px 8px; }
 .combat-mode .mode-help { margin: 3px 0; font-size: 12px; }
 .combat-mode .down-entry { padding: 0; }
@@ -427,6 +428,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   color: var(--ink);
   background: linear-gradient(180deg, var(--paper), var(--paper-deep));
 }
+.composer .input-row { position: sticky; bottom: 0; z-index: 1; background: #0b110e; }
+.composer.epilogue-composer { position: static; max-height: none; overflow: visible; }
 .epilogue h2 { margin: 0 0 6px; font-family: var(--serif); }
 .epilogue p { margin: 5px 0; }
 .error-box {

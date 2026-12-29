@@ -214,7 +214,7 @@ function syncThreadSpacing() {
   if (!shell) return;
   const composerEl = app.querySelector('.composer');
   const apply = () => {
-    const h = composerEl ? Math.ceil(composerEl.getBoundingClientRect().height) : 0;
+    const h = composerEl && !composerEl.classList.contains('epilogue-composer') ? Math.ceil(composerEl.getBoundingClientRect().height) : 0;
     shell.style.paddingBottom = `${Math.max(80, h + 14)}px`;
   };
   apply();
@@ -470,7 +470,7 @@ function dock() {
     <nav class="dock" aria-label="角色與世界面板">
       <button type="button" data-action="open-character" data-testid="open-character">角色</button>
       <button type="button" data-action="open-align" data-testid="open-align">陣營</button>
-      <button type="button" data-action="open-world">世界</button>
+      <button type="button" data-action="open-world">${state.view?.mine?.owner && state.view?.status !== 'ended' && !state.view?.state?.combat ? '世界／結團' : '世界'}</button>
       <button type="button" data-action="open-shop">商店</button>
     </nav>`;
 }
@@ -546,13 +546,13 @@ function composer(v) {
     <button type="button" class="mode-tab${state.mode === 'action' ? ' active' : ''}" data-action="mode-action" data-testid="mode-action">角色行動</button>
     <button type="button" class="mode-tab${state.mode === 'world' ? ' active' : ''}" data-action="mode-world" data-testid="mode-world">世界指令</button>
   </div>`;
-  const controls = inCombat ? `<div class="combat-controls">${dock()}${modeTabs}</div>` : `${dock()}${modeTabs}`;
-  const helperHtml = helpers(v, ch, collapsed);
   const toggle = `<button type="button" class="composer-toggle" data-action="toggle-composer" data-testid="composer-toggle" aria-expanded="${collapsed ? 'false' : 'true'}">${collapsed ? '展開' : '收合'}</button>`;
+  const controls = inCombat ? `<div class="combat-controls">${toggle}${dock()}${modeTabs}</div>` : `${dock()}${modeTabs}`;
+  const helperHtml = helpers(v, ch, collapsed);
   return `
     <footer class="composer${inCombat ? ' combat-mode' : ''}${collapsed ? ' collapsed' : ''}">
       <div class="composer-inner">
-        ${toggle}
+        ${inCombat && !collapsed ? '' : toggle}
         ${collapsed ? '' : controls}
         ${helperHtml || (collapsed || (down && state.mode === 'action') ? '' : `<div class="mode-help">${explanation}</div>`)}
         ${collapsed || (down && state.mode === 'action') ? '' : goal}
@@ -638,7 +638,7 @@ function characterPanel() {
 
 function combatPanel() {
   const c = state.view?.state?.combat;
-  if (!c) return '';
+  if (!c || state.view?.status === 'ended') return '';
   const order = (c.order || []).map((o, i) => `<div class="stat-line"><span>${i + 1}. ${esc(o.name)}${o.side === 'foe' ? '（敵）' : ''}</span><strong>${num(o.init)}</strong></div>`).join('');
   const foes = (c.foes || []).map((f) => `<div class="stat-line"><span>${esc(f.name)}</span><strong>${num(f.hp)} / ${num(f.maxHp)}</strong></div>${bar(f.hp, f.maxHp)}`).join('');
   return `<section class="paper-box combat-box"><h3>戰鬥：第 ${num(c.round)} 輪</h3><h4>先攻順序</h4>${order}<h4>敵人 HP</h4>${foes}</section>`;

@@ -290,6 +290,22 @@ const QUEST_SYSTEM = `你是跑團的劇本設計師，只用台灣繁體中文�
 
 const QUEST_RULES = `委託規則：線索必須指向真相，不另編幕後黑手或改寫真相；不直接說破，讓玩家自己查到；每回合的故事與 next 至少一項和目前這段有關；玩家卡住就給一條還沒出現過的線索；玩家可以拒絕委託，被拒絕後讓後果慢慢發生。`;
 
+// 整段照抄最近某一回合：去掉標點後，超過六成的相鄰三字組合都出現在那一回合。
+export function isRepeatedNarrative(thread, narrative) {
+  const grams = (value) => {
+    const chars = Array.from(String(value || '').replace(/[^\p{L}\p{N}]/gu, ''));
+    return new Set(chars.slice(2).map((_, i) => chars.slice(i, i + 3).join('')));
+  };
+  const now = grams(toTW(String(narrative || '')));
+  if (now.size < 30) return false;
+  return (thread?.turns || []).filter((t) => t.status === 'done' && t.narrative).slice(-6).some((t) => {
+    const before = grams(t.narrative);
+    let same = 0;
+    for (const g of now) if (before.has(g)) same += 1;
+    return same / now.size > 0.6;
+  });
+}
+
 function compactTurns(turns) {
   return (turns || []).slice(-6).map((t) => ({
     type: t.type,
@@ -489,10 +505,22 @@ export function makeGM({ fetch, now }) {
       if (isQuestionText(input?.text)) extras.push('玩家提問：被問的對象要用對白正面回應；判定成功或 free 要給出具體答案，判定失敗則說明為何答不了並留一條線索。');
       const stageInstruction = questStageInstruction(thread);
       if (stageInstruction) extras.push(stageInstruction);
-      return call('narrative', contextPayload({ world, thread, character, input, results }), (x) => {
+      let copied = false;
+      let repeats = 0;
+      const ask = () => call('narrative', contextPayload({ world, thread, character, input, results }), (x) => {
         if (typeof x.narrative !== 'string' || !x.narrative.trim()) return 'missing narrative';
+        // 重問那次不再退件：寧可收下，也不讓整回合作廢。
+        if (!copied && isRepeatedNarrative(thread, x.narrative)) { repeats += 1; return 'repeated narrative'; }
         return null;
       }, extras.join('\n'));
+      try {
+        return await ask();
+      } catch (e) {
+        if (!repeats) throw e;
+        copied = true;
+        extras.push('上一次的答案照抄了前面回合的故事，已退回。這次只寫「玩家輸入」這個行動之後發生的新事，不要重述前面的場景。');
+        return ask();
+      }
     },
     async writeEnding({ world, thread }) {
       const quest = thread.state?.quest || null;

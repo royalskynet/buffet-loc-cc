@@ -196,6 +196,12 @@ function splitSentences(value) {
   return (s.match(/[^。！？!?]+[。！？!?]?/g) || []).map((x) => x.trim()).filter(Boolean);
 }
 
+// 沒有法術位上限的角色不會施法，AI 判成施法時改走一般判定，不讓他必定失敗。
+export function judgedKindFor(judgment, char) {
+  const kind = ['free', 'check', 'attack', 'cast', 'save'].includes(judgment?.kind) ? judgment.kind : 'check';
+  return kind === 'cast' && int(char?.slots?.max, 0) <= 0 ? 'check' : kind;
+}
+
 function sentenceKey(value) {
   return String(value || '').trim();
 }
@@ -1187,7 +1193,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const rolls = [];
     const notices = [];
     const push = input?.push && typeof input.push === 'object' ? input.push : null;
-    const judgedKind = ['free', 'check', 'attack', 'cast', 'save'].includes(judgment.kind) ? judgment.kind : 'check';
+    const judgedKind = judgedKindFor(judgment, char);
     let kind = push ? 'check' : judgedKind;
     if (!push && judgedKind === 'free' && (judgment.risky === true || isRiskyText(turn?.text))) kind = 'check';
     judgment = { ...judgment, horror: judgment.horror === 'minor' || judgment.horror === 'major' ? judgment.horror : 'none' };
