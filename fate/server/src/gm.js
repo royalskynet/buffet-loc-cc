@@ -234,6 +234,16 @@ function questKnownFacts(thread) {
   ].filter((x) => typeof x === 'string' && x.trim());
 }
 
+// 退件代號換成模型看得懂的話，重試時才知道要改哪裡。
+const REJECT_HINTS = {
+  truth: '"truth" 要三到四句、合計至少 100 字，而且每 40 字內要有標點',
+  problem: '"problem" 至少要 60 字',
+  deadline: '"deadline"、"problem"、"goal" 不可用鐘聲或第幾下鐘響當期限',
+  stages: '"stages" 要兩到三段，每段都要有 "goal"、只寫一件事的 "done"（不可用「全部」「以及」或列出三個對象）、三條 "clues"',
+  'clues leak truth': '"clues" 直接說破了真相，要改成玩家看得到的具體跡象',
+  'goal leaks hidden character': '"goal" 或第一段的 "goal" 寫出了幕後的人名',
+};
+
 export function makeFreePoolAdapter({ fetch = globalThis.fetch, now = Date.now, aliases = ALIASES, timeoutMs = 75_000, totalMs = 100_000, hedgeMs = 15_000 } = {}) {
   return async ({ system, user, validate, deadlineAt = null, totalMs: callTotalMs = null } = {}) => {
     const hasCallBudget = callTotalMs !== null && callTotalMs !== undefined && Number.isFinite(Number(callTotalMs));
@@ -247,7 +257,11 @@ export function makeFreePoolAdapter({ fetch = globalThis.fetch, now = Date.now, 
       { role: 'user', content: typeof user === 'string' ? user : JSON.stringify(user) },
     ];
 
+    let rejected = '';
     const attempt = async (model) => {
+      const ask = rejected
+        ? [...messages, { role: 'user', content: `上一份答案被退件，原因：${rejected}。請修正這一點，重新輸出完整的 JSON 物件。` }]
+        : messages;
       try {
         const left = deadline - now();
         if (left <= 0) {
@@ -258,7 +272,7 @@ export function makeFreePoolAdapter({ fetch = globalThis.fetch, now = Date.now, 
         const { res, text } = await fetchTextWithin(fetch, ENDPOINT, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ model, temperature: 0.4, max_tokens: 8000, reasoning: { enabled: false }, messages }),
+          body: JSON.stringify({ model, temperature: 0.4, max_tokens: 8000, reasoning: { enabled: false }, messages: ask }),
         }, Math.min(timeoutMs, left), cancel.signal);
         if (!res.ok) {
           const e = new Error(String(res.status));
@@ -298,6 +312,7 @@ export function makeFreePoolAdapter({ fetch = globalThis.fetch, now = Date.now, 
         if (typeof validate === 'function') {
           const problem = validate(parsed);
           if (problem) {
+            rejected = REJECT_HINTS[problem] || String(problem);
             const e = new Error(`invalid answer: ${problem}`);
             e.poolReason = `${String(problem)}${finishDiagnostic(body)}`;
             throw e;
@@ -386,11 +401,11 @@ const QUEST_SYSTEM = `你是跑團的劇本設計師，只用台灣繁體中文�
 輸出前逐項核對，有矛盾就改掉：problem、goal、deadline、consequence 說的是同一件事；已經發生的事不可再當期限（鐘已經響過，就不可寫「鐘響之前」）；problem 要照先後說清楚「發生什麼事→所以有什麼危險→求你們做什麼」，不可混進和求助無關的怪事；goal 做到了，consequence 就不會發生。
 "goal"、"consequence"、"starts"、npc 的 "note"、第一段的 "goal" 都不得洩漏幕後是誰或謎底。
 欄位：
-"truth" 三到四句的陣列：到底發生什麼事、誰做的或什麼造成的、為什麼。
+"truth" 三到四句的陣列，合計 100 到 180 字，每 40 字內要有標點：到底發生什麼事、誰做的或什麼造成的、為什麼。
 "giver" 求助者的名字與身分。
 "problem" 求助者親口說的話，60 到 120 字：發生什麼事、為什麼急、求你們做什麼。不要洩漏真相，不要提報酬。
 "goal" 要完成的事，20 字內。
-"deadline" 期限：用時刻或還沒發生的事，例如「天亮前」「正午前」「渡船開走前」；不可用鐘聲或第幾下鐘響當期限。
+"deadline" 期限：用時刻或還沒發生的事，例如「天亮前」「正午前」「滿潮前」；不可用鐘聲或第幾下鐘響當期限；期限是 consequence 發生的時刻，不可寫成 goal 做到的那一刻（goal 是讓船離開，就不可寫「船離開前」）。
 "consequence" 沒人處理會怎樣，40 字內。
 "location" 開場地點。
 "npcs" 三個物件的陣列，各有 "name"、"note"。
@@ -658,7 +673,13 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
         },
         類型: kind,
       };
-      return pool({ system: QUEST_SYSTEM, user, validate: validateQuestData, deadlineAt: timing?.deadlineAt });
+      const ask = () => pool({ system: QUEST_SYSTEM, user, validate: validateQuestData, deadlineAt: timing?.deadlineAt });
+      try { return await ask(); }
+      catch (e) {
+        // 委託是整團的地基：時限內還有餘裕就再抽一輪。
+        if (!timing?.deadlineAt || timing.deadlineAt - (now || Date.now)() < 30_000) throw e;
+        return ask();
+      }
     },
     async createCharacter({ world, thread, input }) {
       const payload = contextPayload({ world, thread, input });

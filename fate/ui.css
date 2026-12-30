@@ -394,7 +394,7 @@
 .x-play .x-input textarea { min-width: 0; min-height: 48px; height: 48px; max-height: 96px; padding: 9px 5px; resize: none; font-size: 17px; line-height: 1.4; }
 .x-play .x-input .x-mode, .x-play .x-input .x-send { min-height: 48px; }
 .x-play .x-input .x-send { min-width: 64px; padding: 5px 8px; }
-.x-play .x-input .x-join { grid-column: 1 / -1; width: 100%; }
+.x-play .x-input .x-join { grid-column: 2 / -1; width: 100%; min-height: 48px; }
 .x-play .x-pop { position: absolute; z-index: 13; right: 0; bottom: calc(100% + 8px); left: 0; width: min(100%, 420px); max-width: none; margin: 0 auto; }
 .x-play .x-pop .inspire { display: flex; }
 .x-play .x-fold { flex: none; }

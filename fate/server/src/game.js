@@ -691,7 +691,7 @@ function stripStepDenials(narrative, enabled) {
 
 function stepFact(stepInfo) {
   const done = text(stepInfo?.done, 140);
-  return stepInfo?.canPass && done ? `指定行動已經完成：${done}。` : '';
+  return stepInfo?.canPass && done ? `事情辦成了：${done.replace(/玩家/g, '隊伍').replace(/[。.]+$/, '')}。` : '';
 }
 
 function serverActionNarrative(turn, char, result, stepInfo) {
@@ -1013,6 +1013,14 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     addFact(thread, { kind: 'confirmed', text: `發現線索：${clue}`, turn: now() });
   }
 
+  // 逐字出現，或這回合的故事含有線索六成以上的相鄰雙字組，都算講過，不再補一次。
+  function clueTold(narrative, clue) {
+    const source = String(narrative || '');
+    if (source.includes(clue)) return true;
+    const pairs = [...wordPairs(clue)];
+    return pairs.length >= 8 && pairs.filter((x) => source.includes(x)).length >= pairs.length * 0.6;
+  }
+
   // 線索一旦出現在故事裡就記成已知；回傳這回合有沒有揭露新線索。
   function recordQuestClues(thread, narrative) {
     const quest = thread.state?.quest;
@@ -1022,7 +1030,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       for (const raw of Array.isArray(stage?.clues) ? stage.clues : []) {
         const clue = text(raw, 120);
         if (!clue || (quest.known || []).some((k) => k?.text === clue)) continue;
-        if (!String(narrative || '').includes(clue)) continue;
+        if (!clueTold(narrative, clue)) continue;
         markClueKnown(thread, index, clue);
         revealed = true;
       }
@@ -1049,8 +1057,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const char = (thread.characters || []).find((c) => c.id === turn.characterId);
     const who = text(char?.name, 20) || '你';
     const base = String(narrativeText || '').trim();
-    const joined = base && !/[。！？!?]$/.test(base) ? `${base}。` : base;
-    return `${joined}${who}發現${clue}。`;
+    const joined = base && !/[。！？!?][」』]?$/.test(base) ? `${base}。` : base;
+    return `${joined}${who}回想一路上的情形，想起一條線索：${clue}。`;
   }
 
   function ownActionRolls(thread, turn, rolls) {
@@ -2195,11 +2203,49 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     return { index, done: text(stage.done, 140), canPass };
   }
 
+  // 模型常忘了回報過段，任務會落後故事。伺服器拿玩家寫的行動，比對每一段獨有的字詞：
+  // 已經在做後面那一段的事，就跟到那一段；在這一段做了兩次以上又對得上，就算走完。
+  // 只決定「現在做到哪一段」，最後一段的完成與發獎不走這條路。回傳要到的段號，沒有就 -1。
+  function stageReached(quest, turn) {
+    const index = questStageIndex(quest);
+    const last = quest.stages.length - 1;
+    if (index >= last) return -1;
+    const words = quest.stages.map((stage) => wordPairs([stage?.goal, stage?.done, ...(Array.isArray(stage?.clues) ? stage.clues : [])].join('。')));
+    const said = wordPairs(turn.text);
+    const hits = words.map((own, k) => [...own].filter((x) => said.has(x) && !words.some((other, m) => m !== k && other.has(x))).length);
+    for (let k = last; k > index; k--) if (hits[k] >= (k === index + 1 ? 3 : 4) && hits[k] > hits[index]) return k;
+    return int(quest.stageActs, 0) >= 2 && hits[index] >= 2 ? index + 1 : -1;
+  }
+
+  // 相鄰兩字的組合，用來比對兩段中文講的是不是同一件事。
+  function wordPairs(value) {
+    return new Set((String(value || '').match(/[\u4e00-\u9fff]+/g) || [])
+      .flatMap((run) => [...run].slice(0, -1).map((ch, i) => ch + run[i + 1])));
+  }
+
+  // 最後一段：這一段成功做過的事合起來，已涵蓋目標與完成條件的關鍵字詞，
+  // 就由伺服器在寫故事之前認定完成，故事照著寫，不等模型回報。只問話或只做一部分湊不到。
+  function finishInfo(thread, turn, result) {
+    const quest = thread.state?.quest;
+    if (!quest || quest.status !== 'open' || !Array.isArray(quest.stages) || !quest.stages.length) return null;
+    const index = questStageIndex(quest);
+    const acts = int(quest.stageActs, 0);
+    if (index < quest.stages.length - 1 || acts < 1) return null;
+    const succeeded = (x, rolls) => ownActionRolls(thread, x, rolls).some((roll) => roll.success === true);
+    if (!succeeded(turn, result.rolls)) return null;
+    const before = (thread.turns || []).filter((x) => x.type === 'action' && x.status === 'done').slice(-acts).filter((x) => succeeded(x, x.rolls));
+    const said = wordPairs([...before, turn].map((x) => x.text).join('。'));
+    const goal = [...wordPairs(`${quest.stages[index]?.goal || ''}。${quest.stages[index]?.done || ''}`)];
+    if (goal.filter((x) => said.has(x)).length < Math.max(4, Math.min(6, Math.ceil(goal.length * 0.35)))) return null;
+    const info = stepAdvanceInfo(thread, turn, result.rolls, { step: true }, { teamDefeated: result.teamDefeated });
+    return info?.canPass ? { ...info, judged: true } : null;
+  }
+
   function applyQuestOutcome(thread, turn, rawQuest, { action, rolls, proofNarrative = '', step = false, teamDefeated = false }) {
     const quest = thread.state?.quest;
     if (!quest || quest.status === 'done') return;
     if (action && quest.status === 'open') quest.stageActs = int(quest.stageActs, 0) + 1;
-    if (!rawQuest || typeof rawQuest !== 'object') return;
+    if (!rawQuest || typeof rawQuest !== 'object') rawQuest = {};
     if (typeof rawQuest.declined === 'boolean') {
       const nextStatus = rawQuest.declined ? 'declined' : 'open';
       if (quest.status !== nextStatus) {
@@ -2213,9 +2259,15 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       quest.raised = true;
       addNotice(turn, 'gain', `委託報酬提高為 ${quest.reward} ${worldFor(thread).currency}。`);
     }
-    if (!action || step || rawQuest.stageDone !== true || quest.status !== 'open') return;
+    if (!action || step || quest.status !== 'open') return;
     if (ownRolls.some((roll) => roll.success === false)) return;
-    if (int(quest.stageActs, 0) < 2) return;
+    const reached = stageReached(quest, turn);
+    if (reached > 0) {
+      quest.stage = reached - 1;
+      advanceQuestStage(thread, turn, { teamDefeated });
+      return;
+    }
+    if (rawQuest.stageDone !== true || int(quest.stageActs, 0) < 2) return;
     if (!proofMatches(rawQuest.proof, proofNarrative || turn.narrative)) return;
     advanceQuestStage(thread, turn, { teamDefeated });
   }
@@ -2333,7 +2385,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     beginUndo(thread, turn);
     const judgmentInput = { ...judgmentOut.data, stakes: cleanStakes(judgmentOut.data?.stakes) };
     const result = resolveActionRolls(thread, turn, char, judgmentInput, input, { lastStand });
-    const stepInfo = stepAdvanceInfo(thread, turn, result.rolls, input, { teamDefeated: result.teamDefeated });
+    const stepInfo = stepAdvanceInfo(thread, turn, result.rolls, input, { teamDefeated: result.teamDefeated })
+      || finishInfo(thread, turn, result);
     if (result.outcomeFact) addFact(thread, { kind: 'confirmed', text: result.outcomeFact, turn: now() });
     if (stepInfo?.canPass && stepInfo.done) addFact(thread, { kind: 'confirmed', text: stepFact(stepInfo), turn: now() });
     turn.rolls = result.rolls;
@@ -2355,7 +2408,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     narrativeText = stripRollContradictions(narrativeText, result);
     narrativeText = stripStepDenials(narrativeText, stepInfo?.canPass);
     narrativeText = stripQuestCauseInventions(thread, narrativeText);
-    const lead = attackLead(result.rolls) || stepFact(stepInfo) || result.outcomeFact;
+    const lead = attackLead(result.rolls) || (stepInfo?.judged && result.outcomeFact) || stepFact(stepInfo) || result.outcomeFact;
     if (lead) narrativeText = lead + narrativeText;
     const missed = lead ? '' : failLead({ rolls: result.rolls, success: result.success, stakes: result.judgment.stakes, lastStand: result.lastStand });
     if (missed && !narrativeText.includes(missed)) narrativeText = missed + narrativeText;
@@ -2685,6 +2738,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
       if (thread.undo) thread.undo.characters.push(clone(c));
       systemTurn(thread, player, `${player.name}創建了${c.name}`, { notices: [{ kind: 'manage', text: `${c.name}加入隊伍。` }] }).engine = engine;
       persist(thread);
+      // 開團時委託沒寫成，有人加入就再補一次，免得整團沒有任務。
+      if (!thread.state?.quest && !questInProgress(thread) && !hasPlayedTurns(thread)) requestQuest(thread, player, null, false);
       return c;
     } finally {
       characterLocks.delete(lockKey);
