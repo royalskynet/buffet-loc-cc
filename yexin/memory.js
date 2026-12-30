@@ -26,6 +26,24 @@
       return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
     }
 
+    function utcTime(d) {
+      return d.toISOString().slice(0, 19) + 'Z';
+    }
+
+    function taipeiDate(d) {
+      const shifted = new Date(d.getTime() + 8 * 60 * 60 * 1000);
+      return [shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, shifted.getUTCDate()]
+        .map((n) => String(n).padStart(2, '0')).join('-');
+    }
+
+    function readMilestones(data) {
+      const saved = data.milestones || {};
+      return {
+        first: typeof saved.first === 'string' ? saved.first : null,
+        stages: Array.isArray(saved.stages) ? saved.stages : []
+      };
+    }
+
     function load(key) {
       let data = fallback[key];
       if (!data) {
@@ -46,6 +64,36 @@
       } catch (error) {
         fallback[key] = data;
       }
+    }
+
+    // 玩家動手改的資料，寫不進儲存空間就不算數：不留在記憶體暫存，資料維持原樣
+    function persist(key, data) {
+      try {
+        options.storage().setItem(PREFIX + key, JSON.stringify(data));
+        delete fallback[key];
+        return true;
+      } catch (error) {
+        return false;
+      }
+    }
+
+    // 舊資料沒有 id 的補上；同一件事（topic 與 value 相同）的 id 從此固定
+    function ensureIds(data) {
+      let seq = Number.isInteger(data.factSeq)
+        ? data.factSeq
+        : data.facts.reduce((max, fact) => (Number.isInteger(fact.id) && fact.id > max ? fact.id : max), 0);
+      let dirty = false;
+      data.facts = data.facts.map((fact) => {
+        if (Number.isInteger(fact.id)) {
+          return fact;
+        }
+        dirty = true;
+        return Object.assign({ pinned: false, corrected: false }, fact, { id: ++seq });
+      });
+      if (dirty) {
+        data.factSeq = seq;
+      }
+      return dirty;
     }
 
     function bond(data) {
@@ -74,7 +122,7 @@
             gender: options.gender(),
             facts: facts,
             own: name === 'remember' ? load(key).own || [] : [],
-            turns: turns.map((turn) => ({ role: turn.role, day: turn.day, text: turn.text.slice(0, 300) }))
+            turns: turns.map((turn) => ({ id: turn.id, role: turn.role, day: turn.day, text: turn.text.slice(0, 300) }))
           }),
           credentials: 'omit',
           signal: controller.signal
@@ -87,10 +135,21 @@
       }
     }
 
+    function committedTurns(data) {
+      const turns = data.turns;
+      for (let index = turns.length - 2; index >= 0; index -= 1) {
+        if (turns[index].role === 'player' && turns[index + 1].role === 'character') {
+          return turns.slice(0, index);
+        }
+      }
+      return turns;
+    }
+
     async function tidy(key) {
       const started = epoch;
       let data = load(key);
-      const loose = data.turns.filter((turn) => turn.id > data.factAt).slice(0, 24);
+      const committed = committedTurns(data);
+      const loose = committed.filter((turn) => turn.id > data.factAt).slice(0, 24);
       if (loose.length >= FACT_EVERY) {
         const result = await task(key, 'remember', loose, data.facts);
         if (started !== epoch) {
@@ -100,17 +159,40 @@
           return false;
         }
         data = load(key);
-        // 等待期間剛關心過的事，不要被舊資料蓋回去
-        const asked = data.facts.filter((fact) => fact.asked).map((fact) => fact.topic + fact.value);
-        data.facts = result.facts.map((fact) => (asked.includes(fact.topic + fact.value)
-          ? Object.assign({}, fact, { asked: true }) : fact));
+        // 玩家刪掉、改過或釘選的事，不要被整理結果蓋回去
+        const removedKey = new Set((data.removed || []).map((item) => item.topic + '\u0000' + item.value));
+        const corrected = data.facts.filter((fact) => fact.corrected);
+        const byKey = new Map(data.facts.map((fact) => [fact.topic + '\u0000' + fact.value, fact]));
+        const merged = [];
+        for (const fact of result.facts) {
+          if (removedKey.has(fact.topic + '\u0000' + fact.value)) {
+            continue;
+          }
+          if (corrected.some((mine) => mine.topic === fact.topic)) {
+            continue;
+          }
+          const old = byKey.get(fact.topic + '\u0000' + fact.value);
+          if (old) {
+            merged.push(Object.assign({}, old, fact, { id: old.id, pinned: old.pinned, corrected: old.corrected, asked: old.asked || fact.asked }));
+          } else {
+            merged.push(fact);
+          }
+        }
+        for (const mine of corrected) {
+          if (!merged.some((fact) => fact.topic === mine.topic)) {
+            merged.push(mine);
+          }
+        }
+        data.facts = merged;
+        ensureIds(data);
         if (Array.isArray(result.own)) {
           data.own = result.own;
         }
         data.factAt = loose[loose.length - 1].id;
-        save(key, data);
+        if (!persist(key, data)) return false;
+        if (options.onNotes) options.onNotes(key);
       }
-      const page = data.turns.filter((turn) => turn.id > data.diaryAt).slice(0, DIARY_EVERY);
+      const page = committedTurns(data).filter((turn) => turn.id > data.diaryAt).slice(0, DIARY_EVERY);
       const last = page[page.length - 1];
       if (page.length >= DIARY_EVERY || (page.length >= DIARY_MIN && last.day < today())) {
         const result = await task(key, 'diary', page, []);
@@ -136,8 +218,114 @@
         return load(key).turns;
       },
 
+      lastTurn(key) {
+        const turns = load(key).turns;
+        return turns.length ? turns[turns.length - 1] : null;
+      },
+
+      setAlternate(key, text, expectedId) {
+        if (typeof text !== 'string' || !text.trim()) {
+          return false;
+        }
+        const data = load(key);
+        const index = expectedId === undefined
+          ? data.turns.length - 1
+          : data.turns.findIndex((turn) => turn.id === expectedId);
+        const last = data.turns[index];
+        const onlyGreetingsFollow = data.turns.slice(index + 1)
+          .every((turn) => turn.role === 'character' && turn.kind === 'greet');
+        if (!last || last.role !== 'character' || last.kind || !onlyGreetingsFollow) {
+          return false;
+        }
+        last.alt = last.text;
+        last.text = text;
+        last.ver = 2;
+        save(key, data);
+        return true;
+      },
+
+      appendReply(key, expected, extra) {
+        const data = load(key);
+        const last = data.turns[data.turns.length - 1];
+        if (!last || last.id !== expected.id || last.text !== expected.text || last.kind
+            || last.role !== 'character' || bond(data).mode !== 'story') return null;
+        last.text += '\n' + extra;
+        return persist(key, data) ? last.text : null;
+      },
+
+      pickVersion(key) {
+        const data = load(key);
+        const last = data.turns[data.turns.length - 1];
+        if (!last || last.role !== 'character' || last.kind || typeof last.alt !== 'string') {
+          return null;
+        }
+        const previous = last.text;
+        last.text = last.alt;
+        last.alt = previous;
+        last.ver = last.ver === 2 ? 1 : 2;
+        save(key, data);
+        return { text: last.text, ver: last.ver };
+      },
+
       facts(key) {
-        return load(key).facts;
+        const data = load(key);
+        if (ensureIds(data)) {
+          save(key, data);
+        }
+        return data.facts;
+      },
+
+      list(key) {
+        const data = load(key);
+        if (ensureIds(data)) {
+          save(key, data);
+        }
+        return data.facts.slice();
+      },
+
+      remove(key, id) {
+        const data = load(key);
+        const index = data.facts.findIndex((fact) => fact.id === id);
+        if (index < 0) {
+          return false;
+        }
+        const gone = data.facts[index];
+        const next = Object.assign({}, data, { facts: data.facts.filter((fact) => fact.id !== id) });
+        next.removed = (data.removed || []).concat({ topic: gone.topic, value: gone.value });
+        return persist(key, next);
+      },
+
+      correct(key, id, value) {
+        const text = typeof value === 'string' ? value.trim() : '';
+        const size = [...text].length;
+        if (size < 1 || size > 60) {
+          return false;
+        }
+        const data = load(key);
+        if (!data.facts.some((fact) => fact.id === id)) {
+          return false;
+        }
+        const facts = data.facts.map((fact) => fact.id === id
+          ? Object.assign({}, fact, { value: text, corrected: true }) : fact);
+        return persist(key, Object.assign({}, data, { facts }));
+      },
+
+      pin(key, id, on) {
+        const data = load(key);
+        const index = data.facts.findIndex((fact) => fact.id === id);
+        if (index < 0) {
+          return false;
+        }
+        const want = !!on;
+        if (!!data.facts[index].pinned === want) {
+          return true;
+        }
+        if (want && data.facts.filter((fact) => fact.pinned).length >= 20) {
+          return false;
+        }
+        const facts = data.facts.map((fact) => fact.id === id
+          ? Object.assign({}, fact, { pinned: want }) : fact);
+        return persist(key, Object.assign({}, data, { facts }));
       },
 
       // 角色講過自己的哪些事；只用來接續聊天，畫面上不顯示
@@ -153,14 +341,60 @@
         return load(key).diary.slice().reverse();
       },
 
+      milestones(key) {
+        const saved = readMilestones(load(key));
+        return { first: saved.first, stages: saved.stages.slice() };
+      },
+
+      generation() {
+        return epoch;
+      },
+
+      greet(key, characterText, asked, generation) {
+        if (generation !== undefined && generation !== epoch) {
+          return null;
+        }
+        const data = load(key);
+        const current = now();
+        const day = today();
+        const turn = {
+          id: data.last + 1,
+          role: 'character',
+          text: characterText,
+          kind: 'greet',
+          day: day,
+          at: utcTime(current),
+          date: taipeiDate(current)
+        };
+        data.turns.push(turn);
+        data.last += 1;
+        data.turns = data.turns.slice(-KEEP_TURNS);
+        data.facts.forEach((fact) => {
+          if (asked && fact.topic === asked && fact.due && fact.due < day) {
+            fact.asked = true;
+          }
+        });
+        save(key, data);
+        return turn;
+      },
+
       add(key, playerText, characterText, asked, lore) {
         const data = load(key);
+        const previous = data.turns.slice().reverse()
+          .find((turn) => turn.role === 'character' && !turn.kind);
+        if (previous) {
+          delete previous.alt;
+          delete previous.ver;
+        }
         if (lore) {
           data.lore = lore;
         }
+        const current = now();
+        const at = utcTime(current);
+        const date = taipeiDate(current);
         const day = today();
-        data.turns.push({ id: data.last + 1, role: 'player', text: playerText, day: day },
-          { id: data.last + 2, role: 'character', text: characterText, day: day });
+        data.turns.push({ id: data.last + 1, role: 'player', text: playerText, day: day, at: at, date: date },
+          { id: data.last + 2, role: 'character', text: characterText, day: day, at: at, date: date });
         data.last += 2;
         data.turns = data.turns.slice(-KEEP_TURNS);
         data.facts.forEach((fact) => {
@@ -168,6 +402,10 @@
             fact.asked = true;
           }
         });
+        const milestones = readMilestones(data);
+        if (!milestones.first) {
+          milestones.first = date;
+        }
         const love = bond(data);
         const before = stageOf(love.score);
         const latest = love.days[love.days.length - 1];
@@ -180,9 +418,15 @@
         entry.delta += gain;
         love.score += gain;
         love.days = love.days.slice(-30);
+        const after = stageOf(love.score);
+        if (after > before) {
+          data.turns[data.turns.length - 1].stage = { level: after, title: STAGES[after - 1][0], date };
+          milestones.stages.push({ stage: after, title: STAGES[after - 1][0], date: date });
+        }
+        data.milestones = milestones;
         data.love = love;
         save(key, data);
-        return stageOf(love.score) > before ? STAGES[stageOf(love.score) - 1][0] : '';
+        return after > before ? STAGES[after - 1][0] : '';
       },
 
       love(key) {

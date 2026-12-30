@@ -46,7 +46,7 @@
   line-height: 1.7;
 }
 .ai-consent::backdrop {
-  background: rgba(5, 3, 8, 0.72);
+  background: var(--scrim);
 }
 .ai-consent h2 {
   margin: 0 0 12px;
@@ -70,8 +70,8 @@
   border-radius: 999px;
 }
 .ai-consent button[data-ai="yes"] {
-  color: var(--on-rose);
-  background: var(--rose);
-  border-color: var(--rose);
+  color: var(--paper);
+  background: var(--ink);
+  border-color: var(--ink);
   font-weight: 700;
 }
