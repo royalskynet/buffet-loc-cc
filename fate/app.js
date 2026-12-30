@@ -26,6 +26,9 @@ const state = {
   creating: false,
   charForm: { name: '', job: '', background: '', race: '', law: '0', moral: '0' },
   panel: null,
+  menuOpen: false,
+  menuTab: 'character',
+  modeMenuOpen: false,
   sending: false,
   charSubmitting: false,
   restoreCode: '',
@@ -40,6 +43,7 @@ let composing = 0;
 let renderDeferred = false;
 let composerSpacingObserver = null;
 let turnInputBlur = null;
+let lastScrollY = window.scrollY;
 
 async function api(path, options = {}) {
   const headers = { 'content-type': 'application/json' };
@@ -219,7 +223,7 @@ function syncThreadSpacing() {
   const composerEl = app.querySelector('.composer');
   const apply = () => {
     const h = composerEl && !composerEl.classList.contains('epilogue-composer') ? Math.ceil(composerEl.getBoundingClientRect().height) : 0;
-    shell.style.paddingBottom = `${Math.max(80, h + 14)}px`;
+    shell.style.paddingBottom = window.matchMedia('(min-width: 1100px)').matches ? '0px' : `${Math.max(80, h + 14)}px`;
   };
   apply();
   if (composerEl && typeof ResizeObserver === 'function') {
@@ -257,6 +261,7 @@ function render() {
   restoreInputFocus(focused);
   syncTurnInputSize();
   syncSkipButtons();
+  syncTypingState();
   if (state.route.name === 'thread') {
     const last = state.view?.turns?.at(-1);
     const sig = last ? `${state.view.id}:${last.id}:${last.status}:${last.rolls?.length || 0}` : '';
@@ -267,10 +272,28 @@ function render() {
     const follow = !joining && last && changed && (entering ? state.view.turns.length > 1 : state.follow || wasNearBottom);
     if (last && (last.status === 'done' || last.status === 'failed') && !state.sending) state.follow = false;
     requestAnimationFrame(() => {
-      const el = follow && app.querySelector('.story-flow > .turn:last-of-type');
-      if (el) el.scrollIntoView({ block: 'start' });
+      const lastTurn = app.querySelector('.story-flow > .turn:last-of-type');
+      const el = follow && (lastTurn?.querySelector('[data-testid="roll"]') || lastTurn);
+      if (el) {
+        el.scrollIntoView({ block: 'start' });
+        window.scrollTo(0, Math.max(0, window.scrollY - 4));
+      }
       else window.scrollTo(0, oldScroll);
     });
+  }
+}
+
+function syncTypingState() {
+  const play = app.querySelector('.x-play');
+  const input = app.querySelector('[data-testid="turn-input"]');
+  const viewportHeight = Math.min(window.innerHeight, window.visualViewport?.height ?? window.innerHeight);
+  const typing = !!input && document.activeElement === input && viewportHeight < 520;
+  play?.classList.toggle('typing', typing);
+  const composer = play?.querySelector('.play-composer');
+  if (composer) {
+    const viewport = window.visualViewport;
+    const keyboardInset = typing && viewport ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
+    composer.style.bottom = `${keyboardInset}px`;
   }
 }
 
@@ -427,33 +450,54 @@ function threadPage() {
     return `<div class="app-shell thread-shell"><header class="topbar"><button type="button" data-action="back">返回</button><h1 class="brand">命運接龍</h1></header><main class="loading-page">正在翻開劇本……</main></div>`;
   }
   const turns = (v.turns || []).map(renderTurn).join('');
+  const scene = `<section class="thread-head x-cover" style="background-image:url('./art/${artForWorld(v.world)}.webp')">
+    <h1>${esc(v.title)}</h1>
+    <p class="x-meta"><span>${esc(v.worldName)}</span><span>${esc(v.state?.location || '未知地點')}</span><span>${esc(v.state?.time || '時間未定')}</span></p>
+    <p class="x-meta"><span>玩家 ${num(v.players)}</span><span>圍觀 ${num(v.watching)}</span><span>每分鐘還能送 ${num(v.limits?.minute)} 次</span></p>
+  </section>`;
+  const left = `<aside class="x-side x-only-wide">${scene}${joinCard(v)}${questCard(v)}</aside>`;
+  const mobileContext = `<div class="x-only-narrow">${scene}${joinCard(v)}${questCard(v)}</div>`;
+  const story = `<div class="x-story">${mobileContext}<main class="story-flow">${turns || '<div class="turn"><div class="narrative">劇本還在等第一行字。</div></div>'}</main></div>`;
+  const right = `<aside class="x-side x-menu-side x-only-wide">${menuPanel(false)}</aside>`;
+  const mobileMenu = state.menuOpen
+    ? `<div class="x-scrim x-only-narrow" data-action="close-menu" aria-hidden="true"></div>${menuPanel(true)}`
+    : '';
   return `
-    <div class="app-shell thread-shell">
-      <header class="topbar">
-        <button type="button" data-action="back">返回</button>
-        <h1 class="brand">命運接龍</h1>
-        <span class="spacer"></span>
-        <button type="button" data-action="help" data-testid="help">怎麼玩</button>
-        <button type="button" data-action="share" data-testid="invite">邀請朋友</button>
+    <div class="app-shell thread-shell x x-play">
+      <header class="x-top">
+        <button type="button" class="x-btn quiet icon" data-action="back" aria-label="回招募板">${xIco('back')}</button>
+        <div class="x-top-title">${esc(v.title)}<small>${esc(v.state?.location || '未知地點')}・${esc(v.state?.time || '時間未定')}</small></div>
+        <button type="button" class="x-btn quiet x-only-wide" data-action="help" data-testid="help">怎麼玩</button>
+        <button type="button" class="x-btn quiet" data-action="share" data-testid="invite">邀請朋友</button>
+        <button type="button" class="x-btn quiet x-only-narrow" data-action="toggle-menu" data-testid="menu" aria-haspopup="dialog" aria-expanded="${state.menuOpen ? 'true' : 'false'}">選單</button>
       </header>
       ${state.notice ? `<div class="notice-strip">${esc(state.notice)}</div>` : ''}
-      <section class="thread-head">
-        <h1>${esc(v.title)}</h1>
-        <div class="thread-meta">
-          <span>${esc(v.worldName)}</span>
-          <span>${esc(v.state?.location || '未知地點')}</span>
-          <span>${esc(v.state?.time || '時間未定')}</span>
-          <span>圍觀 ${num(v.watching)}</span>
-          <span>${num(v.players)} 名玩家</span>
-          <span>行動次數：每分鐘還能送 ${num(v.limits?.minute)} 次</span>
-        </div>
-      </section>
-      ${joinCard(v)}
-      ${questCard(v)}
-      <main class="story-flow">${turns || '<div class="turn"><div class="narrative">劇本還在等第一行字。</div></div>'}</main>
-      ${v.status === 'ended' ? epiloguePanel(v) : composer(v)}
-      ${drawer()}
+      <div class="x-cols">
+        ${left}
+        <main class="x-main">${story}${v.status === 'ended' ? epiloguePanel(v) : composer(v)}</main>
+        ${right}
+      </div>
+      ${mobileMenu}
     </div>`;
+}
+
+function menuPanel(close) {
+  const tabs = [
+    ['character', '角色', 'open-character'],
+    ['align', '陣營', 'open-align'],
+    ['world', state.view?.mine?.owner && state.view?.status !== 'ended' ? '世界／結團' : '世界', 'open-world'],
+    ['shop', '商店', 'open-shop']
+  ];
+  const active = tabs.find(([key]) => key === state.menuTab) ? state.menuTab : 'character';
+  const content = active === 'character' ? characterPanel()
+    : active === 'align' ? alignPanel()
+      : active === 'world' ? worldPanel() : shopPanel();
+  return `<aside class="x-paper x-sheet drawer${close ? ' x-menu-mobile' : ''}" aria-label="選單" role="${close ? 'dialog' : 'complementary'}"${close ? ' aria-modal="true"' : ''} data-testid="menu-panel">
+    ${close ? `<div class="x-sheet-head"><h2>選單</h2><button type="button" class="x-fold" data-action="close-menu" aria-label="關閉選單" style="color:var(--ink)">${xIco('close')}</button></div>` : ''}
+    <div class="x-tabs" role="tablist" aria-label="遊戲選單">${tabs.map(([key, label, action]) => `<button type="button" class="x-tab${active === key ? ' on' : ''}" id="menu-tab-${key}" role="tab" data-action="${action}" data-testid="${action}" aria-selected="${active === key}" aria-controls="menu-panel-content" tabindex="${active === key ? '0' : '-1'}">${label}</button>`).join('')}</div>
+    <div class="x-sheet-body" id="menu-panel-content" role="tabpanel" aria-labelledby="menu-tab-${active}">${content}</div>
+    <div class="x-sheet-foot"><button type="button" class="x-btn" data-action="help" data-testid="help" style="width:100%">怎麼玩</button></div>
+  </aside>`;
 }
 
 function joinCard(v) {
@@ -611,29 +655,38 @@ function pcName(t) {
   return state.view?.characters?.find((c) => c.id === t.characterId)?.name || '';
 }
 
-function helpers(v, ch, collapsed = false) {
-  const out = [];
-  const c = v?.state?.combat;
-  if (c) {
-    const now = c.order?.[c.idx];
-    const foes = (c.foes || []).filter((f) => f.hp > 0).map((f) => `${esc(f.name)} ${num(f.hp)}/${num(f.maxHp)}`).join('、');
+function helpers(v, ch) {
+  const actions = [];
+  let status = '';
+  const combat = v?.state?.combat;
+  if (combat) {
+    const current = combat.order?.[combat.idx];
+    const foes = (combat.foes || []).filter((f) => f.hp > 0).map((f) => `${esc(f.name)} ${num(f.hp)}/${num(f.maxHp)}`).join('、');
     const mine = ch ? `<span class="my-hp${num(ch.maxHp) > 0 && num(ch.hp) <= num(ch.maxHp) / 3 ? ' low' : ''}" data-testid="my-hp">你 ${num(ch.hp)}/${num(ch.maxHp)}</span>` : '';
-    out.push(`<div class="fight-line"><strong>第 ${num(c.round)} 輪，輪到${esc(now?.name || '下一位')}</strong>${mine}<span>${foes}</span></div>`);
-    if (!collapsed && now?.side === 'pc') {
-      if (now.id === ch?.id) {
-        out.push('<button type="button" data-action="quick" data-op="skip">讓出這回合</button>');
+    status = `<div class="fight-line"><strong>第 ${num(combat.round)} 輪，輪到${esc(current?.name || '下一位')}</strong>${mine}<span>${foes}</span></div>`;
+    if (current?.side === 'pc') {
+      if (current.id === ch?.id) {
+        actions.push({ priority: 1, html: '<button type="button" class="x-now plain" data-action="quick" data-op="skip">讓出這回合</button>' });
       } else {
-        const remaining = skipRemainingMs(c.waitingSince);
-        out.push(`<button type="button" data-action="quick" data-op="skip" data-waiting-since="${esc(c.waitingSince ?? '')}" data-name="${esc(now.name || '隊友')}"${remaining > 0 ? ' disabled' : ''}>${esc(skipLabel(now.name || '隊友', remaining))}</button>`);
+        const remaining = skipRemainingMs(combat.waitingSince);
+        actions.push({ priority: 1, html: `<button type="button" class="x-now plain" data-action="quick" data-op="skip" data-waiting-since="${esc(combat.waitingSince ?? '')}" data-name="${esc(current.name || '隊友')}"${remaining > 0 ? ' disabled' : ''}>${esc(skipLabel(current.name || '隊友', remaining))}</button>` });
       }
     }
   }
-  if (!collapsed && ch?.status === 'alive') {
-    (v?.characters || []).filter((x) => x.status === 'down' && x.id !== ch.id).forEach((x) => out.push(`<button type="button" data-action="quick" data-op="aid" data-target="${esc(x.id)}">救援 ${esc(x.name)}</button>`));
-    if (state.mode === 'action' && v?.push) out.push(`<button type="button" class="push-button" data-action="push" data-testid="push" ${state.sending ? 'disabled' : ''}>再拚一次（推骰）：換個做法再試〈${esc(v.push.skill)}〉，再失敗會受傷</button>`);
-    if (state.mode === 'action' && num(ch.inspiration) > 0) out.push(`<label class="inspire"><input type="checkbox" data-inspire ${state.inspire ? 'checked' : ''}> 失敗時自動重擲一次（剩 ${num(ch.inspiration)} 次機會）</label>`);
+  if (ch?.status === 'down' && state.mode === 'action') {
+    actions.push({ priority: 0, html: '<button type="button" class="x-now go" data-action="quick" data-op="death">擲骰撐住</button>' });
+  } else if (ch?.status === 'alive' && state.mode === 'action') {
+    (v?.characters || []).filter((x) => x.status === 'down' && x.id !== ch.id).forEach((x) => {
+      actions.push({ priority: 2, html: `<button type="button" class="x-now go" data-action="quick" data-op="aid" data-target="${esc(x.id)}">救援 ${esc(x.name)}</button>` });
+    });
+    if (v?.push) actions.push({ priority: 3, html: `<button type="button" class="x-now go push-button" data-action="push" data-testid="push" title="再失敗會受傷" ${state.sending ? 'disabled' : ''}>再拚一次：再試〈${esc(v.push.skill)}〉，再失敗會受傷</button>` });
+    const quest = v?.quest;
+    if (quest?.status === 'open' && typeof quest.step === 'string' && quest.step) {
+      actions.push({ priority: 4, html: `<button type="button" class="x-now go quest-step" data-action="quest-step" data-testid="quest-step" ${state.sending ? 'disabled' : ''}>直接去做：${esc(quest.step)}</button>` });
+    }
   }
-  return out.length ? `<div class="helpers">${out.join('')}</div>` : '';
+  actions.sort((a, b) => a.priority - b.priority);
+  return { status: status ? `<div class="helpers x-status">${status}</div>` : '', actions };
 }
 
 function composer(v) {
@@ -651,47 +704,54 @@ function composer(v) {
       : q.status === 'done'
         ? `委託完成：${q.goal || ''}`
         : `任務 ${num(q.stage)}/${num(q.total)}：${q.stageGoal || ''}`;
-    goal = `<button type="button" class="goal-line quest-goal" data-testid="goal" data-action="quest-goal" title="${esc(text)}">${esc(text)}</button>`;
+    const split = text.indexOf('：');
+    goal = `<div class="x-goal"><button type="button" class="x-goal-b quest-goal" data-testid="goal" data-action="quest-goal" title="${esc(text)}"><b>${esc(split > 0 ? text.slice(0, split) : '任務')}</b><span>${esc(split > 0 ? text.slice(split + 1).trim() : text)}</span></button><button type="button" class="x-fold composer-toggle" data-action="toggle-composer" data-testid="composer-toggle" aria-label="${collapsed ? '展開' : '收合'}建議行動" aria-expanded="${collapsed ? 'false' : 'true'}">${xIco(collapsed ? 'up' : 'down')}</button></div>`;
   } else if (hook) {
-    goal = `<div class="goal-line" data-testid="goal" title="${esc(hook.text)}">目標：${esc(hook.text)}</div>`;
+    goal = `<div class="x-goal"><div class="x-goal-b" data-testid="goal" title="${esc(hook.text)}"><b>目標</b><span>${esc(hook.text)}</span></div><button type="button" class="x-fold composer-toggle" data-action="toggle-composer" data-testid="composer-toggle" aria-label="${collapsed ? '展開' : '收合'}建議行動" aria-expanded="${collapsed ? 'false' : 'true'}">${xIco(collapsed ? 'up' : 'down')}</button></div>`;
   }
   const canAct = state.mode === 'action' && ch && ch.status === 'alive' && !actionNeedsChar && !down;
-  const questStep = canAct && q?.status === 'open' && typeof q.step === 'string' && q.step
-    ? `<button type="button" class="quest-step" data-action="quest-step" data-testid="quest-step" ${state.sending ? 'disabled' : ''}>直接去做：${esc(q.step)}</button>`
-    : '';
-  const suggestions = canAct ? (v.state?.next || []).filter(Boolean).slice(0, 3).map((text, i) => `<button type="button" data-action="suggest" data-index="${i}" data-testid="suggest">${esc(text)}</button>`).join('') : '';
-  const actionSuggestions = questStep + suggestions;
-  const inputRow = (placeholder) => `<div class="input-row"><textarea data-testid="turn-input" rows="1" maxlength="300" placeholder="${esc(placeholder)}" aria-label="回合輸入">${esc(draft)}</textarea><button type="button" data-action="send" data-testid="send" ${state.sending ? 'disabled' : ''}>送出</button></div>`;
+  const available = state.mode === 'action' ? helpers(v, ch).actions : [];
+  const now = available.shift();
+  const suggestions = [
+    ...available.map((item) => item.html.replace('class="x-now', 'class="x-suggestion')),
+    ...(canAct ? (v.state?.next || []).filter(Boolean).map((text, i) => `<button type="button" class="x-suggestion" data-action="suggest" data-index="${i}" data-testid="suggest">${esc(text)}</button>`) : [])
+  ].slice(0, 3).join('');
+  const inputRow = (placeholder) => `<div class="input-row"><textarea data-testid="turn-input" rows="1" maxlength="300" placeholder="${esc(placeholder)}" aria-label="回合輸入">${esc(draft)}</textarea><button type="button" class="x-btn primary x-send" data-action="send" data-testid="send" ${state.sending ? 'disabled' : ''}>送出</button></div>`;
   let body = '';
   if (actionNeedsChar) {
-    const createCopy = collapsed ? '' : '<p>你還沒有角色。加入後才能送出行動；世界指令與圍觀不受影響。</p>';
-    body = `<div class="create-entry">${createCopy}<button type="button" data-action="create-character" data-testid="create-character">加入這一團</button></div>`;
+    body = '<button type="button" class="x-btn primary x-join" data-action="create-character" data-testid="create-character">加入這一團</button>';
   } else if (down && state.mode === 'action') {
-    const deathButton = '<button type="button" data-action="quick" data-op="death">擲骰撐住</button>';
     const lastStandInput = v.lastStand === true ? inputRow('倒在地上，你還想做什麼？例如：求他放過我') : '';
-    const downCopy = collapsed ? '' : `<p>${esc(ch.name)}倒下了。擲骰撐住：3 次成功就活下來，3 次失敗就會死。</p>`;
-    body = `<div class="create-entry down-entry">${downCopy}${deathButton}${lastStandInput}</div>`;
+    body = lastStandInput || '<p class="x-down-note">倒下了；擲骰撐住，3 次成功就活下來，3 次失敗就會死。</p>';
   } else {
     body = inputRow(state.mode === 'action' ? '寫你的角色想做什麼，AI 會擲骰接著說' : '寫你提議的世界變化，AI 可能接受或讓意外成真');
   }
-  const inCombat = !!v.state?.combat;
-  const modeTabs = `<div class="mode-tabs">
-    <button type="button" class="mode-tab${state.mode === 'action' ? ' active' : ''}" data-action="mode-action" data-testid="mode-action">角色行動</button>
-    <button type="button" class="mode-tab${state.mode === 'world' ? ' active' : ''}" data-action="mode-world" data-testid="mode-world">世界指令</button>
-  </div>`;
-  const toggle = `<button type="button" class="composer-toggle" data-action="toggle-composer" data-testid="composer-toggle" aria-expanded="${collapsed ? 'false' : 'true'}">${collapsed ? '展開' : '收合'}</button>`;
-  const controls = `<div class="composer-controls">${toggle}${dock()}${modeTabs}</div>`;
-  const helperHtml = helpers(v, ch, collapsed);
+  const inspire = state.mode === 'action' && num(ch?.inspiration) > 0
+    ? `<label class="inspire"><input type="checkbox" data-inspire ${state.inspire ? 'checked' : ''}>失敗時自動重擲一次（剩 ${num(ch.inspiration)} 次機會）</label>`
+    : '';
+  const modeMenu = state.modeMenuOpen ? `<div class="x-paper x-pop" role="menu" aria-label="輸入模式">
+    <button type="button" class="${state.mode === 'action' ? 'on' : ''}" role="menuitemradio" aria-checked="${state.mode === 'action'}" data-action="mode-action" data-testid="mode-action"><strong>角色行動</strong>你的角色要做的事，會擲骰。</button>
+    <button type="button" class="${state.mode === 'world' ? 'on' : ''}" role="menuitemradio" aria-checked="${state.mode === 'world'}" data-action="mode-world" data-testid="mode-world"><strong>世界指令</strong>直接改變世界，主持人判斷接不接受。</button>${inspire}
+  </div>` : '';
+  const status = helpers(v, ch).status;
+  const foldButton = `<button type="button" class="x-fold composer-toggle" data-action="toggle-composer" data-testid="composer-toggle" aria-label="${collapsed ? '展開' : '收合'}建議行動" aria-expanded="${collapsed ? 'false' : 'true'}">${xIco(collapsed ? 'up' : 'down')}</button>`;
+  const taskRow = v.state?.combat
+    ? status.replace('</div></div>', `${foldButton}</div></div>`)
+    : !actionNeedsChar && !down ? goal : '';
+  const modeToggle = `<button type="button" class="x-mode${state.mode === 'action' && state.inspire ? ' has' : ''}" data-action="toggle-mode-menu" data-testid="mode-toggle" aria-haspopup="menu" aria-expanded="${state.modeMenuOpen ? 'true' : 'false'}" aria-label="${state.mode === 'action' ? '角色行動' : '世界指令'}，切換輸入模式"><span>${state.mode === 'action' ? '角色<br>行動' : '世界<br>指令'}</span></button>`;
   return `
-    <footer class="composer play-composer${inCombat ? ' combat-mode' : ''}${collapsed ? ' collapsed' : ''}">
+    <footer class="composer play-composer${v.state?.combat ? ' combat-mode' : ''}${collapsed ? ' collapsed' : ''}">
       <div class="composer-inner">
-        ${collapsed ? toggle : ''}
-        ${collapsed ? '' : controls}
-        ${helperHtml}
-        ${collapsed || (down && state.mode === 'action') ? '' : goal}
-        ${state.error ? `<div class="error-box" data-testid="error">${esc(state.error)}</div>` : ''}
-        ${collapsed || !actionSuggestions ? '' : `<div class="suggest-row">${actionSuggestions}</div>`}
-        ${body}
+        <div class="x-dock">
+          <div class="x-dock-in">
+            ${modeMenu}${taskRow}${now && !actionNeedsChar ? now.html : ''}
+            ${!collapsed && suggestions ? `<div class="x-sug" aria-label="建議行動">${suggestions}</div>` : ''}
+            ${!v.state?.combat && state.mode === 'action' && ch ? status : ''}
+            ${state.error ? `<div class="error-box" data-testid="error">${esc(state.error)}</div>` : ''}
+            <div class="x-input${state.mode === 'world' ? ' world' : ''}">${!(down && state.mode === 'action' && v.lastStand !== true) ? modeToggle : ''}${body}</div>
+            ${!actionNeedsChar && draft ? `<p class="x-count">${draft.length} / 300</p>` : ''}
+          </div>
+        </div>
       </div>
     </footer>`;
 }
@@ -921,6 +981,8 @@ async function route() {
   clearTimeout(pollTimer);
   const m = location.hash.match(/^#\/t\/([^/?#]+)/);
   state.panel = null;
+  state.menuOpen = false;
+  state.modeMenuOpen = false;
   state.help = false;
   state.creating = false;
   state.showCreate = false;
@@ -1166,6 +1228,25 @@ function handleAction(el, ev) {
   const a = el.dataset.action;
   if (a === 'help') { state.help = true; render(); }
   else if (a === 'close-help') { state.help = false; render(); }
+  else if (a === 'toggle-menu') {
+    state.menuOpen = !state.menuOpen;
+    state.modeMenuOpen = false;
+    render();
+    if (state.menuOpen) requestAnimationFrame(() => app.querySelector('.x-menu-mobile')?.querySelector(`#menu-tab-${state.menuTab}`)?.focus());
+    else requestAnimationFrame(() => app.querySelector('[data-testid="menu"]')?.focus());
+  }
+  else if (a === 'close-menu') {
+    state.menuOpen = false;
+    render();
+    requestAnimationFrame(() => app.querySelector('[data-testid="menu"]')?.focus());
+  }
+  else if (a === 'toggle-mode-menu') {
+    state.modeMenuOpen = !state.modeMenuOpen;
+    state.menuOpen = false;
+    render();
+    if (state.modeMenuOpen) requestAnimationFrame(() => app.querySelector(`[data-testid="mode-${state.mode}"]`)?.focus());
+    else requestAnimationFrame(() => app.querySelector('[data-testid="mode-toggle"]')?.focus());
+  }
   else if (a === 'create-thread') {
     state.showCreate = true;
     render();
@@ -1181,8 +1262,13 @@ function handleAction(el, ev) {
   else if (a === 'like') { ev.stopPropagation(); return likeThread(el.dataset.id); }
   else if (a === 'restore') return restorePlayer();
   else if (a === 'rename') return renamePlayer();
-  else if (a === 'mode-action') { state.mode = 'action'; render(); }
-  else if (a === 'mode-world') { state.mode = 'world'; render(); }
+  else if (a === 'mode-action' || a === 'mode-world') {
+    state.mode = a === 'mode-action' ? 'action' : 'world';
+    state.menuOpen = false;
+    state.modeMenuOpen = false;
+    render();
+    requestAnimationFrame(() => app.querySelector('[data-testid="mode-toggle"]')?.focus());
+  }
   else if (a === 'create-character') {
     state.creating = true;
     state.panel = null;
@@ -1239,11 +1325,20 @@ function handleAction(el, ev) {
     }
   }
   else if (a === 'resend') return sendTurn(el.dataset.text || '', el.dataset.type || state.mode, false, el.dataset.step === 'true' || el.dataset.step === true);
-  else if (a === 'quest-goal') app.querySelector('[data-testid="quest-card"]')?.scrollIntoView({ block: 'start' });
-  else if (a === 'open-character') { state.panel = 'character'; render(); }
-  else if (a === 'open-align') { state.panel = 'align'; render(); }
-  else if (a === 'open-world') { state.panel = 'world'; render(); }
-  else if (a === 'open-shop') { state.panel = 'shop'; render(); }
+  else if (a === 'quest-goal') {
+    const card = [...app.querySelectorAll('[data-testid="quest-card"]')].find((item) => item.getClientRects().length);
+    card?.scrollIntoView({ block: 'start' });
+  }
+  else if (a === 'open-character' || a === 'open-align' || a === 'open-world' || a === 'open-shop') {
+    state.menuTab = { 'open-character': 'character', 'open-align': 'align', 'open-world': 'world', 'open-shop': 'shop' }[a];
+    state.menuOpen = true;
+    state.modeMenuOpen = false;
+    render();
+    requestAnimationFrame(() => {
+      const panel = window.matchMedia('(max-width: 1099px)').matches ? app.querySelector('.x-menu-mobile') : null;
+      (panel || app).querySelector(`#menu-tab-${state.menuTab}`)?.focus();
+    });
+  }
   else if (a === 'close-panel') { state.panel = null; render(); }
   else if (a === 'view-char') { state.viewChar = el.dataset.id; render(); }
   else if (a === 'manage') return manage(el.dataset.op);
@@ -1260,9 +1355,20 @@ app.addEventListener('compositionend', (ev) => {
   if (!composing && renderDeferred) setTimeout(render, 0);
 }, true);
 
-app.addEventListener('change', (ev) => { if (ev.target.matches('[data-inspire]')) state.inspire = ev.target.checked; });
+app.addEventListener('change', (ev) => {
+  if (!ev.target.matches('[data-inspire]')) return;
+  state.inspire = ev.target.checked;
+  app.querySelector('[data-testid="mode-toggle"]')?.classList.toggle('has', state.inspire && state.mode === 'action');
+});
 
 app.addEventListener('click', (ev) => {
+  if (state.modeMenuOpen && !ev.target.closest('.x-pop, [data-testid="mode-toggle"]')) {
+    state.modeMenuOpen = false;
+    if (!ev.target.closest('[data-action]')) {
+      render();
+      return;
+    }
+  }
   const el = ev.target.closest('[data-action]');
   if (!el || !app.contains(el)) return;
   ev.preventDefault();
@@ -1272,7 +1378,48 @@ app.addEventListener('click', (ev) => {
   });
 });
 
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Escape') return;
+  if (state.menuOpen) {
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    state.menuOpen = false;
+    render();
+    requestAnimationFrame(() => app.querySelector('[data-testid="menu"]')?.focus());
+  } else if (state.modeMenuOpen) {
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    state.modeMenuOpen = false;
+    render();
+    requestAnimationFrame(() => app.querySelector('[data-testid="mode-toggle"]')?.focus());
+  }
+}, true);
+
 app.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && state.menuOpen) {
+    ev.preventDefault();
+    state.menuOpen = false;
+    render();
+    requestAnimationFrame(() => app.querySelector('[data-testid="menu"]')?.focus());
+    return;
+  }
+  if (ev.key === 'Escape' && state.modeMenuOpen) {
+    ev.preventDefault();
+    state.modeMenuOpen = false;
+    render();
+    requestAnimationFrame(() => app.querySelector('[data-testid="mode-toggle"]')?.focus());
+    return;
+  }
+  if (state.menuOpen && ev.key === 'Tab') {
+    const panel = app.querySelector('.x-menu-mobile');
+    const focusable = [...(panel?.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])') || [])];
+    if (focusable.length) {
+      const first = focusable[0], last = focusable.at(-1);
+      if (panel?.contains && !panel.contains(document.activeElement)) { ev.preventDefault(); (ev.shiftKey ? last : first).focus(); }
+      else if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+    }
+  }
   if (ev.key !== 'Enter') return;
   const el = ev.target.closest('[data-action="open-thread"]');
   if (el) location.hash = `#/t/${encodeURIComponent(el.dataset.id)}`;
@@ -1282,8 +1429,16 @@ app.addEventListener('focusout', (ev) => {
   const t = ev.target;
   if ((t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) && t.dataset.testid === 'turn-input') {
     turnInputBlur = { at: Date.now(), start: t.selectionStart, end: t.selectionEnd };
+    setTimeout(syncTypingState, 80);
   }
 });
+
+app.addEventListener('focusin', (ev) => {
+  if (ev.target?.dataset?.testid === 'turn-input') syncTypingState();
+});
+document.addEventListener('focusin', (ev) => {
+  if (ev.target?.dataset?.testid === 'turn-input') syncTypingState();
+}, true);
 
 app.addEventListener('input', (ev) => {
   const t = ev.target;
@@ -1313,6 +1468,16 @@ window.addEventListener('hashchange', () => {
     render();
   });
 });
+window.addEventListener('resize', () => {
+  syncThreadSpacing();
+  syncTypingState();
+});
+window.addEventListener('scroll', () => {
+  const y = window.scrollY;
+  if (lastScrollY - y > 8) state.follow = false;
+  lastScrollY = y;
+}, { passive: true });
+window.visualViewport?.addEventListener('resize', syncTypingState);
 
 (async function boot() {
   render();
