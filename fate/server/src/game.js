@@ -2078,7 +2078,8 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
         notices.push({ kind: 'warn', text: `${char.name}推骰失敗，失去 ${pushDamage} 點 HP。` });
         if (char.status === 'down') notices.push({ kind: 'death', text: `${char.name}倒下了，需要救援或死亡豁免。` });
       }
-    } else if (judgedKind === 'cast') {
+    } else if (judgedKind === 'cast' && !lastStand) {
+      // 最後一搏已改成一般檢定，不是施法：不扣法術位，沒有法術位也照樣擲骰。
       if (int(char.slots?.now, 0) <= 0) {
         const roll = {
           kind: 'check', actor: char.name, label: '施法', die: 'd20', dice: [], used: 0, adv: 'none', parts: [],

@@ -168,18 +168,23 @@ const CAUSE_PATTERNS = [
   ['humanAct', /有人(?:在)?(?:剪|割|切|破壞|殺|害|放火|放毒|藏|引|安排|設下|製造|操縱|控制)/],
 ];
 const CAUSE_NEGATION = /沒有|沒人|無人|並非|不是|並無|不曾|並不/;
+// 逗號後的轉折詞把句子切成幾段，猜測語氣只管自己那一段（NegEx 的 termination term 做法）。
+const CAUSE_TURN = /(?<=[，,；;])(?=但是|可是|不過|然而|但|卻)/u;
 
 function causeKindsInSentence(sentence) {
   const source = String(sentence || '');
-  if (!source.trim() || CAUSE_SPECULATION.test(source)) return [];
+  if (!source.trim()) return [];
   const kinds = new Set();
-  for (const clause of source.split(/[，,、；;：:——]/u)) {
-    for (const [kind, pattern] of CAUSE_PATTERNS) {
-      const match = clause.match(pattern);
-      if (!match) continue;
-      const before = clause.slice(0, match.index);
-      if (CAUSE_NEGATION.test(before)) continue;
-      kinds.add(kind);
+  for (const part of source.split(CAUSE_TURN)) {
+    if (CAUSE_SPECULATION.test(part)) continue;
+    for (const clause of part.split(/[，,、；;：:——]/u)) {
+      for (const [kind, pattern] of CAUSE_PATTERNS) {
+        const match = clause.match(pattern);
+        if (!match) continue;
+        const before = clause.slice(0, match.index);
+        if (CAUSE_NEGATION.test(before)) continue;
+        kinds.add(kind);
+      }
     }
   }
   return [...kinds];
