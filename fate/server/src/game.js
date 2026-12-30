@@ -1,6 +1,6 @@
 import { WORLDS } from './worlds.js';
 import * as R from './rules.js';
-import { makeGM, failLead, hiddenQuestNames, validateQuestData, inventsCause, stripInventedCauses, revealsTruth } from './gm.js';
+import { makeGM, failLead, hiddenQuestNames, validateQuestData, inventsCause, stripInventedCauses, revealsTruth, isQuestionText } from './gm.js';
 import { toTW } from '../vendor/opencc.mjs';
 
 const JSONH = { 'content-type': 'application/json; charset=utf-8' };
@@ -417,6 +417,14 @@ function quotedLines(value) {
     if (Array.from(inner.replace(/\s/g, '')).length >= 8) out.push(inner);
   }
   return out;
+}
+
+// 模型偶爾把後台的判斷寫進故事（「這回合的敘事已完成…符合完成條件」），整句拿掉；台詞不動。
+const BACKSTAGE = /[這本]回合|敘事|完成條件|目前目標|這一段目標|stageDone|proof|JSON/;
+export function stripBackstage(narrative) {
+  const sentences = splitSentences(narrative);
+  const kept = sentences.filter((sentence) => !BACKSTAGE.test(sentence.replace(/「[^」]*」/g, '')));
+  return kept.length === sentences.length ? narrative : kept.join('');
 }
 
 function removeRepeatedSentences(thread, narrative) {
@@ -2158,7 +2166,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
 
   function normalizeNarrativeResult(raw) {
     return {
-      narrative: cutNarrative(raw.narrative),
+      narrative: stripBackstage(cutNarrative(raw.narrative)),
       updates: raw.updates && typeof raw.updates === 'object' ? raw.updates : {},
       quest: raw.quest && typeof raw.quest === 'object' ? raw.quest : null,
     };
@@ -2225,18 +2233,48 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
 
   // 最後一段：這一段成功做過的事合起來，已涵蓋目標與完成條件的關鍵字詞，
   // 就由伺服器在寫故事之前認定完成，故事照著寫，不等模型回報。只問話或只做一部分湊不到。
+  const finishNeed = (goal) => Math.max(4, Math.min(6, Math.ceil(goal.length * 0.35)));
+
+  // 最後一段的判定失敗：這段的線索寫的多半就是成果，不能發；attempt 代表這次就是想把整件事做完。
+  function lastStageMiss(thread, turn, result, input) {
+    const quest = thread.state?.quest;
+    if (result.success !== false || result.lastStand || thread.state?.combat || result.combatTouched) return null;
+    if ((result.rolls || []).some((roll) => roll?.kind === 'attack')) return null;
+    if (!quest || quest.status !== 'open' || !Array.isArray(quest.stages) || !quest.stages.length) return null;
+    const stage = quest.stages[questStageIndex(quest)];
+    if (questStageIndex(quest) < quest.stages.length - 1) return null;
+    const goal = [...wordPairs(`${stage?.goal || ''}。${stage?.done || ''}`)];
+    const said = wordPairs(turn.text);
+    return {
+      goal: text(stage?.goal, 60),
+      done: text(stage?.done, 140),
+      attempt: input?.step === true || (!isQuestionText(turn.text) && goal.filter((x) => said.has(x)).length >= finishNeed(goal)),
+    };
+  }
+
+  function lastMissNarrative(thread, turn, char, miss) {
+    const name = text(char?.name, 20) || text(turn.by, 20) || '角色';
+    const giver = text(thread.state?.quest?.giver, 40) || '委託人';
+    const action = cutChars(text(turn.text, 80), 80).replace(/^我(?:要|想|來|去)?/, '').replace(/[。.！!]+$/, '');
+    return `${name}試著${action}，沒有成功。「${miss.goal}」還沒有辦到，眼前的麻煩仍在原地。${giver}還在等消息，得換個辦法，或找人幫忙再試一次。`;
+  }
+
   function finishInfo(thread, turn, result) {
     const quest = thread.state?.quest;
     if (!quest || quest.status !== 'open' || !Array.isArray(quest.stages) || !quest.stages.length) return null;
     const index = questStageIndex(quest);
     const acts = int(quest.stageActs, 0);
     if (index < quest.stages.length - 1 || acts < 1) return null;
-    const succeeded = (x, rolls) => ownActionRolls(thread, x, rolls).some((roll) => roll.success === true);
+    // 不必擲骰就成立的行動也算做到；只是問話不算。
+    const succeeded = (x, rolls) => {
+      const own = ownActionRolls(thread, x, rolls);
+      return own.length ? own.some((roll) => roll.success === true) : !isQuestionText(x.text);
+    };
     if (!succeeded(turn, result.rolls)) return null;
     const before = (thread.turns || []).filter((x) => x.type === 'action' && x.status === 'done').slice(-acts).filter((x) => succeeded(x, x.rolls));
     const said = wordPairs([...before, turn].map((x) => x.text).join('。'));
     const goal = [...wordPairs(`${quest.stages[index]?.goal || ''}。${quest.stages[index]?.done || ''}`)];
-    if (goal.filter((x) => said.has(x)).length < Math.max(4, Math.min(6, Math.ceil(goal.length * 0.35)))) return null;
+    if (goal.filter((x) => said.has(x)).length < finishNeed(goal)) return null;
     const info = stepAdvanceInfo(thread, turn, result.rolls, { step: true }, { teamDefeated: result.teamDefeated });
     return info?.canPass ? { ...info, judged: true } : null;
   }
@@ -2387,6 +2425,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const result = resolveActionRolls(thread, turn, char, judgmentInput, input, { lastStand });
     const stepInfo = stepAdvanceInfo(thread, turn, result.rolls, input, { teamDefeated: result.teamDefeated })
       || finishInfo(thread, turn, result);
+    const lastMiss = lastStageMiss(thread, turn, result, input);
     if (result.outcomeFact) addFact(thread, { kind: 'confirmed', text: result.outcomeFact, turn: now() });
     if (stepInfo?.canPass && stepInfo.done) addFact(thread, { kind: 'confirmed', text: stepFact(stepInfo), turn: now() });
     turn.rolls = result.rolls;
@@ -2397,13 +2436,16 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     const narrativeOut = await gm.narrateAction({
       world: worldFor(thread), thread, character: char,
       input: { type: 'action', text: turn.text },
-      results: { rolls: result.rolls, success: result.success, reason: judgmentOut.data.reason || '', stakes: result.judgment.stakes || '', outcomeFact: result.outcomeFact, combat: result.combat, defeatedFoes: result.defeatedFoes, downedCharacters: result.downedCharacters, pushFailed: result.pushFailed, pushDamage: result.pushDamage, lastStand: result.lastStand, availableClue: nextQuestClue(thread), stepDone: stepInfo?.canPass ? stepInfo.done : '' },
+      results: { rolls: result.rolls, success: result.success, reason: judgmentOut.data.reason || '', stakes: result.judgment.stakes || '', outcomeFact: result.outcomeFact, combat: result.combat, defeatedFoes: result.defeatedFoes, downedCharacters: result.downedCharacters, pushFailed: result.pushFailed, pushDamage: result.pushDamage, lastStand: result.lastStand, availableClue: lastMiss ? '' : nextQuestClue(thread), stepDone: stepInfo?.canPass ? stepInfo.done : '', notDone: lastMiss?.done || '' },
     }, timing);
     assertTurnActive(thread, turn);
     turn.engine = narrativeOut.engine;
-    const normalized = normalizeNarrativeResult(narrativeOut.data);
+    // 收尾的行動失敗了：模型常照著完成條件寫成辦成，字詞比對分不出來，所以整篇由伺服器寫，模型稿的更新也不收。
+    const normalized = normalizeNarrativeResult(lastMiss?.attempt
+      ? { narrative: lastMissNarrative(thread, turn, char, lastMiss) }
+      : narrativeOut.data);
     let narrativeText = fixUnclosedQuotes(normalized.narrative, [...(thread.characters || []).map((c) => c.name), ...(thread.state?.npcs || []).map((npc) => npc.name)]);
-    narrativeText = removeRepeatedSentences(thread, narrativeText);
+    if (!lastMiss?.attempt) narrativeText = removeRepeatedSentences(thread, narrativeText);
     narrativeText = pruneAttackContradictions(narrativeText, result.rolls.filter((roll) => roll?.kind === 'attack'));
     narrativeText = stripRollContradictions(narrativeText, result);
     narrativeText = stripStepDenials(narrativeText, stepInfo?.canPass);
@@ -2412,11 +2454,11 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     if (lead) narrativeText = lead + narrativeText;
     const missed = lead ? '' : failLead({ rolls: result.rolls, success: result.success, stakes: result.judgment.stakes, lastStand: result.lastStand });
     if (missed && !narrativeText.includes(missed)) narrativeText = missed + narrativeText;
-    if (nlen(narrativeText) < 80) narrativeText = serverActionNarrative(turn, char, result, stepInfo);
+    if (nlen(narrativeText) < 80 && !lastMiss?.attempt) narrativeText = serverActionNarrative(turn, char, result, stepInfo);
     const causeRoll = result.rolls.find((roll) => roll.actor === char.name && roll.kind !== 'san' && !roll.sideEffect);
     const hpCause = result.judgment.stakes || `${causeRoll?.label || '判定'}失敗`;
     const proofNarrative = narrativeText;
-    const introduced = applyWorldUpdates(thread, normalized.updates, { next: narrativeOut.data?.next, inputText: turn.text, narrative: narrativeText, by: turn.by });
+    const introduced = applyWorldUpdates(thread, normalized.updates, { next: lastMiss?.attempt ? [] : narrativeOut.data?.next, inputText: turn.text, narrative: narrativeText, by: turn.by });
     narrativeText = introduceNewNpcs(narrativeText, introduced);
     turn.narrative = R.cleanPunctuation(narrativeText);
     applySelfUpdates(thread, turn, char, normalized.updates, result.success, {
@@ -2432,7 +2474,7 @@ export function createGame({ sql, fetch, now, rng: sourceRng, adminCode, ipSalt 
     if (stepInfo?.canPass && thread.state?.quest?.status === 'open' && questStageIndex(thread.state.quest) === stepInfo.index) {
       advanceQuestStage(thread, turn, { teamDefeated: result.teamDefeated });
     }
-    const settled = settleQuestClues(thread, turn, narrativeText);
+    const settled = lastMiss ? narrativeText : settleQuestClues(thread, turn, narrativeText);
     if (settled !== narrativeText) turn.narrative = R.cleanPunctuation(settled);
     turn.status = 'done';
     recordRoundMemory(thread, turn, narrativeOut.data);

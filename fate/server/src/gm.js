@@ -121,6 +121,13 @@ export function hiddenQuestNames(data) {
   return names.filter((name) => truth.includes(name) && !problem.includes(name) && !giver.includes(name));
 }
 
+// 總目標不是查明真相，最後一段卻只寫「發現／找到」，或和總目標沒有共同字詞：做完也沒達成委託。
+export function onlyFindsWay(goal, done) {
+  if (!goal || !done || /查|找|弄清|揭|釐清|發現|解開/.test(goal)) return false;
+  const pairs = (goal.match(/[\u4e00-\u9fff]+/g) || []).flatMap((run) => [...run].slice(0, -1).map((ch, i) => ch + run[i + 1]));
+  return /^[^，。]{0,4}(?:發現|得知|知道|看見|看到|找到|確認)/.test(done) || !pairs.some((x) => done.includes(x));
+}
+
 export function validateQuestData(data) {
   const truth = Array.isArray(data?.truth) ? data.truth.map(qtext).filter(Boolean) : [];
   if (truth.length < 2 || truth.join('').replace(/\s/g, '').length < 80) return 'truth';
@@ -140,6 +147,7 @@ export function validateQuestData(data) {
     if (clues.length < 3) return 'stages';
   }
   // 線索直接等於真相或把真相說破，就退件重寫。
+  if (onlyFindsWay(qtext(data.goal), qtext(stages[stages.length - 1]?.done))) return 'last stage misses goal';
   if (truth.length && stages.some((stage) => (Array.isArray(stage?.clues) ? stage.clues : []).some((clue) => qtext(clue) && revealsTruth(clue, truth)))) return 'clues leak truth';
   const npcs = Array.isArray(data?.npcs) ? data.npcs.filter((x) => qtext(x?.name)) : [];
   if (npcs.length < 2) return 'npcs';
@@ -240,6 +248,7 @@ const REJECT_HINTS = {
   problem: '"problem" 至少要 60 字',
   deadline: '"deadline"、"problem"、"goal" 不可用鐘聲或第幾下鐘響當期限',
   stages: '"stages" 要兩到三段，每段都要有 "goal"、只寫一件事的 "done"（不可用「全部」「以及」或列出三個對象）、三條 "clues"',
+  'last stage misses goal': '最後一段的 "done" 要寫成總目標 "goal" 真的做到的那一刻，並用到 goal 的字詞，不可只寫發現或找到什麼',
   'clues leak truth': '"clues" 直接說破了真相，要改成玩家看得到的具體跡象',
   'goal leaks hidden character': '"goal" 或第一段的 "goal" 寫出了幕後的人名',
 };
@@ -409,7 +418,7 @@ const QUEST_SYSTEM = `你是跑團的劇本設計師，只用台灣繁體中文�
 "consequence" 沒人處理會怎樣，40 字內。
 "location" 開場地點。
 "npcs" 三個物件的陣列，各有 "name"、"note"。
-"stages" 兩到三個物件的陣列，各有 "goal"（玩家看得到，不可洩漏真相）、"done"（怎樣算走完這段）、"clues"（三個字串）。
+"stages" 兩到三個物件的陣列，各有 "goal"（玩家看得到，不可洩漏真相）、"done"（怎樣算走完這段）、"clues"（三個字串）。最後一段的 done 必須是總目標 goal 真的做到的那一刻：goal 是讓渡船離開，就寫「渡船離開碼頭」，不可只寫發現辦法或找到鑰匙。
 "starts" 三個玩家可做的第一步，各 20 字內。
 "endings" 一句話：成功與失敗各會怎樣。`;
 
@@ -552,7 +561,7 @@ function contextPayload({ world, thread, character, input, results }) {
 
 function outputContract(kind) {
   if (kind === 'character') {
-    return '輸出 JSON：{"baseClass":"英文職業或職業名","attrOrder":["str"],"attrs":{"str":15},"skills":["skill_key"]或{"skill_key":30},"gear":["物品"],"features":["特性"],"weapon":{"name":"武器","bonus":2,"damage":"1d8+2"}}。只給建議，伺服器會校正。';
+    return '輸出 JSON：{"baseClass":"英文職業或職業名","attrOrder":["照這個職業，由最重要到最不重要排出世界的全部屬性代碼"],"skills":["skill_key"]或{"skill_key":30},"gear":["物品"],"features":["特性"],"weapon":{"name":"武器","bonus":2,"damage":"1d8+2"}}。只給建議，伺服器會校正。';
   }
   if (kind === 'judge') {
     return '輸出 JSON：{"kind":"free|check|attack|cast|save","strike":true或false,"risky":true或false,"skill":"技能key","dc":5到25,"level":"regular|hard|extreme","attr":"屬性key","adv":"none|adv|dis","target":"目標","reason":"一句判定理由","stakes":"失敗會怎樣，30字內","outcomes":{"success":"判定成功時已發生的一句具體事實","fail":"判定失敗時已發生的一句具體事實"},"horror":"none|minor|major","enemies":[{"name":"敵人","hp":4到40,"ac":8到18,"dex":20到90,"attack":{"name":"攻擊","bonus":0到7,"damage":"2d4+2"}}]}。只有結果不確定而且失敗會有後果才擲骰，否則用 free。risky 說明失敗會不會有代價：救人、追逐、潛入、談判換取東西、擋下威脅、搶時間都是 true，例如「談條件：放我們過河，我就幫你」「舉火把擋住霧影」；純問話、查看、走動、閒聊是 false。risky 是 true 時 kind 不可填 free。難度表：5 很容易、10 容易、15 中等、20 困難、25 極難。stakes 寫失敗後最具體的直接後果；outcomes.success 與 outcomes.fail 各寫一句已發生的具體事實，寫世界或對方實際怎麼了，不寫「成功／失敗」、不寫條件句或猜測；coc 中角色這次親眼面對恐怖就要填 horror：屍體或血腥場面填 minor，怪物、活屍、不該存在的巨大生物填 major；日常調查與談話填 none。horror 和要不要擲骰無關，kind 是 free 也要填。strike 是「玩家這次有沒有親自動手傷害在場的敵人」：真的出手才是 true；威脅、假裝、觀察、閃躲、阻止別人、發問、破壞物件都是 false。沒有敵人時 enemies 給空陣列。戰鬥中動手傷敵就用 attack，不可用潛行或觀察代替；單純問話或查看、沒有風險時用 free。skill 要對應玩家親手做的動作：打針、包紮、救治用醫療類，不用聆聽或偵查。';
@@ -573,7 +582,7 @@ function prompt(kind, payload, extra = '') {
   };
 }
 
-function isQuestionText(value) {
+export function isQuestionText(value) {
   return /[?？問]|打聽|詢問|探問/.test(String(value || ''));
 }
 
@@ -703,6 +712,7 @@ export function makeGM({ fetch, now, contradictsAttack } = {}) {
         extras.push(`「${name}」已經用完，撿不回也不能再用；他這次沒有用到它，要改用別的辦法。`);
       }
       const outcomeFact = typeof results?.outcomeFact === 'string' ? results.outcomeFact.trim() : '';
+      if (results?.notDone) extras.push(`這次行動失敗，「${results.notDone}」還沒有發生。故事不可寫成已經做到，也不可寫成正在好轉。`);
       if (outcomeFact) extras.push(`故事的第一句已經寫好：「${outcomeFact}」這已經發生，不可推翻，不要重述成敗。narrative 從下一句開始寫，不要重複這句，也不要說明判定成功或失敗。`);
       const lead = outcomeFact ? '' : failLead(results);
       if (lead) extras.push(`故事的第一句已經寫好：「${lead}」narrative 從下一句開始寫，不要重複這句。接著寫他怎麼失手、這個後果如何真的發生；他原本想做到的事這回合沒有做到，結尾也不可寫成做到了。`);

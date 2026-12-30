@@ -627,7 +627,8 @@ function renderRoll(r, turn = null, index = 0) {
   if (r.reason) lines.push(String(r.reason));
   if (r.damage) lines.push(`傷害 ${num(r.damage)}`);
   if (r.inspired) lines.push('用掉 1 次重擲機會，已重擲');
-  const small = [extra, parts ? `${coc ? '門檻' : '加值'}：${parts}` : '', adv].filter(Boolean);
+  const harder = coc && r.level === 'hard' ? '這次比較難，合計只取一半' : coc && r.level === 'extreme' ? '這次極難，合計只取五分之一' : '';
+  const small = [extra, parts ? `${coc ? '門檻' : '加值'}：${parts}${harder ? `；${harder}` : ''}` : '', adv].filter(Boolean);
   const play = turn && activeRollPlayKeys?.has(`${turn.id}:${index}`) ? ' play' : '';
   const label = `${resultText}${r.pushed ? '，推骰' : ''}`;
   const head = [r.actor, r.label].filter((x) => x !== undefined && x !== null && String(x) !== '').map((x) => esc(x)).join('・');

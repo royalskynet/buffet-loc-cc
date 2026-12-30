@@ -676,7 +676,8 @@ export function gainXp(world, char, n) {
   while (char.level < 6 && char.xp >= XP_NEXT[char.level - 1]) {
     char.level += 1;
     leveled = true;
-    const gain = Math.max(1, Math.ceil(hitDieFor(world, char) / 2) + modifier(char.attrs?.con ?? 10));
+    // 克蘇魯的屬性是百分制，套 D&D 的體質加成會一次多出三十幾點；生命值約 10 出頭，每級加 1。
+    const gain = world?.system === 'coc' ? 1 : Math.max(1, Math.ceil(hitDieFor(world, char) / 2) + modifier(char.attrs?.con ?? 10));
     char.maxHp += gain;
     char.hp += gain;
     if (char.slots?.max > 0) {

@@ -21,13 +21,13 @@ async function setup() {
   const db = new DatabaseSync(':memory:');
   const sql = (q, ...p) => { const s = db.prepare(q); return s.columns().length ? s.all(...p) : (s.run(...p), []); };
   let t = 1_800_000_000_000; let n = 0; let code = '';
-  const f = { dc: 5 };
+  const f = { dc: 5, kind: 'check', story: '' };
   const fetch = async (_url, init) => {
     const system = JSON.parse(init.body).messages[0].content;
     n++;
     const story = `第${n}次，燈光在石縫間晃動，風聲${n}響，他把工具放下又拿起。`.repeat(1) + `腳邊的泥水漫過鞋底${n}寸，遠處有人喊了${n}聲，回音慢慢散掉，只剩下滴水的聲音，他擦了擦額頭的汗，接著把這件事一步步做下去，直到手臂發痠才停下來喘口氣。`;
     const data = system.includes('劇本設計師') ? QUEST
-      : { kind: 'check', skill: 'survival', dc: f.dc, adv: 'none', reason: '測試', enemies: [], baseClass: 'fighter', outcomes: { success: `第${n}件事順著他的手辦好了`, fail: `第${n}件事沒有辦好` }, narrative: story, updates: {}, quest: { stageDone: false } };
+      : { kind: f.kind, skill: 'survival', dc: f.dc, adv: 'none', reason: '測試', enemies: [], baseClass: 'fighter', outcomes: { success: `第${n}件事順著他的手辦好了`, fail: `第${n}件事沒有辦好` }, narrative: f.story || story, updates: {}, quest: { stageDone: false } };
     return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(data) } }] });
   };
   const game = createGame({ sql, fetch, now: () => t, rng: () => 0.6 });
@@ -36,7 +36,7 @@ async function setup() {
   const path = `/api/threads/${(await api('POST', '/api/threads', { world: 'dnd' })).thread.id}`;
   await game.idle();
   await api('POST', `${path}/characters`, { name: '阿泰', job: '戰士', background: '修水管', align: { law: 0, moral: 0 } });
-  f.act = async (text) => { t += 60_000; await api('POST', `${path}/turns`, { type: 'action', text }); await game.idle(); return (await api('GET', path)).thread.quest; };
+  f.act = async (text) => { t += 60_000; await api('POST', `${path}/turns`, { type: 'action', text }); await game.idle(); const th = (await api('GET', path)).thread; f.last = th.turns.at(-1); return th.quest; };
   return f;
 }
 
@@ -59,4 +59,24 @@ test('最後一段只問話，或做和委託無關的事，不會結案', async
 test('行動失敗時任務不推進', async () => {
   const f = await setup(); f.dc = 25;
   assert.equal((await f.act('我帶著證據去後山蓄水池，當面問阿福褲腳為什麼有石粉')).stage, 1);
+});
+
+test('不必擲骰就辦成的事也會結案', async () => {
+  const f = await setup();
+  await f.act('我帶著證據去後山蓄水池，當面問阿福褲腳為什麼有石粉');
+  f.kind = 'free';
+  assert.equal((await f.act('我和阿福一起用石塊跟泥土把暗管堵死，再疏通主水脈讓山泉流回村裡')).status, 'open');
+  assert.equal((await f.act('我帶著阿福清掉最後一段碎石，讓主水脈完全通暢')).status, 'done');
+});
+
+test('收尾行動失敗：故事不寫成辦成，也不把成果當線索發出去', async () => {
+  const f = await setup();
+  await f.act('我帶著證據去後山蓄水池，當面問阿福褲腳為什麼有石粉');
+  f.dc = 25;
+  f.story = '山泉順著水圳流回村裡，陳伯伯鬆了口氣，連聲道謝，說全村的春茶總算有救了。阿福低著頭站在一旁，手裡還抓著那半把生鏽的鑿子，水聲一路響到茶園邊，採茶的人都停下來看。天邊剛亮，霧氣散開，露出一整片翠綠的茶樹。';
+  const quest = await f.act('我和阿福一起用石塊跟泥土把暗管堵死，再疏通主水脈讓山泉恢復流向村裡');
+  assert.equal(quest.status, 'open');
+  assert.equal(f.last.rolls[0].success, false);
+  assert.doesNotMatch(f.last.narrative, /流回村裡|連聲道謝|水流逐漸恢復/);
+  assert.match(f.last.narrative, /沒有成功|還沒有辦到/);
 });
