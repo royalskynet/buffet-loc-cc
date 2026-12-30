@@ -2076,7 +2076,7 @@
   function feedOrder() {
     const cast = state.cast || [];
     if (state.feedTab === 'latest') {
-      return [cast[2], cast[1], cast[0]].filter(Boolean);
+      return reorder(cast, [2, 1, 0]);
     }
     return cast;
   }
