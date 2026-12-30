@@ -323,7 +323,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .play-composer .suggest-row button { width: auto; max-width: none; min-height: 34px; padding: 3px 4px; font-size: 11px; line-height: 1.2; white-space: normal; overflow-wrap: anywhere; }
 .play-composer .suggest-row button.quest-step { grid-column: 1 / -1; min-height: 40px; padding: 5px 8px; font-size: 13px; line-height: 1.25; }
 .play-composer .input-row { gap: 6px; }
-.play-composer .input-row textarea { min-height: 38px; max-height: 96px; padding: 6px 8px; font-size: 14px; line-height: 1.3; resize: none; }
+.play-composer .input-row textarea { min-height: 38px; max-height: 96px; padding: 6px 8px; font-size: 16px; line-height: 1.3; resize: none; }
 .play-composer .composer-toggle { min-height: 36px; margin-bottom: 2px; padding: 2px 7px; font-size: 12px; line-height: 1.1; }
 .composer-controls .composer-toggle { min-width: 44px; margin: 0; }
 .play-composer .input-row button { min-height: 38px; padding: 5px 8px; }
@@ -610,7 +610,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 }
 .composer.collapsed { max-height: 150px; }
 .composer.collapsed .composer-inner { padding-top: 5px; padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
-.composer.collapsed .input-row textarea { min-height: 38px; max-height: 54px; padding: 7px 8px; font-size: 14px; line-height: 1.35; }
+.composer.collapsed .input-row textarea { min-height: 38px; max-height: 54px; padding: 7px 8px; font-size: 16px; line-height: 1.35; }
 .composer.collapsed .input-row button { min-height: 38px; padding: 5px 8px; }
 .composer.collapsed .helpers { gap: 4px; margin: 3px 0; font-size: 12px; }
 .composer.collapsed .fight-line { gap: 2px 8px; line-height: 1.3; }
