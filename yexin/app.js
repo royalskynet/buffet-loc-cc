@@ -175,6 +175,7 @@
     return {
       textSize: stored.textSize === 'small' || stored.textSize === 'large' ? stored.textSize : 'medium',
       reduceMotion: stored.reduceMotion === true,
+      dark: stored.dark === true,
       speak: stored.speak === true,
       greet: stored.greet !== false
     };
@@ -182,6 +183,12 @@
 
   function applySettings() {
     doc.documentElement.dataset.reduceMotion = String(settings.reduceMotion);
+    doc.documentElement.dataset.theme = settings.dark ? 'dark' : 'light';
+    const paint = settings.dark ? '#17171a' : '#ffffff';
+    const themeMeta = doc.querySelector('meta[name="theme-color"]');
+    if (themeMeta) themeMeta.setAttribute('content', paint);
+    const schemeMeta = doc.querySelector('meta[name="color-scheme"]');
+    if (schemeMeta) schemeMeta.setAttribute('content', settings.dark ? 'dark' : 'light');
   }
 
   function saveSettings() {
@@ -4563,6 +4570,20 @@
     });
     panel.appendChild(sizes);
 
+    const dark = el('label', 'memory-card settings-option');
+    const darkToggle = doc.createElement('input');
+    darkToggle.type = 'checkbox';
+    darkToggle.name = 'dark-mode';
+    darkToggle.setAttribute('role', 'switch');
+    darkToggle.checked = settings.dark;
+    darkToggle.addEventListener('change', () => {
+      settings.dark = darkToggle.checked;
+      saveSettings();
+    });
+    dark.appendChild(darkToggle);
+    dark.appendChild(doc.createTextNode('深色模式'));
+    panel.appendChild(dark);
+
     const motion = el('label', 'memory-card settings-option');
     const toggle = doc.createElement('input');
     toggle.type = 'checkbox';
@@ -5040,30 +5061,53 @@
     const pinned = stringList(readStore(pinnedKey));
     const hidden = stringList(readStore(hiddenKey));
     const isPinned = (character) => pinned.indexOf(character.key) !== -1;
-    const shown = (state.cast || []).filter((character) => hidden.indexOf(character.key) === -1);
-    shown.filter(isPinned).concat(shown.filter((character) => !isPinned(character))).forEach((character) => {
-      const row = el('div', 'chat-row');
-      const card = el('a', 'chat-list-card');
-      card.href = '#/chat/' + character.key;
-      const avatar = el('span', 'avatar');
-      avatar.appendChild(r2Art(character, false, true));
-      card.appendChild(avatar);
-      const copy = el('span');
-      const name = el('p', 'chat-list-name', character.name);
-      if (isPinned(character)) {
-        name.appendChild(el('span', 'pin-label', '置頂'));
+    // 像 LINE：只列已經聊過的角色；還沒建立對話的不出現。
+    const fill = (recent) => {
+      const order = (Array.isArray(recent) ? recent : []).map((item) => item && item.key);
+      const shown = order.map((key) => findCharacter(key)).filter((character) => character && hidden.indexOf(character.key) === -1);
+      list.textContent = '';
+      shown.filter(isPinned).concat(shown.filter((character) => !isPinned(character))).forEach((character) => {
+        const row = el('div', 'chat-row');
+        const card = el('a', 'chat-list-card');
+        card.href = '#/chat/' + character.key;
+        const avatar = el('span', 'avatar');
+        avatar.appendChild(r2Art(character, false, true));
+        card.appendChild(avatar);
+        const copy = el('span');
+        const name = el('p', 'chat-list-name', character.name);
+        if (isPinned(character)) {
+          name.appendChild(el('span', 'pin-label', '置頂'));
+        }
+        copy.appendChild(name);
+        copy.appendChild(el('p', 'chat-list-preview', character.opening.split('\n')[0]));
+        card.appendChild(copy);
+        card.appendChild(icon('back'));
+        if (unreadDot(card, character.key)) card.classList.add('chat-list-card--unread');
+        row.appendChild(card);
+        row.appendChild(chatOptionsButton(character, isPinned(character)));
+        list.appendChild(row);
+      });
+      if (!shown.length) {
+        const empty = el('div', 'me-met-empty chat-list-empty');
+        empty.appendChild(el('p', '', '還沒有聊天。和誰說過話，誰才會出現在這裡。'));
+        const go = el('a', 'small-action', '去認識他們');
+        go.href = '#/';
+        empty.appendChild(go);
+        list.appendChild(empty);
       }
-      copy.appendChild(name);
-      copy.appendChild(el('p', 'chat-list-preview', character.opening.split('\n')[0]));
-      card.appendChild(copy);
-      card.appendChild(icon('back'));
-      if (unreadDot(card, character.key)) card.classList.add('chat-list-card--unread');
-      row.appendChild(card);
-      row.appendChild(chatOptionsButton(character, isPinned(character)));
-      list.appendChild(row);
-    });
-    if (!shown.length) {
-      list.appendChild(el('p', 'empty-text', '還沒有聊天'));
+    };
+    let recent = [];
+    try {
+      recent = typeof root.api.recent === 'function' ? root.api.recent() : [];
+    } catch (error) {
+      recent = [];
+    }
+    if (Array.isArray(recent)) {
+      fill(recent);
+    } else {
+      Promise.resolve(recent).catch(() => []).then((value) => {
+        if (page.isConnected) fill(value);
+      });
     }
     page.appendChild(list);
     page.appendChild(bottomNav('chats'));
