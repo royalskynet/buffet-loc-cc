@@ -7,6 +7,8 @@
   --raised: var(--paper);
   --deep: var(--paper);
   --glass: var(--paper);
+  --chat-card: rgba(246, 246, 248, 0.82);
+  --chat-user-card: rgba(255, 255, 255, 0.82);
   --ink: #17171a;
   --ink-2: #484850;
   --ink-3: #606069;
@@ -1854,10 +1856,21 @@ a.primary-button {
   box-shadow: var(--shadow);
 }
 
+.popup-group {
+  display: grid;
+}
+
+.popup-separator {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--line);
+}
+
 .popup-item {
   min-height: 44px;
   display: flex;
   align-items: center;
+  gap: 10px;
   border: 0;
   border-radius: 8px;
   padding: 0 14px;
@@ -1865,6 +1878,17 @@ a.primary-button {
   background: transparent;
   text-align: left;
   text-decoration: none;
+}
+
+.popup-item .icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--rose);
+}
+
+.popup-item-label {
+  flex: 1;
 }
 
 .popup-item:hover,
@@ -1912,6 +1936,12 @@ a.primary-button {
 .dialog-body .field,
 .dialog-body p {
   margin: 0;
+}
+
+.reply-settings-section,
+.reply-settings-version {
+  display: grid;
+  gap: 10px;
 }
 
 .dialog-scope {
@@ -2055,6 +2085,16 @@ a.primary-button {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+
+.reply-mode-option--locked {
+  cursor: not-allowed;
+  opacity: 0.56;
+}
+
+.reply-mode-option--locked input {
+  cursor: not-allowed;
 }
 
 .chat-page[data-text-size="small"] :is(.novel-line, .message--user) {
@@ -2783,6 +2823,9 @@ input[type="checkbox"] { accent-color: var(--rose); }
 .chat-page .message--user { align-self: stretch; max-width: none; margin-left: 44px; border-radius: 8px; padding: 11px 15px; line-height: 1.75; border: 1px solid var(--line); background: var(--paper); }
 .chat-page .message--user .message-meta { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .chat-page .chat-composer-wrap { position: relative; flex-shrink: 0; padding: 6px 12px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hair); background: var(--paper); backdrop-filter: none; }
+.chat-page .jump-latest { position: absolute; z-index: 5; right: 16px; bottom: calc(100% + 10px); width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--control); border-radius: 50%; padding: 0; color: var(--paper); background: var(--ink); box-shadow: var(--shadow); }
+.chat-page .jump-latest[hidden] { display: none; }
+.chat-page .jump-latest .icon { width: 22px; height: 22px; }
 .chat-page .quick-keys { align-items: center; gap: 2px; margin-bottom: 4px; }
 .chat-page .quick-key { border: 0; border-radius: 8px; padding: 0 9px; color: var(--ink-2); background: none; font-size: 14px; }
 .chat-page .r2-inspire { margin-left: auto; }
@@ -2794,6 +2837,28 @@ input[type="checkbox"] { accent-color: var(--rose); }
 .chat-page .send-button:disabled { border-color: transparent; color: var(--ink-3); background: var(--raised); opacity: 1; }
 .chat-page .price-line { min-height: 0; margin: 0; padding: 6px 4px 0; font-size: 12px; line-height: 18px; color: var(--ink-3); }
 .chat-page .suggestion-panel { max-height: 22dvh; overflow-y: auto; }
+
+@media (max-width: 1023px) {
+  .chat-page .r2-stage { inset: 0; height: auto; --fade: linear-gradient(to bottom, #000, #000); }
+  .chat-page .r2-stage .r2-art { --ty: 0.3; --head: 0.2; }
+  .chat-page .chat-top { background: transparent; }
+  .chat-page .message-scroll { --cut: calc(var(--stage-chin, 0.46) * (100dvh - var(--beta-h)) + 16px); }
+  .chat-page .message-list { background: transparent; }
+  .chat-page .message--assistant,
+  .chat-page .message--user,
+  .chat-page .message--system,
+  .chat-page .reply-typing,
+  .chat-page .diary-hint {
+    background: var(--chat-card);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+  .chat-page .message--user { background: var(--chat-user-card); }
+  .chat-page .message-origin,
+  .chat-page .message-meta,
+  .chat-page .reply-typing { color: var(--ink-2); }
+  .chat-page .reply-typing { align-self: flex-start; border-radius: 8px; padding: 6px 10px; }
+}
 
 /* 等待：對話留著，最下面一個「•••」氣泡 */
 .typing-dots { display: flex; gap: 6px; padding: 8px 0; }
@@ -3181,6 +3246,8 @@ input[type="checkbox"] { accent-color: var(--rose); }
   --scrim: rgba(0, 0, 0, 0.55);
   --danger: #ff7389;
   --shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  --chat-card: rgba(33, 33, 38, 0.82);
+  --chat-user-card: rgba(23, 23, 26, 0.82);
 }
 :root[data-theme="dark"] [data-tone],
 :root[data-theme="dark"] [class*="portrait--"] { --tone-deep: var(--soft); }

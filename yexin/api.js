@@ -403,6 +403,86 @@
   const NOTE_DAILY = '（今天的免費 AI 額度用完了，這則是預錄範例。）';
   const NOTE_BUSY = '（免費 AI 現在忙線，這則是預錄範例，稍等一下再試。）';
   const NOTE_DEVICE = '（妳今天的 30 則 AI 回覆用完了，這則是預錄範例，明天再來。）';
+  const MODEL_OPTIONS = ['r', 'fp', 'cp', 'a'];
+  const MODEL_DEFAULT = 'r';
+  const MODEL_LOCKED = [
+    { code: 'ch', note: '付費模型' },
+    { code: 'cs5.6', note: '付費模型' },
+    { code: 'd', note: '付費模型' },
+    { code: '防禦龍', note: '付費模型' }
+  ];
+  const MODEL_KEY = 'yexin:model';
+  const MODEL_CHARACTER_PREFIX = 'yexin:model:';
+  const modelFallback = {};
+
+  function validModel(code) {
+    return MODEL_OPTIONS.includes(code);
+  }
+
+  function readModel(name) {
+    let stored = null;
+    try {
+      stored = root.localStorage.getItem(name);
+    } catch (error) {
+      stored = null;
+    }
+    if (stored !== null) {
+      return stored;
+    }
+    return Object.prototype.hasOwnProperty.call(modelFallback, name) ? modelFallback[name] : null;
+  }
+
+  function writeModel(name, value) {
+    try {
+      if (value === null) {
+        root.localStorage.removeItem(name);
+      } else {
+        root.localStorage.setItem(name, value);
+      }
+      delete modelFallback[name];
+    } catch (error) {
+      if (value === null) {
+        delete modelFallback[name];
+      } else {
+        modelFallback[name] = value;
+      }
+    }
+  }
+
+  function storedDefaultModel() {
+    const stored = readModel(MODEL_KEY);
+    return validModel(stored) ? stored : MODEL_DEFAULT;
+  }
+
+  function saveDefaultModel(code) {
+    if (!validModel(code)) {
+      return storedDefaultModel();
+    }
+    writeModel(MODEL_KEY, code);
+    return code;
+  }
+
+  function storedCharacterModel(key) {
+    const stored = readModel(MODEL_CHARACTER_PREFIX + key);
+    return validModel(stored) ? stored : '';
+  }
+
+  function saveCharacterModel(key, code) {
+    const name = MODEL_CHARACTER_PREFIX + key;
+    if (code === '') {
+      writeModel(name, null);
+      return '';
+    }
+    if (!validModel(code)) {
+      return storedCharacterModel(key);
+    }
+    writeModel(name, code);
+    return code;
+  }
+
+  function modelForKey(key) {
+    return storedCharacterModel(key) || storedDefaultModel();
+  }
   function readCallName() {
     try {
       const saved = JSON.parse(root.localStorage.getItem(CALL_NAME_KEY));
@@ -661,6 +741,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(Object.assign({
           key: key,
+          model: modelForKey(key),
           text: onward ? '接續你上一則的情節，只寫新內容，不重複原句，不代替玩家說話。' : player.text,
           history: history,
           gender: root.api.playerGender(),
@@ -739,7 +820,7 @@
       const response = await root.fetch(AI_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(Object.assign({ key: key, text: message, history: history, gender: root.api.playerGender(),
+        body: JSON.stringify(Object.assign({ key: key, model: modelForKey(key), text: message, history: history, gender: root.api.playerGender(),
           facts: memory.facts(key), today: memory.today(),
           own: memory.own(key), lore: memory.lore(key), score: bond.score,
           days: bond.days.length ? bond.days[bond.days.length - 1].n : 1,
@@ -845,6 +926,7 @@
           body: JSON.stringify(Object.assign({
             task: 'greet',
             key: key,
+            model: modelForKey(key),
             today: today,
             part: part,
             gap: gap,
@@ -1059,6 +1141,26 @@
     },
 
     forPlayer: forPlayer,
+
+    models() {
+      return {
+        default: storedDefaultModel(),
+        options: MODEL_OPTIONS.slice(),
+        locked: MODEL_LOCKED.map((item) => ({ code: item.code, note: item.note }))
+      };
+    },
+
+    setModel(code) {
+      return saveDefaultModel(code);
+    },
+
+    characterModel(key) {
+      return storedCharacterModel(key);
+    },
+
+    setCharacterModel(key, code) {
+      return saveCharacterModel(key, code);
+    },
 
     playerGender() {
       return gender || '女性';
