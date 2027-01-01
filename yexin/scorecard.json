@@ -1,11 +1,13 @@
 {
   "status": "published",
   "date": "2026-12-25",
-  "version": "aic-pain 調整卷初賽（調整卷 1 份共 280 題、作答 Haiku、評分 Sonnet；封存卷尚未考，非正式 M1 成績）",
+  "version": "調整卷初賽（記憶考核；調整卷 1 份共 280 題；封存卷尚未考，非正式成績）",
+  "scope": "記憶考核",
+  "archive_status": "封存卷尚未考",
   "groups": [
     {
       "method": "C",
-      "chat_model": "haiku",
+      "chat_model": "ch",
       "verdict": "過關",
       "errors": 0,
       "total": 280,

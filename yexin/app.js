@@ -111,6 +111,9 @@
   let openedDialog = null;
   let speakingButton = null;
   let speakingToken = 0;
+  let messageHold = null;
+  let suppressLongPressClick = false;
+  let suppressLongPressTimer = null;
 
   const state = {
     renderToken: 0,
@@ -139,6 +142,10 @@
     chatThreads: {},
     chatThreadPromises: {},
     chatDrafts: {},
+    timelines: {},
+    timelinePromises: {},
+    timelineErrors: {},
+    timelineFocus: null,
     repairOpen: {},
     affinityData: {},
     affinityPromises: {},
@@ -177,14 +184,15 @@
       reduceMotion: stored.reduceMotion === true,
       dark: stored.dark === true,
       speak: stored.speak === true,
-      greet: stored.greet !== false
+      greet: stored.greet !== false,
+      lang: stored.lang === 'hans' ? 'hans' : 'hant'
     };
   }
 
   function applySettings() {
     doc.documentElement.dataset.reduceMotion = String(settings.reduceMotion);
     doc.documentElement.dataset.theme = settings.dark ? 'dark' : 'light';
-    const paint = settings.dark ? '#17171a' : '#ffffff';
+    const paint = settings.dark ? '#141019' : '#F5F0E8';
     const themeMeta = doc.querySelector('meta[name="theme-color"]');
     if (themeMeta) themeMeta.setAttribute('content', paint);
     const schemeMeta = doc.querySelector('meta[name="color-scheme"]');
@@ -326,6 +334,7 @@
       refresh: ['M19 12a7 7 0 1 1-2.1-5', 'M19 4v5h-5'],
       trophy: ['M8 4h8v5a4 4 0 0 1-8 0z', 'M8 6H5a3 3 0 0 0 3.5 4', 'M16 6h3a3 3 0 0 1-3.5 4', 'M12 13v4', 'M8 20h8'],
       wallet: ['M4 7h16v12H4z', 'M4 7l12-3v3', 'M15 13h2'],
+      database: ['M12 4c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3z', 'M4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7', 'M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'],
       gear: ['M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M12 3v3', 'M12 18v3', 'M3 12h3', 'M18 12h3', 'M5.6 5.6l2.2 2.2', 'M16.2 16.2l2.2 2.2', 'M18.4 5.6l-2.2 2.2', 'M7.8 16.2l-2.2 2.2']
     };
 
@@ -470,7 +479,8 @@
   function openMenu(label, findTrigger, items) {
     closeMenu(false);
     const trigger = findTrigger();
-    const node = el('div', 'popup-menu');
+    const grouped = items.some((item) => Array.isArray(item.items));
+    const node = el('div', grouped ? 'popup-menu popup-menu--sheet' : 'popup-menu');
     node.setAttribute('role', 'menu');
     node.setAttribute('aria-label', label);
     const addItem = (item, parent) => {
@@ -478,7 +488,12 @@
       if (item.icon) {
         entry.appendChild(icon(item.icon));
       }
-      entry.appendChild(el('span', 'popup-item-label', item.text));
+      const copy = el('span', 'popup-item-text');
+      copy.appendChild(el('span', 'popup-item-label', item.text));
+      if (item.note) {
+        copy.appendChild(el('span', 'popup-item-note', item.note));
+      }
+      entry.appendChild(copy);
       if (item.href) {
         entry.href = item.href;
       } else {
@@ -504,7 +519,7 @@
       });
       parent.appendChild(entry);
     };
-    if (items.some((item) => Array.isArray(item.items))) {
+    if (grouped) {
       items.forEach((group, index) => {
         if (index) {
           const separator = el('div', 'popup-separator');
@@ -513,7 +528,10 @@
         }
         const groupNode = el('div', 'popup-group');
         groupNode.setAttribute('role', 'group');
-        groupNode.setAttribute('aria-label', group.label);
+        const title = el('div', 'popup-group-title', group.label);
+        title.id = 'popup-group-title-' + index;
+        groupNode.setAttribute('aria-labelledby', title.id);
+        groupNode.appendChild(title);
         group.items.forEach((item) => addItem(item, groupNode));
         node.appendChild(groupNode);
       });
@@ -543,13 +561,16 @@
     openedMenu = { node: node, findTrigger: findTrigger };
     trigger.setAttribute('aria-expanded', 'true');
 
-    const rect = trigger.getBoundingClientRect();
-    const width = node.offsetWidth;
-    const height = node.offsetHeight;
-    const clamp = (value, max) => Math.max(8, Math.min(value, max));
-    const top = rect.bottom + 6 + height <= root.innerHeight - 8 ? rect.bottom + 6 : rect.top - 6 - height;
-    node.style.left = clamp(rect.right - width, root.innerWidth - width - 8) + 'px';
-    node.style.top = clamp(top, root.innerHeight - height - 8) + 'px';
+    const sheetAtBottom = grouped && root.matchMedia('(max-width: 1023px)').matches;
+    if (!sheetAtBottom) {
+      const rect = trigger.getBoundingClientRect();
+      const width = node.offsetWidth;
+      const height = node.offsetHeight;
+      const clamp = (value, max) => Math.max(8, Math.min(value, max));
+      const top = rect.bottom + 6 + height <= root.innerHeight - 8 ? rect.bottom + 6 : rect.top - 6 - height;
+      node.style.left = clamp(rect.right - width, root.innerWidth - width - 8) + 'px';
+      node.style.top = clamp(top, root.innerHeight - height - 8) + 'px';
+    }
     const first = node.querySelector('[role="menuitem"]');
     if (first) {
       first.focus({ preventScroll: true });
@@ -613,6 +634,12 @@
 
   function focusDialog() {
     (dialogFocusables()[0] || openedDialog.firstElementChild).focus();
+  }
+
+  function focusDialogIfNeeded() {
+    if (openedDialog && !openedDialog.contains(doc.activeElement)) {
+      focusDialog();
+    }
   }
 
   function dialogActions(parent, buttons) {
@@ -1211,67 +1238,602 @@
     });
   }
 
-  function openRewind(key) {
-    const thread = state.chatThreads[key];
-    openDialog('回溯', (body) => {
-      const list = () => {
-        body.replaceChildren();
-        const sent = thread.messages.filter((message) => message.role === 'user');
-        if (!sent.length) {
-          body.appendChild(el('p', 'empty-text', '還沒有可以回溯的訊息'));
+  function timelineShort(id, lines) {
+    const text = String(id);
+    const six = text.slice(0, 6);
+    const repeated = lines.some((line) => line.id !== id && String(line.id).slice(0, 6) === six);
+    return text.slice(0, repeated ? 8 : 6);
+  }
+
+  function timelineDepth(line, lines) {
+    let depth = 0;
+    let parent = line.parent;
+    const seen = new Set([String(line.id)]);
+    while (parent !== null && parent !== undefined && !seen.has(String(parent))) {
+      seen.add(String(parent));
+      const next = lines.find((item) => String(item.id) === String(parent));
+      if (!next) {
+        break;
+      }
+      depth += 1;
+      parent = next.parent;
+    }
+    return depth;
+  }
+
+  function orderTimelineLines(lines) {
+    const active = lines.find((line) => line.active);
+    const rest = lines.filter((line) => line !== active);
+    const original = new Map(lines.map((line, index) => [String(line.id), index]));
+    const byParent = new Map();
+    const roots = [];
+    rest.forEach((line) => {
+      const hasParent = line.parent !== null && line.parent !== undefined
+        && rest.some((item) => String(item.id) === String(line.parent));
+      if (!hasParent) {
+        roots.push(line);
+        return;
+      }
+      const key = String(line.parent);
+      if (!byParent.has(key)) {
+        byParent.set(key, []);
+      }
+      byParent.get(key).push(line);
+    });
+    const ordered = [];
+    const seen = new Set();
+    const visit = (line) => {
+      const id = String(line.id);
+      if (seen.has(id)) {
+        return;
+      }
+      seen.add(id);
+      ordered.push(line);
+      (byParent.get(id) || []).slice()
+        .sort((a, b) => original.get(String(a.id)) - original.get(String(b.id)))
+        .forEach(visit);
+    };
+    roots.slice().sort((a, b) => original.get(String(a.id)) - original.get(String(b.id))).forEach(visit);
+    rest.slice().sort((a, b) => original.get(String(a.id)) - original.get(String(b.id))).forEach(visit);
+    return active ? [active].concat(ordered) : ordered;
+  }
+
+  function focusTimelineControl() {
+    const target = app.querySelector('.timeline-button') || app.querySelector('.more-button');
+    if (target) {
+      target.focus({ preventScroll: true });
+    }
+  }
+
+  function retryTimelineLoad(key) {
+    const button = app.querySelector('.timeline-button');
+    if (button) {
+      button.textContent = '正在讀取時間線……';
+      button.dataset.state = 'loading';
+      button.setAttribute('aria-disabled', 'true');
+    }
+    const done = () => {
+      const route = routeInfo();
+      if (route.name === 'chat' && route.key === key) {
+        render();
+      }
+    };
+    ensureTimelines(key, true).then(done, done);
+  }
+
+  function openTimelines(key) {
+    let dialogNode = null;
+    let lines = [];
+    let loading = true;
+    let loadError = '';
+    let switchError = '';
+    let switching = false;
+    let switchingId = null;
+
+    const closeToButton = () => {
+      closeDialog(false);
+      focusTimelineControl();
+    };
+
+    const finishSwitch = (dialog, draw, ok) => {
+      if (ok !== true) {
+        switching = false;
+        switchingId = null;
+        switchError = '切換失敗，仍在原本的時間線。';
+        if (openedDialog === dialog) {
+          draw();
         }
-        sent.forEach((message) => {
-          const button = el('button', 'rewind-item', message.text);
+        return;
+      }
+      const draft = state.chatDrafts[key];
+      clearCharacterScreenState(key);
+      if (draft !== undefined) {
+        state.chatDrafts[key] = draft;
+      }
+      state.timelineFocus = key;
+      if (openedDialog === dialog) {
+        closeDialog(false);
+      }
+      render();
+    };
+
+    openDialog('選擇時間線', (body) => {
+      dialogNode = openedDialog;
+      const dialog = dialogNode;
+      const load = () => {
+        Promise.resolve().then(() => root.api.timelines(key)).then((fresh) => {
+          state.timelines[key] = fresh;
+          delete state.timelinePromises[key];
+          delete state.timelineErrors[key];
+          if (openedDialog !== dialog) {
+            return;
+          }
+          lines = fresh;
+          loading = false;
+          loadError = '';
+          draw();
+        }, () => {
+          delete state.timelines[key];
+          delete state.timelinePromises[key];
+          state.timelineErrors[key] = true;
+          if (openedDialog !== dialog) {
+            return;
+          }
+          loading = false;
+          loadError = '時間線讀取失敗，請稍後再試。';
+          draw();
+        });
+      };
+      const retryLoad = () => {
+        if (loading) {
+          return;
+        }
+        loading = true;
+        loadError = '';
+        draw();
+        load();
+      };
+      const draw = () => {
+        if (openedDialog !== dialog) {
+          return;
+        }
+        body.replaceChildren();
+        body.appendChild(el('p', 'form-note', '切換到另一條線會回到那條線最後的內容，原線會保留。'));
+        if (loading) {
+          body.appendChild(el('p', 'form-note', '正在讀取時間線……'));
+        } else if (loadError) {
+          const error = el('p', 'history-error', loadError);
+          error.setAttribute('role', 'alert');
+          body.appendChild(error);
+        } else {
+          orderTimelineLines(lines).forEach((line) => {
+            const button = el('button', 'timeline-item');
+            button.type = 'button';
+            button.dataset.id = String(line.id);
+            const depth = line.active ? 0 : timelineDepth(line, lines);
+            button.dataset.depth = String(depth);
+            button.style.setProperty('--timeline-indent', (Math.min(depth, 3) * 18) + 'px');
+            button.disabled = switching;
+            if (line.active) {
+              button.setAttribute('aria-current', 'true');
+            }
+            const head = el('span', 'timeline-item-head');
+            head.appendChild(el('span', 'timeline-name', line.name || '最初'));
+            head.appendChild(el('span', 'timeline-code', '#' + timelineShort(line.id, lines)));
+            button.appendChild(head);
+            if (line.parent) {
+              const parent = lines.find((item) => item.id === line.parent);
+              button.appendChild(el('span', 'timeline-meta', '從「' + (parent ? parent.name : '未知時間線') + '」分出'));
+            }
+            const marks = [];
+            if (line.active) {
+              marks.push('使用中');
+            }
+            if (line.restore === 'full') {
+              marks.push('完整還原');
+            }
+            if (line.restore === 'approximate') {
+              marks.push('約略還原');
+            }
+            if (switching && String(switchingId) === String(line.id)) {
+              marks.push('正在切換');
+            }
+            if (marks.length) {
+              button.appendChild(el('span', 'timeline-meta', marks.join('・')));
+            }
+            button.addEventListener('click', () => {
+              if (switching) {
+                return;
+              }
+              if (line.active) {
+                closeToButton();
+                return;
+              }
+              switching = true;
+              switchingId = line.id;
+              switchError = '';
+              draw();
+              Promise.resolve().then(() => root.api.useTimeline(key, line.id)).then(
+                (ok) => finishSwitch(dialog, draw, ok),
+                () => finishSwitch(dialog, draw, false)
+              );
+            });
+            body.appendChild(button);
+          });
+        }
+        if (switchError) {
+          const error = el('p', 'history-error', switchError);
+          error.setAttribute('role', 'alert');
+          body.appendChild(error);
+        }
+        const actions = [];
+        if (loadError && !loading) {
+          actions.push(['重試', 'secondary-button', retryLoad]);
+        }
+        actions.push(['關閉', 'secondary-button', closeToButton]);
+        dialogActions(body, actions);
+        focusDialogIfNeeded();
+      };
+      load();
+      draw();
+    });
+  }
+
+  function openRewind(key, selectedMessage) {
+    const thread = state.chatThreads[key];
+    const messages = thread ? thread.messages.slice() : [];
+    const character = findCharacter(key);
+    const characterName = character ? character.name : '角色';
+    const errorMessage = (error) => error && error.message ? error.message : String(error || '未知錯誤');
+    const timelinePromise = Promise.resolve().then(() => root.api.timelines(key)).then((lines) => {
+      const active = lines.find((line) => line.active);
+      if (!active) {
+        throw new Error('找不到目前使用中的時間線');
+      }
+      return { parent: active.id, count: lines.length };
+    }).then((info) => ({ info: info }), (error) => ({ error: errorMessage(error) }));
+    let dialogNode = null;
+    let currentSelection = null;
+
+    const speaker = (message) => {
+      if (message.role === 'user' || message.role === 'player') {
+        return '你';
+      }
+      return message.role === 'assistant' || message.role === 'character' ? characterName : '系統';
+    };
+    const historyItem = (message, label) => {
+      const item = el('div', 'history-context-item');
+      item.appendChild(el('p', 'history-context-speaker', label + '・' + speaker(message)));
+      item.appendChild(el('p', 'history-context-text', message.text || ''));
+      return item;
+    };
+    const makeRequestId = () => root.crypto && typeof root.crypto.randomUUID === 'function'
+      ? root.crypto.randomUUID()
+      : Date.now() + '-' + Math.random().toString(36).slice(2);
+
+    openDialog('對話紀錄', (body) => {
+      dialogNode = openedDialog;
+      const list = () => {
+        currentSelection = null;
+        body.replaceChildren();
+        const available = messages.filter((message) =>
+          Number.isSafeInteger(message.id)
+          && ['user', 'player', 'assistant', 'character'].indexOf(message.role) !== -1);
+        if (!available.length) {
+          body.appendChild(el('p', 'empty-text', '還沒有可以選的訊息'));
+        }
+        available.forEach((message) => {
+          const button = el('button', 'history-item');
           button.type = 'button';
-          button.addEventListener('click', () => confirmRewind(message));
+          button.dataset.id = String(message.id);
+          button.appendChild(el('span', 'history-speaker', speaker(message)));
+          button.appendChild(el('span', 'history-text', message.text || ''));
+          button.addEventListener('click', () => confirmSelection(message));
           body.appendChild(button);
         });
         dialogActions(body, [['關閉', 'secondary-button', () => closeDialog(true)]]);
+        focusDialogIfNeeded();
       };
-      const confirmRewind = (message) => {
-        body.replaceChildren();
-        body.appendChild(el('p', 'saved-text', message.text));
-        body.appendChild(el('p', '', '這則之後的對話會移除，無法復原。'));
-        dialogActions(body, [
-          ['取消', 'secondary-button', () => {
-            list();
-            focusDialog();
-          }],
-          ['確認回溯', 'primary-button', () => {
-            const index = thread.messages.indexOf(message);
-            if (thread.pending || index === -1) {
-              return;
+
+      const rewind = (message) => {
+        if (!thread) {
+          return;
+        }
+        const index = thread.messages.indexOf(message);
+        if (thread.pending || index === -1) {
+          return;
+        }
+        const previous = thread.messages.slice(0, index).reverse()
+          .find((item) => Number.isSafeInteger(item.id));
+        const rewindId = previous ? previous.id : (live ? undefined : 0);
+        const previousDraft = state.chatDrafts[key];
+        const apply = () => {
+          thread.messages.splice(index);
+          state.chatDrafts[key] = message.text;
+          state.repairOpen[key] = false;
+          thread.lastCost = '';
+          ['memory', 'diary', 'affinity'].forEach((kind) => {
+            if (state[kind + 'Data']) delete state[kind + 'Data'][key];
+            if (state[kind + 'Promises']) delete state[kind + 'Promises'][key];
+          });
+          state.diaryRead[key] = false;
+        };
+        state.chatDrafts[key] = message.text;
+        thread.pending = true;
+        closeDialog(true);
+        render();
+        Promise.resolve().then(() => root.api.rewind(key, rewindId)).then(() => {
+          apply();
+          settleThread(key, thread);
+        }, (error) => {
+          if (previousDraft === undefined) {
+            delete state.chatDrafts[key];
+          } else {
+            state.chatDrafts[key] = previousDraft;
+          }
+          showToast(error.message || '回溯失敗，資料未變更。');
+          settleThread(key, thread);
+        });
+      };
+
+      const confirmSelection = (message) => {
+        const index = messages.indexOf(message);
+        const player = message.role === 'user' || message.role === 'player';
+        let pointIndex = index;
+        if (player) {
+          pointIndex = -1;
+          for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+            if (Number.isSafeInteger(messages[cursor].id)) {
+              pointIndex = cursor;
+              break;
             }
-            const apply = () => {
-              thread.messages.splice(index);
-              state.chatDrafts[key] = message.text;
-              state.repairOpen[key] = false;
-              thread.lastCost = '';
+          }
+        }
+        const point = pointIndex >= 0 && Number.isSafeInteger(messages[pointIndex].id)
+          ? messages[pointIndex] : null;
+        const context = {
+          message: message,
+          index: index,
+          player: player,
+          point: point,
+          afterCount: point ? messages.slice(pointIndex + 1).filter((item) => Number.isSafeInteger(item.id)).length : 0,
+          requestId: makeRequestId(),
+          name: '',
+          nameInitialized: false,
+          userNamed: false,
+          parent: null,
+          preview: point ? 'loading' : 'none',
+          restore: '',
+          previewError: '',
+          createError: '',
+          branchCreated: false,
+          busy: false
+        };
+        currentSelection = context;
+
+        const isCurrent = () => openedDialog === dialogNode && currentSelection === context;
+        let slots = null;
+        let input = null;
+        const draw = () => {
+          if (!isCurrent()) {
+            return;
+          }
+          if (!slots) {
+            body.replaceChildren();
+            slots = {
+              context: el('div', 'history-confirm-stack'),
+              summary: el('div', 'history-confirm-stack'),
+              preview: el('div', 'history-confirm-stack'),
+              error: el('div', 'history-confirm-stack'),
+              actions: el('div', 'history-confirm-stack')
             };
-            if (!live) {
-              apply();
-              closeDialog(true);
-              render();
+            const field = el('div', 'field history-name-field');
+            const label = el('label', 'field-label', '新時間線名稱');
+            label.htmlFor = 'timeline-name';
+            input = el('input', 'text-input');
+            input.type = 'text';
+            input.id = 'timeline-name';
+            input.name = 'timeline-name';
+            input.maxLength = 20;
+            input.addEventListener('input', () => {
+              context.name = input.value;
+              context.nameInitialized = true;
+              context.userNamed = true;
+            });
+            input.addEventListener('compositionstart', () => {
+              context.userNamed = true;
+            });
+            input.addEventListener('compositionend', () => {
+              context.name = input.value;
+              context.nameInitialized = true;
+            });
+            field.appendChild(label);
+            field.appendChild(input);
+            body.appendChild(slots.context);
+            body.appendChild(slots.summary);
+            body.appendChild(slots.preview);
+            body.appendChild(field);
+            body.appendChild(slots.error);
+            body.appendChild(slots.actions);
+          }
+
+          slots.context.replaceChildren();
+          if (index > 0) {
+            slots.context.appendChild(historyItem(messages[index - 1], '前一則'));
+          }
+          slots.context.appendChild(historyItem(message, '選中的訊息'));
+          if (index + 1 < messages.length) {
+            slots.context.appendChild(historyItem(messages[index + 1], '後一則'));
+          }
+
+          slots.summary.replaceChildren();
+          if (player) {
+            slots.summary.appendChild(el('p', 'history-summary', '新時間線會停在這句之前，這句會放進輸入框，可以直接送出或修改。'));
+            if (point) {
+              slots.summary.appendChild(el('p', 'history-summary', '後面 ' + context.afterCount + ' 則不會帶過去。'));
+            } else {
+              slots.summary.appendChild(el('p', 'history-summary', '這是第一句，前面沒有可以保留的紀錄。'));
+            }
+            slots.summary.appendChild(el('p', 'form-note', '這則之後的對話會移除，無法復原。'));
+          } else if (context.afterCount) {
+            slots.summary.appendChild(el('p', 'history-summary', '新時間線會保留到這一則，後面 ' + context.afterCount + ' 則不會帶過去。'));
+          } else {
+            slots.summary.appendChild(el('p', 'history-summary', '新時間線會保留到這一則。'));
+          }
+          slots.summary.appendChild(el('p', 'form-note', '原本的時間線不會改變。'));
+
+          slots.preview.replaceChildren();
+          if (context.preview === 'loading') {
+            slots.preview.appendChild(el('p', 'form-note', '正在讀取還原程度……'));
+          } else if (context.preview === 'error') {
+            slots.preview.appendChild(el('p', 'history-error', '還原預覽讀取失敗：' + context.previewError));
+          } else if (context.preview === 'ready') {
+            slots.preview.appendChild(el('p', 'history-restore-label', '還原程度'));
+            const restore = el('div', 'history-restore');
+            restore.dataset.restore = context.restore;
+            restore.appendChild(el('p', '', context.restore === 'full' ? '完整還原' : '約略還原'));
+            if (context.restore === 'approximate') {
+              restore.appendChild(el('p', 'form-note', '這是舊紀錄。對話會完整保留，好感和部分記憶只能大致還原。'));
+            }
+            slots.preview.appendChild(restore);
+          }
+
+          input.disabled = context.busy;
+          const shownName = context.nameInitialized ? context.name : '分支 1';
+          if (!context.userNamed && input.value !== shownName) {
+            input.value = shownName;
+          }
+
+          slots.error.replaceChildren();
+          if (context.createError) {
+            const error = el('p', 'history-error', context.createError);
+            error.setAttribute('role', 'alert');
+            slots.error.appendChild(error);
+          }
+
+          const actions = el('div', 'dialog-actions');
+          const cancel = el('button', 'secondary-button', '取消');
+          cancel.type = 'button';
+          cancel.disabled = context.busy;
+          cancel.addEventListener('click', () => list());
+          actions.appendChild(cancel);
+          if (point && !context.branchCreated) {
+            const create = el('button', 'primary-button', context.busy ? '正在分出時間線' : '開新時間線');
+            create.type = 'button';
+            create.disabled = context.busy || context.preview !== 'ready';
+            create.addEventListener('click', () => {
+              if (context.busy || context.preview !== 'ready' || context.parent === null || context.parent === undefined) {
+                return;
+              }
+              context.busy = true;
+              context.createError = '';
+              draw();
+              Promise.resolve().then(() => root.api.createBranch(key, point.id, {
+                name: context.name.trim(),
+                parent: context.parent,
+                requestId: context.requestId
+              })).then((line) => {
+                if (!line || line.id === undefined || line.id === null) {
+                  throw new Error('新時間線沒有可用的識別碼');
+                }
+                return Promise.resolve().then(() => root.api.useTimeline(key, line.id)).then(
+                  (switched) => ({ line: line, switched: switched === true }),
+                  () => ({ line: line, switched: false })
+                );
+              }).then((result) => {
+                if (!result.switched) {
+                  context.busy = false;
+                  context.branchCreated = true;
+                  context.createError = '新時間線已建立，但切換失敗，仍在原本的時間線。';
+                  if (isCurrent()) {
+                    draw();
+                  }
+                  return;
+                }
+                const previousDraft = state.chatDrafts[key];
+                clearCharacterScreenState(key);
+                if (player) {
+                  state.chatDrafts[key] = message.text;
+                } else if (previousDraft !== undefined) {
+                  state.chatDrafts[key] = previousDraft;
+                }
+                state.timelineFocus = key;
+                if (openedDialog === dialogNode) {
+                  closeDialog(false);
+                }
+                render();
+              }, (error) => {
+                context.busy = false;
+                context.createError = '沒有建立成功，原本的對話沒有變動。' + (errorMessage(error) ? ' ' + errorMessage(error) : '');
+                if (isCurrent()) {
+                  draw();
+                }
+              });
+            });
+            actions.appendChild(create);
+          }
+          if (player) {
+            const rewindButton = el('button', 'secondary-button', '在這條線倒回');
+            rewindButton.type = 'button';
+            rewindButton.disabled = context.busy || !thread || thread.pending;
+            rewindButton.addEventListener('click', () => rewind(message));
+            actions.appendChild(rewindButton);
+          }
+          slots.actions.replaceChildren(actions);
+          focusDialogIfNeeded();
+        };
+
+        draw();
+        timelinePromise.then((result) => {
+          if (currentSelection !== context) {
+            return;
+          }
+          if (!result.info) {
+            context.preview = 'error';
+            context.previewError = result.error;
+            draw();
+            return;
+          }
+          context.parent = result.info.parent;
+          if (!context.nameInitialized) {
+            context.name = '分支 ' + (result.info.count + 1);
+            context.nameInitialized = true;
+          }
+          if (!point) {
+            context.preview = 'none';
+            draw();
+            return;
+          }
+          draw();
+          Promise.resolve().then(() => root.api.branchPreview(key, point.id, context.parent)).then((preview) => {
+            if (currentSelection !== context) {
               return;
             }
-            // 後端刪除指定訊息「之後」的內容，所以傳前一則的編號。
-            const previous = thread.messages.slice(0, index).filter((item) => item.id !== undefined).pop();
-            thread.pending = true;
-            closeDialog(true);
-            render();
-            root.api.rewind(key, previous.id).then(() => {
-              apply();
-              settleThread(key, thread);
-            }, (error) => {
-              showToast(error.message);
-              settleThread(key, thread);
-            });
-          }]
-        ]);
-        focusDialog();
+            if (!preview || (preview.restore !== 'full' && preview.restore !== 'approximate')) {
+              context.preview = 'error';
+              context.previewError = '無法辨識還原程度';
+            } else {
+              context.preview = 'ready';
+              context.restore = preview.restore;
+            }
+            draw();
+          }, (error) => {
+            if (currentSelection !== context) {
+              return;
+            }
+            context.preview = 'error';
+            context.previewError = errorMessage(error);
+            draw();
+          });
+        });
       };
+
       list();
+      if (selectedMessage && messages.indexOf(selectedMessage) !== -1) {
+        confirmSelection(selectedMessage);
+      }
     });
+    dialogNode = openedDialog;
   }
 
   function moreButton(key) {
@@ -1279,9 +1841,9 @@
     return menuButton('quick-key more-button', '更多', find, () => {
       const groups = [
         {
-          label: '對話與個人設定',
+          label: '對話與偏好',
           items: [
-            { text: '回溯', icon: 'clock', disabled: () => state.chatThreads[key].pending, run: () => openRewind(key) },
+            { text: '對話紀錄', icon: 'clock', disabled: () => state.chatThreads[key].pending, run: () => openRewind(key) },
             { text: '回覆設定', icon: 'gear', run: () => openReplySettings(key) },
             { text: '我的身份', icon: 'user', run: () => openPersona(key) },
             { text: '收藏夾', icon: 'bookmark', run: () => openSavedReplies(key) }
@@ -1298,7 +1860,7 @@
       ];
       if (typeof root.api.feedback === 'function') {
         groups.push({
-          label: '回饋',
+          label: '需要幫忙',
           items: [{ text: '意見回報', icon: 'comment', run: () => openFeedback(key) }]
         });
       }
@@ -1315,6 +1877,111 @@
       closeMenu(false);
     }
   });
+
+  function cancelMessageHold() {
+    if (messageHold) {
+      clearTimeout(messageHold.timer);
+      messageHold = null;
+    }
+  }
+
+  doc.addEventListener('pointerdown', (event) => {
+    if (event.pointerType !== 'touch') {
+      return;
+    }
+    if (messageHold) {
+      cancelMessageHold();
+      return;
+    }
+    if (!event.isPrimary) {
+      return;
+    }
+    const target = event.target;
+    const bubble = target && target.closest ? target.closest('.message[data-message-id]') : null;
+    if (!bubble || (target.closest && target.closest('button, a'))) {
+      return;
+    }
+    const route = routeInfo();
+    const thread = route.name === 'chat' && state.chatThreads[route.key];
+    if (!thread || thread.pending) {
+      return;
+    }
+    const message = thread.messages.find((item) =>
+      String(item.id) === bubble.dataset.messageId
+      && ['user', 'player', 'assistant', 'character'].indexOf(item.role) !== -1);
+    if (!message) {
+      return;
+    }
+    const hold = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      bubble: bubble,
+      key: route.key,
+      thread: thread,
+      message: message,
+      fired: false,
+      timer: null
+    };
+    hold.timer = setTimeout(() => {
+      if (messageHold !== hold || !bubble.isConnected
+          || routeInfo().name !== 'chat' || routeInfo().key !== hold.key
+          || state.chatThreads[hold.key] !== thread || thread.pending) {
+        cancelMessageHold();
+        return;
+      }
+      hold.fired = true;
+      openRewind(hold.key, hold.message);
+    }, 500);
+    messageHold = hold;
+  }, true);
+
+  doc.addEventListener('pointermove', (event) => {
+    if (!messageHold) {
+      return;
+    }
+    if (event.pointerType === 'touch' && event.pointerId !== messageHold.pointerId) {
+      cancelMessageHold();
+      return;
+    }
+    if (event.pointerId === messageHold.pointerId
+        && Math.hypot(event.clientX - messageHold.x, event.clientY - messageHold.y) > 10) {
+      cancelMessageHold();
+    }
+  }, true);
+
+  doc.addEventListener('pointerup', (event) => {
+    if (!messageHold || event.pointerId !== messageHold.pointerId) {
+      return;
+    }
+    const fired = messageHold.fired;
+    cancelMessageHold();
+    if (fired) {
+      suppressLongPressClick = true;
+      clearTimeout(suppressLongPressTimer);
+      suppressLongPressTimer = setTimeout(() => {
+        suppressLongPressClick = false;
+      }, 1000);
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+
+  doc.addEventListener('pointercancel', (event) => {
+    if (messageHold && event.pointerId === messageHold.pointerId) {
+      cancelMessageHold();
+    }
+  }, true);
+
+  doc.addEventListener('click', (event) => {
+    if (!suppressLongPressClick) {
+      return;
+    }
+    suppressLongPressClick = false;
+    clearTimeout(suppressLongPressTimer);
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
 
   doc.addEventListener('keydown', (event) => {
     if (event.isComposing) {
@@ -1477,38 +2144,71 @@
       return Promise.resolve(state.chatThreads[key]);
     }
     if (!state.chatThreadPromises[key]) {
-      state.chatThreadPromises[key] = root.api.history(key).then((messages) => {
+      const modeRequest = live && typeof root.api.replyMode === 'function'
+        ? root.api.replyMode(key).then((data) => data, () => null)
+        : Promise.resolve(null);
+      const request = Promise.all([root.api.history(key), modeRequest]).then(([messages, modeData]) => {
+        if (state.chatThreadPromises[key] !== request) {
+          return state.chatThreads[key] || null;
+        }
         state.chatThreads[key] = {
           messages: messages.map((message) => ({
             id: message.id,
-          role: message.role === 'player' ? 'user' : message.role,
-          text: message.text,
-          kind: message.kind || 'normal',
-          versions: message.versions,
-          ver: message.ver,
-          at: message.at,
-          date: message.date
-        })),
-        pending: false,
-        error: ''
+            role: message.role === 'player' ? 'user' : message.role,
+            text: message.text,
+            kind: message.kind || 'normal',
+            versions: message.versions,
+            ver: message.ver,
+            at: message.at,
+            date: message.date
+          })),
+          pending: false,
+          error: ''
         };
         const thread = state.chatThreads[key];
-        if (live && typeof root.api.replyMode === 'function') {
-          root.api.replyMode(key).then(data => {
-            if (data.available) {
-              thread.mode = data.mode;
-              if (routeInfo().name === 'chat' && routeInfo().key === key) render();
-            }
-          }, () => {});
+        if (modeData && modeData.available) {
+          thread.mode = modeData.mode;
         }
         refreshAnnotations(key, false);
         return thread;
       }, (error) => {
-        delete state.chatThreadPromises[key];
+        if (state.chatThreadPromises[key] === request) {
+          delete state.chatThreadPromises[key];
+        }
         throw error;
       });
+      state.chatThreadPromises[key] = request;
     }
     return state.chatThreadPromises[key];
+  }
+
+  function ensureTimelines(key, refresh) {
+    if (refresh) {
+      delete state.timelines[key];
+      delete state.timelinePromises[key];
+      delete state.timelineErrors[key];
+    }
+    if (state.timelines[key]) {
+      return Promise.resolve(state.timelines[key]);
+    }
+    if (!state.timelinePromises[key]) {
+      const request = Promise.resolve().then(() => root.api.timelines(key)).then((lines) => {
+        if (state.timelinePromises[key] === request) {
+          state.timelines[key] = lines;
+          delete state.timelinePromises[key];
+          delete state.timelineErrors[key];
+        }
+        return lines;
+      }, (error) => {
+        if (state.timelinePromises[key] === request) {
+          delete state.timelinePromises[key];
+          state.timelineErrors[key] = true;
+        }
+        throw error;
+      });
+      state.timelinePromises[key] = request;
+    }
+    return state.timelinePromises[key];
   }
 
   function ensureKeyedData(kind, key) {
@@ -1539,6 +2239,20 @@
     state.affinityPromises = {};
     state.wallet = null;
     refreshSideBalance();
+  }
+
+  function clearCharacterScreenState(key) {
+    [
+      'chatThreads', 'chatThreadPromises', 'chatDrafts', 'chatSuggestionOpen',
+      'timelines', 'timelinePromises', 'timelineErrors', 'suggestions', 'suggestionPromises', 'repairOpen', 'affinityData',
+      'affinityPromises', 'diaryData', 'diaryPromises', 'memoryData',
+      'memoryPromises', 'diaryRead'
+    ].forEach((name) => {
+      delete state[name][key];
+    });
+    state.chatStick = false;
+    state.chatJump = false;
+    state.chatHold = false;
   }
 
   function routeInfo() {
@@ -1577,7 +2291,7 @@
       return { name: 'wallet' };
     }
     if (parts[0] === 'settings') {
-      return { name: 'settings' };
+      return { name: 'settings', section: parts[1] || '' };
     }
     if (parts[0] === 'character' && parts[1]) {
       return { name: 'character', key: parts[1] };
@@ -1633,6 +2347,8 @@
       }
       if (route.name === 'chat') {
         tasks.push(ensureThread(route.key));
+        // 時間線清單失敗只藏起線名，不可擋住聊天。
+        tasks.push(ensureTimelines(route.key).catch(() => null));
         // 日記提示卡載入失敗不可擋住聊天。
         tasks.push(ensureKeyedData('diary', route.key).catch(() => null));
         if (live) {
@@ -1733,7 +2449,7 @@
   function render() {
     const token = ++state.renderToken;
     const route = routeInfo();
-    const routeId = route.name + '/' + (route.key || '');
+    const routeId = route.name + '/' + (route.key || route.section || '');
     if (state.shownRoute && state.shownRoute !== routeId) {
       stopSpeaking();
     }
@@ -1791,6 +2507,13 @@
         focusPage();
       }
       state.refocus = false;
+      if (state.timelineFocus === route.key) {
+        const target = app.querySelector('.timeline-button') || app.querySelector('.more-button');
+        if (target) {
+          target.focus({ preventScroll: true });
+        }
+        state.timelineFocus = null;
+      }
     }, (error) => {
       if (token !== state.renderToken) {
         return;
@@ -1821,7 +2544,7 @@
     } else if (route.name === 'rewards') {
       renderRewards();
     } else if (route.name === 'settings') {
-      renderSettings();
+      renderSettings(route.section);
     } else if (route.name === 'chats') {
       renderChats();
     } else if (route.name === 'chat') {
@@ -2611,9 +3334,11 @@
     });
     imageLabel.appendChild(preview);
     const imageNote = el('span', 'form-note image-note', draft.imageName ? '上次暫存：' + draft.imageName : '尚未選擇圖片');
+    let keptImageName = typeof draft.imageName === 'string' ? draft.imageName : '';
     imageLabel.appendChild(imageNote);
     imageInput.addEventListener('change', () => {
       const file = imageInput.files && imageInput.files[0];
+      keptImageName = file ? file.name : '';
       imageNote.textContent = file ? file.name : '尚未選擇圖片';
       if (preview.src) {
         root.URL.revokeObjectURL(preview.src);
@@ -2858,7 +3583,7 @@
 
     function collectForm() {
       const data = {
-        imageName: imageInput.files && imageInput.files[0] ? imageInput.files[0].name : (imageNote.textContent.indexOf('上次暫存：') === 0 ? imageNote.textContent.replace('上次暫存：', '') : ''),
+        imageName: imageInput.files && imageInput.files[0] ? imageInput.files[0].name : keptImageName,
         age: age.value,
         gender: gender.value,
         visibility: visibility.value
@@ -3147,12 +3872,12 @@
       thread.greetStarted = true;
       Promise.resolve().then(() => root.api.greet(key)).then((greeting) => {
         if (greeting && typeof greeting.text === 'string' && greeting.text.trim()) {
-          thread.messages.push({
+          thread.messages.push(Object.assign({
             role: 'assistant',
             text: greeting.text,
             kind: 'greet',
             at: greeting.at
-          });
+          }, Number.isSafeInteger(greeting.id) ? { id: greeting.id } : {}));
           render();
         }
       }, () => {});
@@ -3177,11 +3902,32 @@
     back.appendChild(icon('back'));
     header.appendChild(back);
     const title = el('div', 'chat-title');
-    title.appendChild(el('span', 'chat-name', character.name));
+    const nameRow = el('div', 'chat-name-row');
+    nameRow.appendChild(el('span', 'chat-name', character.name));
     const affinity = live ? state.affinityData[key] : localMemory ? root.api.love(key) : { level: 1, title: '陌生' };
     if (affinity) {
-      title.appendChild(el('span', 'level-pill', 'Lv.' + affinity.level + ' ' + affinity.title));
+      nameRow.appendChild(el('span', 'level-pill', 'Lv.' + affinity.level + ' ' + affinity.title));
     }
+    title.appendChild(nameRow);
+    const timelines = state.timelines[key];
+    const lineButton = el('button', 'timeline-button');
+    lineButton.type = 'button';
+    lineButton.setAttribute('aria-haspopup', 'dialog');
+    if (state.timelineErrors[key]) {
+      lineButton.textContent = '時間線讀取失敗，點此重試';
+      lineButton.dataset.state = 'error';
+      lineButton.addEventListener('click', () => retryTimelineLoad(key));
+    } else if (Array.isArray(timelines) && timelines.length) {
+      const active = timelines.find((line) => line.active) || timelines[0];
+      lineButton.textContent = '時間線：' + (active.name || '最初');
+      lineButton.dataset.state = 'ready';
+      lineButton.addEventListener('click', () => openTimelines(key));
+    } else {
+      lineButton.textContent = '正在讀取時間線……';
+      lineButton.dataset.state = 'loading';
+      lineButton.setAttribute('aria-disabled', 'true');
+    }
+    title.appendChild(lineButton);
     header.appendChild(title);
     const diaryLink = el('a', 'memory-link', ta(key) + '的日記');
     diaryLink.href = '#/diary/' + key;
@@ -3574,6 +4320,9 @@
     }
     const roleClass = message.role === 'user' ? 'message--user' : message.role === 'system' ? 'message--system' : 'message--assistant';
     const bubble = el('article', 'message ' + roleClass);
+    if (message.id !== undefined && message.id !== null) {
+      bubble.dataset.messageId = String(message.id);
+    }
     if (message.kind === 'error') bubble.classList.add('message--error');
     if (message.role === 'assistant') {
       if (message.kind === 'greet') {
@@ -3789,6 +4538,9 @@
     removePending(thread);
     thread.rewording = null;
     thread.pending = false;
+    if (state.chatThreads[key] !== thread) {
+      return;
+    }
     refreshAnnotations(key, true);
     if (live) {
       forgetCached();
@@ -3837,8 +4589,10 @@
         return;
       }
       const reply = { role: 'assistant', id: response.id, text: response.text, kind: response.kind === 'recorded' ? 'recorded' : 'normal' };
-      if (live) {
+      if (live || Number.isSafeInteger(response.player_id)) {
         own.id = response.player_id;
+      }
+      if (live) {
         reply.id = response.id;
         reply.costLabel = costLabel(response);
         thread.lastCost = reply.costLabel;
@@ -4620,6 +5374,32 @@
     });
   }
 
+  const SCORECARD_MODEL_CODES = ['r', 'fp', 'cp', 'a', 'ch', 'cs5.6', 'd', '防禦龍'];
+
+  function scorecardModelLabel(value) {
+    if (SCORECARD_MODEL_CODES.includes(value)) {
+      return value;
+    }
+    return value === 'haiku' ? 'ch' : '未標示';
+  }
+
+  function scorecardArchiveStatus(report) {
+    const statuses = ['封存卷尚未考', '封存卷已考'];
+    if (statuses.includes(report.archive_status)) {
+      return report.archive_status;
+    }
+    const legacyVersion = typeof report.version === 'string' ? report.version : '';
+    return statuses.find((status) => legacyVersion.includes(status)) || '封存狀態未標示';
+  }
+
+  function scorecardSummary(report) {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(report.date || '') ? report.date : '日期未標示';
+    const total = report.groups.reduce((largest, group) =>
+      Math.max(largest, Number.isSafeInteger(group.total) && group.total > 0 ? group.total : 0), 0);
+    return date + '　記憶考核　' + (total ? total + ' 題' : '題數未標示') +
+      '　' + scorecardArchiveStatus(report);
+  }
+
   function renderChangelog() {
     const page = el('section', 'me-page');
     page.dataset.page = 'changelog';
@@ -4664,9 +5444,10 @@
         note(report.reason);
       }
     } else if (report.status === 'published' && Array.isArray(report.groups)) {
-      note(report.date + '　版本 ' + report.version);
+      note(scorecardSummary(report));
       report.groups.forEach((group) => {
-        const node = card(group.method + '・' + group.chat_model);
+        const method = ['A', 'B', 'C'].includes(group.method) ? group.method : '未標示';
+        const node = card(method + '・' + scorecardModelLabel(group.chat_model));
         node.appendChild(el('p', '', '判定：' + group.verdict));
         const list = el('ul');
         (group.items || []).forEach((item) => {
@@ -4685,243 +5466,371 @@
     app.appendChild(page);
   }
 
-  function renderSettings() {
-    const page = el('section', 'me-page');
+  function renderSettings(section) {
+    const sections = [
+      { key: 'profile', title: '稱呼與語言', summary: '稱呼、玩家性別與中文顯示', icon: 'user' },
+      { key: 'display', title: '畫面與閱讀', summary: '文字大小、深色模式、動態效果與朗讀', icon: 'image' },
+      { key: 'chat', title: '聊天體驗', summary: '預設模型與角色先開口', icon: 'comment' },
+      { key: 'data', title: '資料與裝置', summary: '匯出、轉移與清除這台裝置的資料', icon: 'database' }
+    ];
+    const current = sections.find((item) => item.key === section) || null;
+    const page = el('section', 'me-page settings-page');
     page.dataset.page = 'settings';
-    page.appendChild(lightHeader('設定', '#/me'));
-    const panel = el('div', 'memory-panel');
-    if (typeof root.api.callName === 'function') {
-      const savedCallName = root.api.callName();
-      const currentName = savedCallName && typeof savedCallName.name === 'string' ? savedCallName.name : '';
-      const pronoun = root.api.forPlayer('妳');
-      if (state.settingsNameEditing) {
-        const nameRow = el('form', 'memory-card name-row name-row--edit');
-        const title = el('h3');
-        const label = el('label', '', '稱呼');
-        label.htmlFor = 'settings-call-name';
-        title.appendChild(label);
-        nameRow.appendChild(title);
+    page.appendChild(lightHeader(current ? current.title : '設定', current ? '#/settings' : '#/me'));
 
-        const askRow = el('div', 'name-ask-row');
-        const nameInput = el('input', 'text-input');
-        nameInput.type = 'text';
-        nameInput.id = 'settings-call-name';
-        nameInput.maxLength = 8;
-        nameInput.value = state.settingsNameDraft;
-        askRow.appendChild(nameInput);
+    const shell = el('div', 'settings-shell');
+    if (current) {
+      const nav = el('nav', 'settings-nav');
+      nav.setAttribute('aria-label', '設定分區');
+      sections.forEach((item) => {
+        const link = el('a', 'settings-nav-link', item.title);
+        link.href = '#/settings/' + item.key;
+        if (item.key === current.key) {
+          link.setAttribute('aria-current', 'page');
+        }
+        nav.appendChild(link);
+      });
+      shell.appendChild(nav);
+    }
 
-        const youSwitch = el('div', 'you-switch');
-        youSwitch.setAttribute('role', 'group');
-        youSwitch.setAttribute('aria-label', '選擇稱呼');
-        [['女性', '妳'], ['男性', '你']].forEach(([value, text]) => {
-          const choice = el('button', '', text);
-          choice.type = 'button';
-          choice.setAttribute('aria-pressed', String(root.api.playerGender() === value));
-          choice.addEventListener('click', () => {
-            state.settingsNameDraft = nameInput.value;
-            Promise.resolve(root.api.savePlayerGender(value)).then(render, (error) => {
-              showToast(error.message);
+    const content = el('div', 'settings-content');
+    shell.appendChild(content);
+
+    if (!current) {
+      content.appendChild(el('p', 'settings-intro', '稱呼、畫面、聊天和資料各有自己的位置。個人偏好會套用在所有角色；角色專屬設定留在聊天中的「更多」。'));
+      const list = el('nav', 'settings-sections');
+      list.setAttribute('aria-label', '設定分區');
+      sections.forEach((item) => {
+        const link = el('a', 'settings-section-link');
+        link.href = '#/settings/' + item.key;
+        const mark = el('span', 'settings-section-icon');
+        mark.appendChild(icon(item.icon));
+        const copy = el('span', 'settings-section-copy');
+        copy.appendChild(el('span', 'settings-section-name', item.title));
+        copy.appendChild(el('span', 'settings-section-summary', item.summary));
+        link.appendChild(mark);
+        link.appendChild(copy);
+        link.appendChild(icon('next'));
+        list.appendChild(link);
+      });
+      content.appendChild(list);
+    } else {
+      const panel = el('div', 'memory-panel settings-panel');
+
+      if (current.key === 'profile') {
+        if (typeof root.api.callName === 'function') {
+          const savedCallName = root.api.callName();
+          const currentName = savedCallName && typeof savedCallName.name === 'string' ? savedCallName.name : '';
+          const pronoun = root.api.forPlayer('妳');
+          if (state.settingsNameEditing) {
+            const nameRow = el('form', 'memory-card name-row name-row--edit');
+            const title = el('h3');
+            const label = el('label', '', '稱呼');
+            label.htmlFor = 'settings-call-name';
+            title.appendChild(label);
+            nameRow.appendChild(title);
+
+            const askRow = el('div', 'name-ask-row');
+            const nameInput = el('input', 'text-input');
+            nameInput.type = 'text';
+            nameInput.id = 'settings-call-name';
+            nameInput.maxLength = 8;
+            nameInput.value = state.settingsNameDraft;
+            askRow.appendChild(nameInput);
+
+            const youSwitch = el('div', 'you-switch');
+            youSwitch.setAttribute('role', 'group');
+            youSwitch.setAttribute('aria-label', '選擇稱呼');
+            [['女性', '妳'], ['男性', '你']].forEach(([value, text]) => {
+              const choice = el('button', '', text);
+              choice.type = 'button';
+              choice.setAttribute('aria-pressed', String(root.api.playerGender() === value));
+              choice.addEventListener('click', () => {
+                state.settingsNameDraft = nameInput.value;
+                Promise.resolve(root.api.savePlayerGender(value)).then(render, (error) => {
+                  showToast(error.message);
+                });
+              });
+              youSwitch.appendChild(choice);
             });
-          });
-          youSwitch.appendChild(choice);
-        });
-        askRow.appendChild(youSwitch);
-        nameRow.appendChild(askRow);
+            askRow.appendChild(youSwitch);
+            nameRow.appendChild(askRow);
 
-        const actions = el('div', 'memory-actions');
-        const cancel = el('button', 'secondary-button', '取消');
-        cancel.type = 'button';
-        cancel.addEventListener('click', () => {
-          state.settingsNameEditing = false;
-          state.settingsNameDraft = '';
-          render();
-        });
-        actions.appendChild(cancel);
-        const save = el('button', 'small-action', '儲存');
-        save.type = 'submit';
-        actions.appendChild(save);
-        nameRow.appendChild(actions);
+            const actions = el('div', 'memory-actions');
+            const cancel = el('button', 'secondary-button', '取消');
+            cancel.type = 'button';
+            cancel.addEventListener('click', () => {
+              state.settingsNameEditing = false;
+              state.settingsNameDraft = '';
+              render();
+            });
+            actions.appendChild(cancel);
+            const save = el('button', 'small-action', '儲存');
+            save.type = 'submit';
+            actions.appendChild(save);
+            nameRow.appendChild(actions);
 
-        nameInput.addEventListener('input', () => {
-          state.settingsNameDraft = nameInput.value;
-          nameInput.removeAttribute('aria-invalid');
-          const note = nameRow.querySelector('.form-note');
-          if (note) {
-            note.remove();
+            nameInput.addEventListener('input', () => {
+              state.settingsNameDraft = nameInput.value;
+              nameInput.removeAttribute('aria-invalid');
+              const note = nameRow.querySelector('.form-note');
+              if (note) {
+                note.remove();
+              }
+            });
+            nameRow.addEventListener('submit', (event) => {
+              event.preventDefault();
+              if (!root.api.setCallName(nameInput.value)) {
+                nameInput.setAttribute('aria-invalid', 'true');
+                if (!nameRow.querySelector('.form-note')) {
+                  nameRow.appendChild(el('p', 'form-note', '最多 8 個字，只能用中文或英文字母'));
+                }
+                return;
+              }
+              state.settingsNameEditing = false;
+              state.settingsNameDraft = '';
+              render();
+            });
+            panel.appendChild(nameRow);
+          } else {
+            const nameRow = el('div', 'memory-card name-row');
+            nameRow.appendChild(el('h3', '', '稱呼'));
+            nameRow.appendChild(el('p', 'name-value', (currentName || '還沒設定') + '・' + pronoun));
+            const change = el('button', 'small-action', '更改');
+            change.type = 'button';
+            change.addEventListener('click', () => {
+              state.settingsNameEditing = true;
+              state.settingsNameDraft = currentName;
+              render();
+            });
+            nameRow.appendChild(change);
+            nameRow.appendChild(el('p', 'form-note', '所有角色都用這個稱呼。升階後的專屬暱稱，在各角色的好感頁改。'));
+            panel.appendChild(nameRow);
           }
-        });
-        nameRow.addEventListener('submit', (event) => {
-          event.preventDefault();
-          if (!root.api.setCallName(nameInput.value)) {
-            nameInput.setAttribute('aria-invalid', 'true');
-            if (!nameRow.querySelector('.form-note')) {
-              nameRow.appendChild(el('p', 'form-note', '最多 8 個字，只能用中文或英文字母'));
+        }
+        panel.appendChild(genderField());
+
+        const langGroup = el('fieldset', 'memory-card settings-group');
+        langGroup.appendChild(el('legend', 'visually-hidden', '中文顯示'));
+        const langTitle = el('h3', '', '中文顯示');
+        langTitle.setAttribute('aria-hidden', 'true');
+        langGroup.appendChild(langTitle);
+        langGroup.appendChild(el('p', 'form-note', '選擇畫面中文；已儲存對話和輸入中的文字不會改。選擇簡體時下載字典；自動轉換偶爾可能出錯。'));
+        const langStatus = el('p', 'form-note lang-status');
+        langStatus.setAttribute('aria-live', 'polite');
+        const retryLang = el('button', 'secondary-button lang-retry', '重試下載');
+        retryLang.type = 'button';
+        retryLang.hidden = true;
+        const langRadios = {};
+        const failLangDownload = () => {
+          settings.lang = 'hant';
+          saveSettings();
+          if (root.uiLang) {
+            root.uiLang.deactivate();
+          }
+          langRadios.hant.checked = true;
+          langStatus.textContent = '下載失敗，仍顯示原文字。請重試。';
+          retryLang.hidden = false;
+        };
+        const chooseLang = (value) => {
+          langRadios[value].checked = true;
+          retryLang.hidden = true;
+          if (value === 'hant') {
+            settings.lang = 'hant';
+            saveSettings();
+            if (root.uiLang) {
+              root.uiLang.deactivate();
             }
+            langStatus.textContent = '';
             return;
           }
-          state.settingsNameEditing = false;
-          state.settingsNameDraft = '';
-          render();
+          if (!root.uiLang) {
+            failLangDownload();
+            return;
+          }
+          langStatus.textContent = '正在下載簡體轉換字典，完成前顯示原文字。';
+          root.uiLang.activate().then((ok) => {
+            if (!ok) {
+              return;
+            }
+            settings.lang = 'hans';
+            saveSettings();
+            langStatus.textContent = '';
+          }, failLangDownload);
+        };
+        retryLang.addEventListener('click', () => chooseLang('hans'));
+        [['hant', '繁體中文（預設）'], ['hans', '简体中文']].forEach((option) => {
+          const label = el('label', 'settings-option');
+          label.setAttribute('data-lang-keep', '');
+          const radio = doc.createElement('input');
+          radio.type = 'radio';
+          radio.name = 'lang';
+          radio.value = option[0];
+          radio.checked = settings.lang === option[0];
+          radio.addEventListener('change', () => chooseLang(option[0]));
+          langRadios[option[0]] = radio;
+          const text = el('span', '', option[1]);
+          text.setAttribute('data-lang-keep', '');
+          label.appendChild(radio);
+          label.appendChild(text);
+          langGroup.appendChild(label);
         });
-        panel.appendChild(nameRow);
-      } else {
-        const nameRow = el('div', 'memory-card name-row');
-        nameRow.appendChild(el('h3', '', '稱呼'));
-        nameRow.appendChild(el('p', 'name-value', (currentName || '還沒設定') + '・' + pronoun));
-        const change = el('button', 'small-action', '更改');
-        change.type = 'button';
-        change.addEventListener('click', () => {
-          state.settingsNameEditing = true;
-          state.settingsNameDraft = currentName;
-          render();
-        });
-        nameRow.appendChild(change);
-        nameRow.appendChild(el('p', 'form-note', '所有角色都用這個稱呼。升階後的專屬暱稱，在各角色的好感頁改。'));
-        panel.appendChild(nameRow);
+        langGroup.appendChild(langStatus);
+        langGroup.appendChild(retryLang);
+        panel.appendChild(langGroup);
       }
-    }
-    panel.appendChild(genderField());
 
-    const defaultModel = defaultModelField();
-    if (defaultModel) {
-      panel.appendChild(defaultModel);
-    }
+      if (current.key === 'display') {
+        const sizes = el('fieldset', 'memory-card settings-group');
+        sizes.appendChild(el('legend', 'visually-hidden', '聊天文字大小'));
+        const sizeTitle = el('h3', '', '聊天文字大小');
+        sizeTitle.setAttribute('aria-hidden', 'true');
+        sizes.appendChild(sizeTitle);
+        [['small', '小'], ['medium', '中'], ['large', '大']].forEach((option) => {
+          const label = el('label', 'settings-option');
+          const radio = doc.createElement('input');
+          radio.type = 'radio';
+          radio.name = 'text-size';
+          radio.value = option[0];
+          radio.checked = settings.textSize === option[0];
+          radio.addEventListener('change', () => {
+            settings.textSize = option[0];
+            saveSettings();
+          });
+          label.appendChild(radio);
+          label.appendChild(doc.createTextNode(option[1]));
+          sizes.appendChild(label);
+        });
+        panel.appendChild(sizes);
 
-    const sizes = el('fieldset', 'memory-card settings-group');
-    sizes.appendChild(el('legend', 'visually-hidden', '聊天文字大小'));
-    const sizeTitle = el('h3', '', '聊天文字大小');
-    sizeTitle.setAttribute('aria-hidden', 'true');
-    sizes.appendChild(sizeTitle);
-    [['small', '小'], ['medium', '中'], ['large', '大']].forEach((option) => {
-      const label = el('label', 'settings-option');
-      const radio = doc.createElement('input');
-      radio.type = 'radio';
-      radio.name = 'text-size';
-      radio.value = option[0];
-      radio.checked = settings.textSize === option[0];
-      radio.addEventListener('change', () => {
-        settings.textSize = option[0];
-        saveSettings();
-      });
-      label.appendChild(radio);
-      label.appendChild(doc.createTextNode(option[1]));
-      sizes.appendChild(label);
-    });
-    panel.appendChild(sizes);
+        const dark = el('label', 'memory-card settings-option');
+        const darkToggle = doc.createElement('input');
+        darkToggle.type = 'checkbox';
+        darkToggle.name = 'dark-mode';
+        darkToggle.setAttribute('role', 'switch');
+        darkToggle.checked = settings.dark;
+        darkToggle.addEventListener('change', () => {
+          settings.dark = darkToggle.checked;
+          saveSettings();
+        });
+        dark.appendChild(darkToggle);
+        dark.appendChild(doc.createTextNode('深色模式'));
+        panel.appendChild(dark);
 
-    const dark = el('label', 'memory-card settings-option');
-    const darkToggle = doc.createElement('input');
-    darkToggle.type = 'checkbox';
-    darkToggle.name = 'dark-mode';
-    darkToggle.setAttribute('role', 'switch');
-    darkToggle.checked = settings.dark;
-    darkToggle.addEventListener('change', () => {
-      settings.dark = darkToggle.checked;
-      saveSettings();
-    });
-    dark.appendChild(darkToggle);
-    dark.appendChild(doc.createTextNode('深色模式'));
-    panel.appendChild(dark);
+        const motion = el('label', 'memory-card settings-option');
+        const toggle = doc.createElement('input');
+        toggle.type = 'checkbox';
+        toggle.name = 'reduce-motion';
+        toggle.setAttribute('role', 'switch');
+        toggle.checked = settings.reduceMotion;
+        toggle.addEventListener('change', () => {
+          settings.reduceMotion = toggle.checked;
+          saveSettings();
+        });
+        motion.appendChild(toggle);
+        motion.appendChild(doc.createTextNode('減少動態效果'));
+        panel.appendChild(motion);
 
-    const motion = el('label', 'memory-card settings-option');
-    const toggle = doc.createElement('input');
-    toggle.type = 'checkbox';
-    toggle.name = 'reduce-motion';
-    toggle.setAttribute('role', 'switch');
-    toggle.checked = settings.reduceMotion;
-    toggle.addEventListener('change', () => {
-      settings.reduceMotion = toggle.checked;
-      saveSettings();
-    });
-    motion.appendChild(toggle);
-    motion.appendChild(doc.createTextNode('減少動態效果'));
-    panel.appendChild(motion);
-
-    if (hasLocalSpeechVoice()) {
-      const speak = el('label', 'memory-card settings-option');
-      const speakToggle = doc.createElement('input');
-      speakToggle.type = 'checkbox';
-      speakToggle.name = 'speak';
-      speakToggle.setAttribute('role', 'switch');
-      speakToggle.checked = settings.speak;
-      speakToggle.addEventListener('change', () => {
-        settings.speak = speakToggle.checked;
-        saveSettings();
-      });
-      speak.appendChild(speakToggle);
-      speak.appendChild(doc.createTextNode('朗讀'));
-      speak.appendChild(el('span', 'settings-help', '用這台裝置內建的聲音念出對白'));
-      panel.appendChild(speak);
-    }
-
-    if (typeof root.api.greet === 'function') {
-      const greet = el('label', 'memory-card settings-option');
-      const greetToggle = doc.createElement('input');
-      greetToggle.type = 'checkbox';
-      greetToggle.name = 'greet';
-      greetToggle.setAttribute('role', 'switch');
-      greetToggle.defaultChecked = settings.greet;
-      greetToggle.checked = settings.greet;
-      greetToggle.addEventListener('change', () => {
-        settings.greet = greetToggle.checked;
-        greetToggle.defaultChecked = settings.greet;
-        saveSettings();
-      });
-      greet.appendChild(greetToggle);
-      greet.appendChild(doc.createTextNode('角色先開口'));
-      greet.appendChild(el('span', 'settings-help', '隔了一陣子再打開聊天時，角色會先說一句。'));
-      panel.appendChild(greet);
-    }
-
-    const drafts = el('div', 'memory-card');
-    const actions = el('div', 'memory-actions');
-    const action = (text, className, run) => {
-      const button = el('button', className, text);
-      button.type = 'button';
-      button.addEventListener('click', () => {
-        run();
-        render();
-      });
-      actions.appendChild(button);
-    };
-    if (state.draftClearAsk) {
-      drafts.appendChild(el('p', '', '確定清除創角草稿？清除後無法復原。'));
-      action('取消', 'small-action', () => {
-        state.draftClearAsk = false;
-      });
-      action('確認清除', 'small-action danger-action', () => {
-        state.draftClearAsk = false;
-        try {
-          root.localStorage.removeItem(draftKey);
-          root.localStorage.removeItem(cardKey);
-          state.draftCleared = true;
-          state.createStep = 0;
-          announce('草稿已清除');
-        } catch (error) {
-          announce('清除失敗');
+        if (hasLocalSpeechVoice()) {
+          const speak = el('label', 'memory-card settings-option');
+          const speakToggle = doc.createElement('input');
+          speakToggle.type = 'checkbox';
+          speakToggle.name = 'speak';
+          speakToggle.setAttribute('role', 'switch');
+          speakToggle.checked = settings.speak;
+          speakToggle.addEventListener('change', () => {
+            settings.speak = speakToggle.checked;
+            saveSettings();
+          });
+          speak.appendChild(speakToggle);
+          speak.appendChild(doc.createTextNode('朗讀'));
+          speak.appendChild(el('span', 'settings-help', '用這台裝置內建的聲音念出對白'));
+          panel.appendChild(speak);
         }
-      });
-    } else {
-      if (state.draftCleared) {
-        drafts.appendChild(el('p', '', '草稿已清除'));
       }
-      action('清除這台裝置的草稿', 'small-action danger-action', () => {
-        state.draftClearAsk = true;
-        state.draftCleared = false;
-      });
-    }
-    drafts.appendChild(actions);
-    panel.appendChild(drafts);
-    if (localMemory) {
-      panel.appendChild(forgetField());
+
+      if (current.key === 'chat') {
+        const defaultModel = defaultModelField();
+        if (defaultModel) {
+          panel.appendChild(defaultModel);
+        }
+
+        if (typeof root.api.greet === 'function') {
+          const greet = el('label', 'memory-card settings-option');
+          const greetToggle = doc.createElement('input');
+          greetToggle.type = 'checkbox';
+          greetToggle.name = 'greet';
+          greetToggle.setAttribute('role', 'switch');
+          greetToggle.defaultChecked = settings.greet;
+          greetToggle.checked = settings.greet;
+          greetToggle.addEventListener('change', () => {
+            settings.greet = greetToggle.checked;
+            greetToggle.defaultChecked = settings.greet;
+            saveSettings();
+          });
+          greet.appendChild(greetToggle);
+          greet.appendChild(doc.createTextNode('角色先開口'));
+          greet.appendChild(el('span', 'settings-help', '隔了一陣子再打開聊天時，角色會先說一句。'));
+          panel.appendChild(greet);
+        }
+      }
+
+      if (current.key === 'data') {
+        const transferRow = el('div', 'memory-card settings-action-row');
+        const transfer = el('button', 'small-action', localMemory ? '匯出／匯入' : '帳號轉移');
+        transfer.type = 'button';
+        transfer.addEventListener('click', openTransfer);
+        transferRow.appendChild(transfer);
+        panel.appendChild(transferRow);
+
+        const drafts = el('div', 'memory-card');
+        const actions = el('div', 'memory-actions');
+        const action = (text, className, run) => {
+          const button = el('button', className, text);
+          button.type = 'button';
+          button.addEventListener('click', () => {
+            run();
+            render();
+          });
+          actions.appendChild(button);
+        };
+        if (state.draftClearAsk) {
+          drafts.appendChild(el('p', '', '確定清除創角草稿？清除後無法復原。'));
+          action('取消', 'small-action', () => {
+            state.draftClearAsk = false;
+          });
+          action('確認清除', 'small-action danger-action', () => {
+            state.draftClearAsk = false;
+            try {
+              root.localStorage.removeItem(draftKey);
+              root.localStorage.removeItem(cardKey);
+              state.draftCleared = true;
+              state.createStep = 0;
+              announce('草稿已清除');
+            } catch (error) {
+              announce('清除失敗');
+            }
+          });
+        } else {
+          if (state.draftCleared) {
+            drafts.appendChild(el('p', '', '草稿已清除'));
+          }
+          action('清除這台裝置的草稿', 'small-action danger-action', () => {
+            state.draftClearAsk = true;
+            state.draftCleared = false;
+          });
+        }
+        drafts.appendChild(actions);
+        panel.appendChild(drafts);
+        if (localMemory) {
+          panel.appendChild(forgetField());
+        }
+      }
+
+      content.appendChild(panel);
     }
 
-    const transfer = el('button', 'small-action', localMemory ? '匯出／匯入' : '帳號轉移');
-    transfer.type = 'button';
-    transfer.addEventListener('click', openTransfer);
-    panel.appendChild(transfer);
-
-    page.appendChild(panel);
+    page.appendChild(shell);
     page.appendChild(bottomNav('me'));
     app.appendChild(page);
   }
@@ -4930,6 +5839,9 @@
     const page = el('section', 'me-page');
     page.dataset.page = 'me';
 
+    const profileSection = el('section', 'me-section me-section-profile');
+    profileSection.dataset.section = 'profile';
+    profileSection.appendChild(el('h2', 'me-section-title', '我的資料'));
     const profile = el('header', 'profile');
     const avatar = el('span', 'profile-avatar');
     const called = typeof root.api.callName === 'function' ? root.api.callName() : null;
@@ -4949,11 +5861,13 @@
       root.location.hash = '#/settings';
     });
     profile.appendChild(gear);
-    page.appendChild(profile);
+    profileSection.appendChild(profile);
+    page.appendChild(profileSection);
 
     // 聊過的人：只列真的聊過的角色；沒聊過就給一個去探索的入口。
     const met = el('section', 'me-met');
-    met.appendChild(el('h2', 'me-met-title', '聊過的人'));
+    met.dataset.section = 'chat';
+    met.appendChild(el('h2', 'me-met-title', '聊天'));
     const metRow = el('div', 'me-met-row');
     met.appendChild(metRow);
     page.appendChild(met);
@@ -4995,16 +5909,30 @@
       }
     });
 
+    const support = el('section', 'me-section me-support');
+    support.dataset.section = 'support';
+    support.appendChild(el('h2', 'me-section-title', '帳務與支援'));
+    const supportLinks = el('nav', 'me-links me-support-links');
+    const supportLink = (href, text, iconName) => {
+      const link = el('a', 'me-link me-support-row');
+      link.href = href;
+      link.appendChild(icon(iconName));
+      link.appendChild(el('span', '', text));
+      supportLinks.appendChild(link);
+    };
     if (!localMemory) {
-      page.appendChild(linkList('錢包', [['#/wallet', '錢包', 'wallet']]));
+      supportLink('#/wallet', '錢包', 'wallet');
     }
     if (localMemory) {
-      const report = el('button', 'small-action', '意見回報');
+      const report = el('button', 'me-link me-support-row', '意見回報');
       report.type = 'button';
+      report.insertBefore(icon('comment'), report.firstChild);
       report.addEventListener('click', () => openFeedback());
-      page.appendChild(report);
+      supportLinks.appendChild(report);
     }
-    page.appendChild(linkList('改版紀錄與已知問題', [['#/changelog', '改版紀錄與已知問題', 'clock']]));
+    supportLink('#/changelog', '改版紀錄與已知問題', 'clock');
+    support.appendChild(supportLinks);
+    page.appendChild(support);
 
     page.appendChild(bottomNav('me'));
     app.appendChild(page);
@@ -5274,6 +6202,7 @@
         },
         {
           text: '從列表移除',
+          note: '只會從聊天室列表隱藏，再次聊天就會回來；不會刪除對話。',
           run: () => {
             toggleInList(hiddenKey, character.key, true);
             showToast('已從列表移除，再次聊天就會回來');
@@ -5357,6 +6286,15 @@
   }
 
   applySettings();
+  if (settings.lang === 'hans' && root.uiLang) {
+    root.uiLang.activate().then(() => {}, () => {
+      settings.lang = 'hant';
+      saveSettings();
+      if (routeInfo().name === 'settings') {
+        render();
+      }
+    });
+  }
   if (localMemory) {
     root.api.countVisit();
   }

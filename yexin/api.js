@@ -414,6 +414,14 @@
   const MODEL_KEY = 'yexin:model';
   const MODEL_CHARACTER_PREFIX = 'yexin:model:';
   const modelFallback = {};
+  const SCORECARD_MODEL_CODES = MODEL_OPTIONS.concat(MODEL_LOCKED.map((item) => item.code));
+
+  function scorecardModelCode(value) {
+    if (SCORECARD_MODEL_CODES.includes(value)) {
+      return value;
+    }
+    return value === 'haiku' ? 'ch' : null;
+  }
 
   function validModel(code) {
     return MODEL_OPTIONS.includes(code);
@@ -532,6 +540,25 @@
     onNotes: (key) => root.api.onNotes && root.api.onNotes(key),
     onDiary: (key) => root.api.onDiary && root.api.onDiary(key)
   });
+
+  function recoverTimelineWhenAvailable(key) {
+    const locks = root.navigator && root.navigator.locks;
+    if (!locks || typeof locks.request !== 'function') {
+      return;
+    }
+    try {
+      const request = locks.request('yexin:timeline:' + key, { mode: 'exclusive', ifAvailable: true }, (lock) => {
+        if (lock) {
+          memory.recover(key);
+        }
+      });
+      if (request && typeof request.catch === 'function') {
+        request.catch(() => {});
+      }
+    } catch (error) {
+      // 頁面仍可使用；無法取得鎖時略過清理。
+    }
+  }
 
   function memoryData(key) {
     requireCharacter(key);
@@ -696,13 +723,15 @@
 
   async function reword(key, onward = false, expectedId) {
     requireCharacter(key);
-    const turns = memory.turns(key);
+    const line = memory.current(key);
+    const memoryGeneration = memory.generation(key, line);
+    const turns = memory.turns(key, line);
     const last = turns[turns.length - 1];
     const player = turns[turns.length - 2];
     if (!last || last.role !== 'character' || last.kind || !player || player.role !== 'player') {
       throw new Error('目前沒有可換說法的回覆。');
     }
-    if (onward && (memory.love(key).mode !== 'story' || last.id !== expectedId)) {
+    if (onward && (memory.love(key, line).mode !== 'story' || last.id !== expectedId)) {
       throw new Error('只能在劇情模式續寫最後一則。');
     }
     if (underage()) {
@@ -725,8 +754,7 @@
       throw new Error(forPlayer(NOTE_DEVICE));
     }
 
-    const memoryGeneration = memory.generation();
-    const bond = memory.love(key);
+    const bond = memory.love(key, line);
     const history = [
       { role: 'character', text: openingFor(key) },
       ...(onward ? turns : turns.slice(0, -2)).slice(-11)
@@ -745,10 +773,10 @@
           text: onward ? '接續你上一則的情節，只寫新內容，不重複原句，不代替玩家說話。' : player.text,
           history: history,
           gender: root.api.playerGender(),
-          facts: memory.facts(key),
+          facts: memory.facts(key, line),
           today: memory.today(),
-          own: memory.own(key),
-          lore: memory.lore(key),
+          own: memory.own(key, line),
+          lore: memory.lore(key, line),
           score: bond.score,
           days: bond.days.length ? bond.days[bond.days.length - 1].n : 1,
           stage: bond.stage,
@@ -772,7 +800,7 @@
       }
       throw new Error('換個說法失敗，請稍後再試。');
     }
-    if (memory.generation() !== memoryGeneration) {
+    if (!memory.validGeneration(key, line, memoryGeneration)) {
       return null;
     }
     if (onward) {
@@ -780,18 +808,19 @@
       if (extra.split(/[。！？\n]/).map(s => s.replace(/[「」]/g, '').trim()).some(s => s && last.text.includes(s))) {
         throw new Error('續寫重複了上一段，請再試一次。');
       }
-      const text = memory.appendReply(key, last, extra);
+      const text = memory.appendReply(key, last, extra, line, memoryGeneration);
       if (!text) throw new Error('無法儲存續寫，請重新整理。');
       return { text };
     }
-    if (!memory.setAlternate(key, data.text, last.id)) {
+    if (!memory.setAlternate(key, data.text, last.id, line, memoryGeneration)) {
       return null;
     }
     return { text: data.text };
   }
 
   async function demoSend(key, text) {
-    const memoryGeneration = memory.generation();
+    const line = memory.current(key);
+    const memoryGeneration = memory.generation(key, line);
     const canned = (note) => respond({
       text: forPlayer(replies[key]) + (note ? '\n\n' + note : ''),
       cost: fakeNumbers.textCost,
@@ -811,8 +840,8 @@
       return canned(forPlayer(NOTE_DEVICE));
     }
     const message = String(text).trim().slice(0, 500);
-    const bond = memory.love(key);
-    const history = [{ role: 'character', text: openingFor(key) }, ...memory.turns(key).slice(-11)]
+    const bond = memory.love(key, line);
+    const history = [{ role: 'character', text: openingFor(key) }, ...memory.turns(key, line).slice(-11)]
       .map((turn) => ({ role: turn.role, text: forPlayer(turnText(turn)).slice(0, 1500) }));
     const controller = new root.AbortController();
     const timer = root.setTimeout(() => controller.abort(), 45000);
@@ -821,8 +850,8 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(Object.assign({ key: key, model: modelForKey(key), text: message, history: history, gender: root.api.playerGender(),
-          facts: memory.facts(key), today: memory.today(),
-          own: memory.own(key), lore: memory.lore(key), score: bond.score,
+          facts: memory.facts(key, line), today: memory.today(),
+          own: memory.own(key, line), lore: memory.lore(key, line), score: bond.score,
           days: bond.days.length ? bond.days[bond.days.length - 1].n : 1,
           stage: bond.stage, mode: bond.mode, nickname: bond.stage > 1 ? bond.nickname : '', safe: 1 }, callNameBody())),
         credentials: 'omit',
@@ -836,15 +865,20 @@
           }
           return { kind: data.kind, text: data.text, cost: 0 };
         }
-        if (memory.generation() !== memoryGeneration) {
+        if (!memory.validGeneration(key, line, memoryGeneration)) {
           return { text: data.text, cost: fakeNumbers.textCost };
         }
-        const reached = memory.add(key, message, data.text, data.asked, data.lore);
-        if (root.api.onLove) {
+        const reached = memory.add(key, message, data.text, data.asked, data.lore, line, memoryGeneration);
+        if (reached === null) {
+          return { text: data.text, cost: fakeNumbers.textCost };
+        }
+        if (root.api.onLove && memory.current(key) === line) {
           root.api.onLove(key, reached);
         }
-        memory.settle(key);
-        return { id: memory.lastTurn(key).id, text: data.text, cost: fakeNumbers.textCost };
+        memory.settle(key, line);
+        const turns = memory.turns(key, line);
+        return { id: turns[turns.length - 1].id, player_id: turns[turns.length - 2].id,
+          text: data.text, cost: fakeNumbers.textCost };
       }
       return canned(response.status === 429 && data.code === 'daily' ? NOTE_DAILY : NOTE_BUSY);
     } catch (error) {
@@ -856,8 +890,9 @@
 
   async function greet(key) {
     try {
-      const memoryGeneration = memory.generation();
       const character = requireCharacter(key);
+      const line = memory.current(key);
+      const memoryGeneration = memory.generation(key, line);
       const store = root.localStorage;
       if (store.getItem('yexin:ai') !== 'yes' || store.getItem('yexin:underage') !== null) {
         return null;
@@ -872,7 +907,7 @@
         return null;
       }
 
-      const turns = memory.turns(key);
+      const turns = memory.turns(key, line);
       const last = turns[turns.length - 1];
       const lastAt = last && typeof last.at === 'string' ? Date.parse(last.at) : NaN;
       const now = Date.now();
@@ -914,7 +949,7 @@
         return null;
       }
 
-      const bond = memory.love(key);
+      const bond = memory.love(key, line);
       const history = [{ role: 'character', text: forPlayer(character.opening) }, ...turns.slice(-11)]
         .map((turn) => ({ role: turn.role, text: turn.text.slice(0, 1500) }));
       const controller = new root.AbortController();
@@ -931,8 +966,8 @@
             part: part,
             gap: gap,
             history: history,
-            facts: memory.facts(key),
-            own: memory.own(key),
+            facts: memory.facts(key, line),
+            own: memory.own(key, line),
             gender: root.api.playerGender(),
             stage: bond.stage,
             nickname: bond.stage > 1 ? bond.nickname : ''
@@ -948,11 +983,12 @@
         if (!text) {
           return null;
         }
-        const turn = memory.greet(key, text, data.asked, memoryGeneration);
+        const turn = memory.greet(key, text, data.asked, memoryGeneration, line);
         if (!turn) {
           return null;
         }
-        return { text: text, at: turn.at };
+        // 正式版的對話 id 由後端編號，本機 id 不能混用
+        return Object.assign({ text: text, at: turn.at }, live() ? {} : { id: turn.id });
       } finally {
         root.clearTimeout(timer);
       }
@@ -1002,6 +1038,46 @@
       count: taipeiDay(taipeiToday()) - start + 1,
       items: [{ kind: 'first', title: '第一次聊天', date: milestones.first, day: 1 }].concat(stages)
     };
+  }
+
+  function seenState(key, lineId) {
+    const lines = memory.timelines(key);
+    const first = lines[0];
+    const active = lines.find((line) => line.active) || first;
+    const line = lineId ? lines.find((item) => item.id === lineId) : active;
+    const selectedId = line ? line.id : lineId;
+    const legacyKey = 'yexin:seen:' + key;
+    let legacy = null;
+    if (first) {
+      try {
+        legacy = root.localStorage.getItem(legacyKey);
+        if (legacy !== null) {
+          const firstKey = 'yexin:seen:' + key + ':' + first.id;
+          if (root.localStorage.getItem(firstKey) === null) {
+            root.localStorage.setItem(firstKey, legacy);
+          }
+          root.localStorage.removeItem(legacyKey);
+        }
+      } catch (error) {
+        // 寫入失敗時保留舊鍵，讓初始線仍可讀取。
+      }
+    }
+    return {
+      key: 'yexin:seen:' + key + ':' + selectedId,
+      lineId: selectedId,
+      firstId: first && first.id,
+      legacy: legacy
+    };
+  }
+
+  function seenValue(key, lineId) {
+    const state = seenState(key, lineId);
+    try {
+      const value = root.localStorage.getItem(state.key);
+      return value === null && state.lineId === state.firstId ? state.legacy : value;
+    } catch (error) {
+      return null;
+    }
   }
 
   root.api = {
@@ -1062,14 +1138,17 @@
       const last = memory.lastTurn(key);
       if (!last || last.kind !== 'greet') return false;
       try {
-        return root.localStorage.getItem('yexin:seen:' + key) !== last.at + '/' + last.id;
+        const state = seenState(key);
+        const value = root.localStorage.getItem(state.key);
+        const seen = value === null && state.lineId === state.firstId ? state.legacy : value;
+        return seen !== last.at + '/' + last.id;
       } catch (error) { return false; }
     },
 
     markRead(key) {
       const last = memory.lastTurn(key);
       if (last && last.kind === 'greet') {
-        try { root.localStorage.setItem('yexin:seen:' + key, last.at + '/' + last.id); } catch (error) {}
+        try { root.localStorage.setItem(seenState(key).key, last.at + '/' + last.id); } catch (error) {}
       }
     },
 
@@ -1088,7 +1167,17 @@
     },
 
     rewind(key, id) {
+      requireCharacter(key);
+    if (live()) {
       return request(path('rewind', key), { id: id });
+    }
+    const line = memory.current(key);
+    return Promise.resolve().then(() => {
+        if (!memory.rewind(key, id, line)) {
+          throw new Error('回溯失敗，資料未變更。');
+        }
+        return { ok: true };
+      });
     },
 
     memoryAction(key, action, id, value) {
@@ -1235,7 +1324,9 @@
       }
       return Promise.all([this.scorecard(), this.version(key)]).then(([card, version]) => {
         const groups = card.status === 'published' ? card.groups : [];
-        const group = groups.find((g) => g.method === 'C' && g.chat_model === version.pinned.chat_model);
+        const pinnedModel = scorecardModelCode(version.pinned.chat_model);
+        const group = pinnedModel && groups.find((g) =>
+          g.method === 'C' && scorecardModelCode(g.chat_model) === pinnedModel);
         const value = (name) => {
           const item = group && group.items.find((i) => i.key === name);
           return item && typeof item.value === 'number' ? item.value : null;
@@ -1372,8 +1463,9 @@
         });
       }
       // 上次聊完還沒整理的，回來時補上；只看預錄範例的人不會有存下的對話。
-      memory.settle(key);
-      const turns = memory.turns(key);
+      const line = memory.current(key);
+      memory.settle(key, line);
+      const turns = memory.turns(key, line);
       return respond([
         { role: 'assistant', text: openingFor(key), kind: 'opening' },
         ...turns.map((turn, index) => Object.assign({
@@ -1389,6 +1481,79 @@
 
     greet(key) {
       return greet(key);
+    },
+
+    // 使用中的線由 memory 自己追蹤。
+    timelines(key) {
+      return Promise.resolve().then(() => {
+        requireCharacter(key);
+        return memory.timelines(key);
+      });
+    },
+
+    branchPreview(key, at, parent) {
+      return Promise.resolve().then(() => {
+        requireCharacter(key);
+        const restore = memory.branchPreview(key, at, parent);
+        if (!restore) {
+          throw new Error('找不到指定的訊息或父線。');
+        }
+        return { restore: restore };
+      });
+    },
+
+    createBranch(key, at, options) {
+      return Promise.resolve().then(() => {
+        requireCharacter(key);
+        const wanted = options || {};
+        if (typeof wanted.name === 'string') {
+          const name = wanted.name.trim();
+          const minorWords = ['未成年', '國小', '國中', '高中生', '小學生', '中學生', '蘿莉', '正太', '幼女', '幼童'];
+          if (Array.from(name).length > 20 || minorWords.some((word) => name.includes(word))) {
+            throw new Error('線名不符合規範。');
+          }
+        }
+        const locks = root.navigator && root.navigator.locks;
+        if (!locks || typeof locks.request !== 'function') {
+          throw new Error('此瀏覽器不支援跨分頁鎖定，無法建立分支。');
+        }
+        return locks.request('yexin:timeline:' + key, { mode: 'exclusive' }, () => {
+          memory.recover(key);
+          const lines = memory.timelines(key);
+          const parent = wanted.parent === undefined
+            ? lines.find((line) => line.active) || lines[0]
+            : lines.find((line) => line.id === wanted.parent);
+          const requestId = typeof wanted.requestId === 'string' ? wanted.requestId : '';
+          const existing = requestId && lines.find((line) => line.requestId === requestId);
+          const parentSeen = parent && seenValue(key, parent.id);
+          const line = memory.createBranch(key, at, options);
+          if (!line) {
+            throw new Error('建立分支失敗，請再試一次。');
+          }
+          if (!existing && parentSeen !== null && parentSeen !== undefined) {
+            const last = memory.lastTurn(key, line.id);
+            const match = /\/(\d+)$/.exec(parentSeen);
+            const seenId = match ? Number(match[1]) : NaN;
+            if (last && last.kind === 'greet' && Number.isSafeInteger(seenId) && last.id <= seenId) {
+              try {
+                root.localStorage.setItem('yexin:seen:' + key + ':' + line.id, last.at + '/' + last.id);
+              } catch (error) {}
+            }
+          }
+          return line;
+        });
+      });
+    },
+
+    useTimeline(key, id) {
+      return Promise.resolve().then(() => {
+        requireCharacter(key);
+        const locks = root.navigator && root.navigator.locks;
+        if (!locks || typeof locks.request !== 'function') {
+          return memory.useTimeline(key, id);
+        }
+        return locks.request('yexin:timeline:' + key, { mode: 'exclusive' }, () => memory.useTimeline(key, id));
+      });
     },
 
     send(key, text, onPart) {
@@ -1530,4 +1695,5 @@
       return respond({ saved: true, form: form, savedAt: new Date().toISOString() }, 20);
     }
   };
+  characters.forEach((character) => recoverTimelineWhenAvailable(character.key));
 })(typeof window !== 'undefined' ? window : globalThis);
