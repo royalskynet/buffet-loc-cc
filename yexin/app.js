@@ -1009,72 +1009,7 @@
     });
   }
 
-  function replyModeField(key) {
-    const group = el('fieldset', 'settings-group reply-mode');
-    group.hidden = true;
-    group.appendChild(el('legend', 'field-label', '回覆長度'));
-    let current = 'chat';
-    let busy = false;
-    const radios = [
-      ['chat', '短聊：像傳訊息，一則約 20 到 60 字'],
-      ['story', '劇情：像小說，一則約 250 到 550 字，等待較久']
-    ].map(([value, text]) => {
-      const label = el('label', 'reply-mode-option');
-      const radio = doc.createElement('input');
-      radio.type = 'radio';
-      radio.name = 'reply-mode';
-      radio.value = value;
-      const copy = el('span', 'reply-mode-text', text);
-      label.appendChild(radio);
-      label.appendChild(copy);
-      group.appendChild(label);
-      radio.addEventListener('change', () => {
-        if (busy || !radio.checked || radio.value === current) {
-          draw();
-          return;
-        }
-        const next = radio.value;
-        busy = true;
-        radios.forEach((item) => { item.input.disabled = true; });
-        const finish = () => {
-          busy = false;
-          radios.forEach((item) => { item.input.disabled = false; });
-          draw();
-        };
-        root.api.saveReplyMode(key, next).then((data) => {
-          current = data.mode === 'story' ? 'story' : 'chat';
-          if (state.chatThreads[key]) state.chatThreads[key].mode = current;
-          finish();
-          showToast(next === 'story' ? '已切換成劇情，下一則回覆生效' : '已切換成短聊，下一則回覆生效');
-        }, (error) => {
-          finish();
-          showToast(error.message);
-        });
-      });
-      return { input: radio, label: label, value: value };
-    });
-    const draw = () => {
-      radios.forEach((item) => {
-        item.input.checked = item.value === current;
-        item.label.classList.toggle('reply-mode-option--selected', item.value === current);
-      });
-    };
-    root.api.replyMode(key).then((data) => {
-      if (!data.available) {
-        group.remove();
-        return;
-      }
-      current = data.mode === 'story' ? 'story' : 'chat';
-      draw();
-      group.hidden = false;
-    }, () => group.remove());
-    return group;
-  }
-
   function buildStyleSection(body, key, onModelSaved) {
-    if (typeof root.api.replyMode === 'function') {
-      body.appendChild(replyModeField(key));
-    }
     const characterModel = characterModelField(key, onModelSaved);
     if (characterModel) {
       body.appendChild(characterModel);
@@ -2144,10 +2079,7 @@
       return Promise.resolve(state.chatThreads[key]);
     }
     if (!state.chatThreadPromises[key]) {
-      const modeRequest = live && typeof root.api.replyMode === 'function'
-        ? root.api.replyMode(key).then((data) => data, () => null)
-        : Promise.resolve(null);
-      const request = Promise.all([root.api.history(key), modeRequest]).then(([messages, modeData]) => {
+      const request = root.api.history(key).then((messages) => {
         if (state.chatThreadPromises[key] !== request) {
           return state.chatThreads[key] || null;
         }
@@ -2166,9 +2098,6 @@
           error: ''
         };
         const thread = state.chatThreads[key];
-        if (modeData && modeData.available) {
-          thread.mode = modeData.mode;
-        }
         refreshAnnotations(key, false);
         return thread;
       }, (error) => {
@@ -3722,91 +3651,8 @@
     return { wrap: wrap, input: input, count: count, max: max };
   }
 
-  function chatMode(key, thread) {
-    return typeof root.api.setMode === 'function' ? root.api.love(key).mode : thread.mode;
-  }
-
-  function modeSheet(page, trigger, character, thread) {
-    const key = character.key;
-    const current = chatMode(key, thread);
-    let selected = current === 'story' ? 'chat' : 'story';
-    const shade = el('div', 'mode-scrim');
-    const sheet = el('div', 'mode-sheet');
-    sheet.setAttribute('role', 'dialog');
-    sheet.setAttribute('aria-modal', 'true');
-    sheet.setAttribute('aria-labelledby', 'mode-title');
-    const title = el('h2', '', '換一種聊法');
-    title.id = 'mode-title';
-    const options = el('fieldset', 'mode-options');
-    options.appendChild(el('legend', 'visually-hidden', '聊天模式'));
-    const cancel = el('button', 'secondary-button', '先不換');
-    const apply = el('button', 'primary-button');
-    const quota = el('p', 'mode-quota', live ? '有免費額度時優先使用。' : '試玩版兩種都免費。每次回覆或續寫各用一則每日額度。');
-    if (live) root.api.wallet().then(w => {
-      quota.textContent = '剩餘免費 ' + Math.floor(w.units / 2) + ' 則，餘額 ' + w.balance + ' 點。';
-    }, () => {});
-    const update = () => {
-      apply.disabled = selected === current;
-      apply.textContent = selected === 'story' ? '改用劇情模式' : '改用聊天模式';
-    };
-    for (const [value, name, desc, sample] of [
-      ['chat', '聊天', '像傳訊息，簡短、直接。', '「雨還沒停。我送妳。」'],
-      ['story', '劇情', '像讀小說，有動作與場景，等待較久。', '他在門口撐開傘，往妳這邊偏了偏。「雨還沒停。我送妳。」']
-    ]) {
-      const label = el('label', 'mode-option');
-      const radio = el('input');
-      radio.type = 'radio';
-      radio.name = 'mode';
-      radio.value = value;
-      radio.checked = value === selected;
-      radio.onchange = () => { selected = value; update(); };
-      const heading = el('span', 'mode-name', name);
-      if (value === current) heading.appendChild(el('small', '', '目前'));
-      label.append(radio, heading, el('span', 'mode-price', live ? character.textCost + ' 點／則' : '免費'),
-        el('span', 'mode-desc', desc), el('span', 'mode-sample', root.api.forPlayer(sample)));
-      options.appendChild(label);
-    }
-    const actions = el('div', 'mode-actions');
-    actions.append(cancel, apply);
-    sheet.append(title, options, quota, actions);
-    const background = [...page.children].filter(child => !child.inert);
-    background.forEach(child => { child.inert = true; });
-    const close = () => {
-      background.forEach(child => { child.inert = false; });
-      shade.remove();
-      sheet.remove();
-      trigger.focus();
-    };
-    shade.onclick = cancel.onclick = close;
-    sheet.onkeydown = event => {
-      if (event.key === 'Escape') { event.stopPropagation(); close(); }
-      const first = options.querySelector(':checked');
-      if (event.key === 'Tab') {
-        const last = apply.disabled ? cancel : apply;
-        if (event.shiftKey && event.target === first) { event.preventDefault(); last.focus(); }
-        else if (!event.shiftKey && event.target === last) { event.preventDefault(); first.focus(); }
-      }
-    };
-    apply.onclick = async () => {
-      apply.disabled = options.disabled = true;
-      try {
-        if (live) thread.mode = (await root.api.saveReplyMode(key, selected)).mode;
-        else root.api.setMode(key, selected);
-        close();
-        render();
-        app.querySelector('.quick-key[aria-haspopup]')?.focus();
-      } catch (error) {
-        apply.disabled = options.disabled = false;
-        showToast(error.message);
-      }
-    };
-    update();
-    page.append(shade, sheet);
-    options.querySelector(':checked').focus();
-  }
-
   async function continueStory(key, thread, message) {
-    if (thread.pending || chatMode(key, thread) !== 'story') return;
+    if (thread.pending) return;
     thread.pending = true;
     thread.messages.push({ role: 'system', kind: 'pending', text: '正在續寫……' });
     render();
@@ -4018,7 +3864,7 @@
     });
     composerWrap.appendChild(jumpLatest);
     const price = el('div', 'price-line');
-    const priceText = chatMode(key, thread) === 'story' && localMemory ? '劇情模式免費・繼續一次使用每日額度 1 則' : !live ? (localMemory ? '試玩版聊天免費' : '本則 ' + character.textCost + ' 點（內測點數，不收費）')
+    const priceText = !live ? (localMemory ? '試玩版聊天免費・繼續一次使用每日額度 1 則' : '本則 ' + character.textCost + ' 點（內測點數，不收費）')
       : thread.lastCost ? '這則花費：' + thread.lastCost
         : '有免費額度時先用，之後每則 ' + character.textCost + ' 點（內測點數，不收費）';
     price.appendChild(el('span', '', priceText));
@@ -4061,15 +3907,6 @@
       }
       render();
     });
-    if (chatMode(key, thread)) {
-      const story = el('button', 'quick-key', '劇情');
-      story.type = 'button';
-      story.disabled = thread.pending;
-      story.setAttribute('aria-pressed', String(chatMode(key, thread) === 'story'));
-      story.setAttribute('aria-haspopup', 'dialog');
-      story.addEventListener('click', () => modeSheet(page, story, character, thread));
-      quick.appendChild(story);
-    }
     quick.appendChild(inspire);
     quick.appendChild(moreButton(key));
     composerWrap.appendChild(quick);
@@ -4411,7 +4248,7 @@
           reword.addEventListener('click', () => rewordReply(key, message));
           copyRow.appendChild(reword);
         }
-        if (chatMode(key, thread) === 'story' && typeof root.api.onward === 'function') {
+        if (typeof root.api.onward === 'function') {
           const onward = iconButton('繼續', 'onward', 'msg-action');
           if (live) onward.appendChild(el('span', 'msg-cost', character.textCost + '點'));
           onward.addEventListener('click', () => continueStory(key, thread, message));

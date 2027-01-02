@@ -731,8 +731,8 @@
     if (!last || last.role !== 'character' || last.kind || !player || player.role !== 'player') {
       throw new Error('目前沒有可換說法的回覆。');
     }
-    if (onward && (memory.love(key, line).mode !== 'story' || last.id !== expectedId)) {
-      throw new Error('只能在劇情模式續寫最後一則。');
+    if (onward && last.id !== expectedId) {
+      throw new Error('只能續寫最後一則。');
     }
     if (underage()) {
       markUnderage();
@@ -770,7 +770,7 @@
         body: JSON.stringify(Object.assign({
           key: key,
           model: modelForKey(key),
-          text: onward ? '接續你上一則的情節，只寫新內容，不重複原句，不代替玩家說話。' : player.text,
+          text: onward ? '接續你上一則回覆，只寫新內容，不重複原句，不代替玩家說話。' : player.text,
           history: history,
           gender: root.api.playerGender(),
           facts: memory.facts(key, line),

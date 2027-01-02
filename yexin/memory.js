@@ -740,7 +740,7 @@
         const data = load(key, line);
         const last = data.turns[data.turns.length - 1];
         if (!last || last.id !== expected.id || last.text !== expected.text || last.kind
-            || last.role !== 'character' || bond(data).mode !== 'story') return null;
+            || last.role !== 'character') return null;
         last.text += '\n' + extra;
         return persist(key, data, line) ? last.text : null;
       },
